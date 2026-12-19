@@ -1,6 +1,7 @@
+import type { TouchContext, TouchControls } from '../presentation/TouchControls';
 import { CameraConfig, type CameraPresetId } from '../config/CameraConfig';
 import { QualityPresets, RenderModes, defaultGraphicsSettings, type GraphicsSettings } from '../config/GraphicsConfig';
-import { copyMatchSnapshot, createMatchSnapshot, type MatchSnapshotState } from '../domain/models/MatchSnapshot';
+import { copyMatchSnapshot, createMatchSnapshot, type MatchSnapshot, type MatchSnapshotState } from '../domain/models/MatchSnapshot';
 import type { InputManager, SystemCommand } from '../infrastructure/InputManager';
 import type { IRosterRepository, Rosters } from '../infrastructure/LocalRosterRepository';
 import { MatchHUD } from '../presentation/MatchHUD';
@@ -33,7 +34,16 @@ export interface GameDependencies {
   readonly input: InputManager;
   readonly rosters: IRosterRepository;
   readonly settings?: GraphicsSettings;
+  /** On-screen controls on phones and tablets (absent on PCs). */
+  readonly touch?: TouchControls | null;
 }
+
+/** Which labels the touch buttons show for the user's current situation. */
+const touchContext = (s: MatchSnapshot): TouchContext => {
+  const id = s.controlledPlayerId;
+  if (id !== null && s.possession.state === 'gkHeld' && s.possession.ownerId === id) return 'keeper';
+  return s.possession.teamInPossession === s.humanSide || s.possession.teamInPossession === null ? 'attack' : 'defend';
+};
 
 /** Seconds between the final whistle and the results screen. */
 const RESULTS_DELAY = 2.6;
@@ -304,6 +314,7 @@ export class Game {
     this.mode = mode;
     this.deps.input.enabled = mode === 'playing';
     this.loop.simulating = mode !== 'paused';
+    if (this.deps.touch) this.deps.touch.visible = mode === 'playing';
   }
 
   private replaceRuntime(runtime: MatchRuntime): void {
@@ -354,6 +365,7 @@ export class Game {
     this.deps.renderer.render(this.previous, snapshot, alpha, frameSeconds, this.snapCamera);
     this.snapCamera = false;
     if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results') this.hud.update(snapshot, frameSeconds);
+    if (this.deps.touch && this.mode === 'playing') this.deps.touch.setContext(touchContext(snapshot));
     if (this.finishedAt >= 0 && this.mode === 'playing' && this.clock - this.finishedAt > RESULTS_DELAY) this.showResults();
     if (this.debug.visible) this.writeDebug();
   }

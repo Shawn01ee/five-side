@@ -51,6 +51,10 @@ export class InputManager implements IHumanInput {
   private readonly pressedCodes = new Set<string>();
   private systemHandler: ((command: SystemCommand) => void) | null = null;
   private _enabled = true;
+  /** Actions held by on-screen touch buttons (kept apart from keyboard key codes). */
+  private readonly touchHeld = new Set<ControlAction>();
+  private readonly stickValue = { x: 0, y: 0 };
+  private stickActive = false;
 
   constructor(
     private readonly target: Window,
@@ -109,11 +113,55 @@ export class InputManager implements IHumanInput {
     return this.stepReleased.has(action);
   }
 
+  stick(): { readonly x: number; readonly y: number } | null {
+    return this.stickActive ? this.stickValue : null;
+  }
+
+  // --- Touch controls feed the same logical input as the keyboard. ---
+
+  /** Virtual stick (screen space, y up); length is clamped to 1. */
+  setStick(x: number, y: number): void {
+    if (!this._enabled) return;
+    const len = Math.hypot(x, y);
+    const k = len > 1 ? 1 / len : 1;
+    this.stickValue.x = x * k;
+    this.stickValue.y = y * k;
+    this.stickActive = true;
+  }
+
+  clearStick(): void {
+    this.stickActive = false;
+    this.stickValue.x = 0;
+    this.stickValue.y = 0;
+  }
+
+  pressAction(action: ControlAction): void {
+    if (!this._enabled || this.touchHeld.has(action)) return;
+    this.touchHeld.add(action);
+    if (!this.held.has(action)) {
+      this.held.add(action);
+      this.pendingPressed.add(action);
+    }
+  }
+
+  releaseAction(action: ControlAction): void {
+    if (!this.touchHeld.delete(action)) return;
+    for (const code of this.pressedCodes) if (this.codeToAction.get(code) === action) return;
+    if (this.held.delete(action)) this.pendingReleased.add(action);
+  }
+
+  /** On-screen system buttons (pause on mobile). */
+  triggerSystem(command: SystemCommand): void {
+    this.systemHandler?.(command);
+  }
+
   /** Releases every held key (focus loss, pause). */
   releaseAll(): void {
     for (const action of this.held) this.pendingReleased.add(action);
     this.held.clear();
     this.pressedCodes.clear();
+    this.touchHeld.clear();
+    this.clearStick();
   }
 
   dispose(): void {
