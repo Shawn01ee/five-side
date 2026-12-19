@@ -21,7 +21,28 @@ export interface AnimationInput {
   /** Dribbling: seconds until the next planned touch, and since the last one. */
   readonly touchIn: number;
   readonly sinceTouch: number;
+  /** The ball relative to the body: metres ahead (along facing), height of its centre, ground distance. */
+  readonly ballForward: number;
+  readonly ballHeight: number;
+  readonly ballDistance: number;
 }
+
+/**
+ * Sagittal two-bone IK: thigh and knee angles (rig convention: positive thigh swings the
+ * leg forward, negative knee bends it back) that put the ankle `forward` metres ahead of
+ * and `below` metres under the hip. Unreachable targets stretch the leg straight at them.
+ */
+export const solveLeg = (forward: number, below: number, thigh: number, shin: number, out: [number, number]): [number, number] => {
+  const d = clamp(Math.hypot(forward, below), Math.abs(thigh - shin) + 1e-3, thigh + shin - 1e-6);
+  const interior = Math.acos(clamp((thigh * thigh + shin * shin - d * d) / (2 * thigh * shin), -1, 1));
+  const alpha = Math.acos(clamp((thigh * thigh + d * d - shin * shin) / (2 * thigh * d), -1, 1));
+  out[0] = Math.atan2(forward, below) + alpha;
+  out[1] = -(Math.PI - interior);
+  return out;
+};
+
+/** Ball radius used to place the sole on top of the ball. */
+const BALL_RADIUS = 0.11;
 
 export type AnimationState =
   | 'idle'
@@ -90,6 +111,7 @@ export class PlayerAnimation {
   private readonly target = zeroPose();
   private gait = 0;
   private time = 0;
+  private readonly ik: [number, number] = [0, 0];
   private _state: AnimationState = 'idle';
   private initialised = false;
 
@@ -117,7 +139,7 @@ export class PlayerAnimation {
     switch (this._state) {
       case 'kick':
         this.kick(input);
-        sharpness = 42;
+        sharpness = 75;
         break;
       case 'tackle':
         this.tackle(input);
@@ -154,7 +176,7 @@ export class PlayerAnimation {
         sharpness = 28;
         break;
       case 'soleHold':
-        this.soleHold();
+        this.soleHold(input);
         sharpness = 14;
         break;
       case 'gkHold':
@@ -263,21 +285,46 @@ export class PlayerAnimation {
     const w = Math.exp(-((x / 0.085) ** 2));
     if (w < 0.01) return;
     const t = this.target;
-    t.thigh[k] = t.thigh[k]! + (0.68 - t.thigh[k]!) * w;
-    t.knee[k] = t.knee[k]! + (-0.22 - t.knee[k]!) * w;
-    t.ankle[k] = t.ankle[k]! + (0.18 - t.ankle[k]!) * w;
+    // The instep meets the ball where it actually is (IK), or a generic reach if it is far.
+    let thigh = 0.68;
+    let knee = -0.22;
+    let ankle = 0.18;
+    if (input.ballDistance < 1.3 && input.ballHeight < 0.45) {
+      this.legTo(input.ballForward - 0.16, input.ballHeight - BALL_RADIUS + 0.04);
+      thigh = this.ik[0];
+      knee = this.ik[1];
+      ankle = 0.15 - (thigh + knee) * 0.6;
+    }
+    t.thigh[k] = t.thigh[k]! + (thigh - t.thigh[k]!) * w;
+    t.knee[k] = t.knee[k]! + (knee - t.knee[k]!) * w;
+    t.ankle[k] = t.ankle[k]! + (ankle - t.ankle[k]!) * w;
     t.lean += 0.04 * w;
   }
 
+  /** IK for the preferred leg: ankle `forward` m ahead of the hips, sole `soleHeight` m up. */
+  private legTo(forward: number, soleHeight: number): void {
+    const d = this.rig.dims;
+    const hip = this.rig.hips.position.y || d.hipHeight;
+    solveLeg(forward, Math.max(0.05, hip - (soleHeight + d.foot)), d.thigh, d.shin, this.ik);
+  }
+
   /** Standing on the ball: the sole of the preferred foot rests on top of it (pisada). */
-  private soleHold(): void {
+  private soleHold(input: AnimationInput): void {
     const t = this.target;
     const k = this.kickingLeg;
     const sup = k === 1 ? 0 : 1;
-    const roll = 0.05 * Math.sin(this.time * 2.4);
-    t.thigh[k] = 0.46 + roll;
-    t.knee[k] = -0.62;
-    t.ankle[k] = -0.3;
+    const roll = 0.03 * Math.sin(this.time * 2.4);
+    if (input.ballDistance < 0.8 && input.ballHeight < 0.3) {
+      // IK: ankle just behind the top of the ball, sole flat on it, rolling it slightly.
+      this.legTo(input.ballForward - 0.06 + roll, input.ballHeight + BALL_RADIUS - 0.01);
+      t.thigh[k] = this.ik[0];
+      t.knee[k] = this.ik[1];
+      t.ankle[k] = -(this.ik[0] + this.ik[1]) - 0.08;
+    } else {
+      t.thigh[k] = 0.46 + roll;
+      t.knee[k] = -0.62;
+      t.ankle[k] = -0.3;
+    }
     t.thigh[sup] = -0.04;
     t.knee[sup] = -0.2;
     t.swing[k] = -0.2;
@@ -305,10 +352,25 @@ export class PlayerAnimation {
     const k = this.kickingLeg;
     const sup = k === 1 ? 0 : 1;
     if (input.phase === 'windup') {
-      const e = smoothstep(0, 1, input.progress);
+      // Back-swing over the first 60 %, then the leg whips through so the foot arrives
+      // at the ball exactly when the simulation releases it (the end of the windup).
+      const p = input.progress;
+      const e = smoothstep(0, 0.6, p);
+      const through = smoothstep(0.6, 1, p);
       t.thigh[k] = -0.6 * power * e;
       t.knee[k] = -1.45 * e;
       t.ankle[k] = 0.3 * e;
+      if (through > 0) {
+        if (input.ballDistance < 1.4) {
+          this.legTo(input.ballForward - 0.14, Math.max(0, input.ballHeight - BALL_RADIUS));
+        } else {
+          this.ik[0] = 0.55;
+          this.ik[1] = -0.35;
+        }
+        t.thigh[k] = t.thigh[k]! + (this.ik[0] - t.thigh[k]!) * through;
+        t.knee[k] = t.knee[k]! + (this.ik[1] - t.knee[k]!) * through;
+        t.ankle[k] = t.ankle[k]! * (1 - through) + 0.25 * through;
+      }
       t.thigh[sup] = 0.18;
       t.knee[sup] = -0.32;
       t.lean = 0.04 - 0.1 * e * (kick === 'lofted' || kick === 'chip' ? 1.6 : 1);
@@ -322,6 +384,13 @@ export class PlayerAnimation {
       t.thigh[k] = (0.25 + 1.0 * power) * f;
       t.knee[k] = -0.12 * f - 0.1;
       t.ankle[k] = -0.2 * f;
+      // The first instant of the follow-through is the contact: put the foot on the ball.
+      const contact = 1 - smoothstep(0, 0.22, p);
+      if (contact > 0 && input.ballDistance < 1.4) {
+        this.legTo(input.ballForward - 0.14, Math.max(0, input.ballHeight - BALL_RADIUS));
+        t.thigh[k] = t.thigh[k]! + (this.ik[0] - t.thigh[k]!) * contact;
+        t.knee[k] = t.knee[k]! + (this.ik[1] - t.knee[k]!) * contact;
+      }
       t.thigh[sup] = 0.1 * f;
       t.knee[sup] = -0.28;
       t.lean = 0.12 * f - (kick === 'lofted' || kick === 'chip' ? 0.12 * f : 0);
