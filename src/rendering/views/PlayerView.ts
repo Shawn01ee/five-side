@@ -37,6 +37,9 @@ export class PlayerView {
     distance: 0,
     touchIn: 99,
     sinceTouch: 99,
+    ballForward: 9,
+    ballHeight: 0,
+    ballDistance: 9,
   };
 
   constructor(
@@ -58,7 +61,7 @@ export class PlayerView {
     return this.rig.dims.hipHeight + 0.9 * (this.rig.dims.hipHeight / 0.93);
   }
 
-  update(prev: MatchSnapshot, curr: MatchSnapshot, alpha: number, dt: number, _ball?: { x: number; y: number; z: number }): void {
+  update(prev: MatchSnapshot, curr: MatchSnapshot, alpha: number, dt: number, ball?: { x: number; y: number; z: number }): void {
     const a = prev.players[this.playerId];
     const b = curr.players[this.playerId];
     if (!a || !b) return;
@@ -92,6 +95,16 @@ export class PlayerView {
     const late = (1 - t) * (curr.time - prev.time);
     i.touchIn = b.touchIn + late;
     i.sinceTouch = b.sinceTouch - late;
+    if (ball) {
+      // The rendered ball in this player's frame, so the feet can be placed on it.
+      const dx = ball.x - r.x;
+      const dz = ball.z - r.z;
+      i.ballForward = dx * Math.cos(r.facing) + dz * Math.sin(r.facing);
+      i.ballHeight = ball.y;
+      i.ballDistance = Math.hypot(dx, dz);
+    } else {
+      i.ballDistance = 9;
+    }
     this.animation.update(i, dt);
 
     this.rig.root.position.set(r.x, 0, r.z);
