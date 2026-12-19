@@ -2,6 +2,7 @@ import { defaultGraphicsSettings } from '../config/GraphicsConfig';
 import { PitchGeometry } from '../domain/models/PitchGeometry';
 import { InputManager } from '../infrastructure/InputManager';
 import { LocalRosterRepository, browserStore } from '../infrastructure/LocalRosterRepository';
+import { TouchControls } from '../presentation/TouchControls';
 import { GameRenderer } from '../rendering/GameRenderer';
 import { DefaultAwayTeam, DefaultHomeTeam } from './DefaultRosters';
 import { Game } from './Game';
@@ -21,7 +22,11 @@ export const bootstrap = (win: Window, doc: Document): Game => {
   const renderer = new GameRenderer(canvas, new PitchGeometry(), teams, settings);
   const input = new InputManager(win);
   const rosters = new LocalRosterRepository(browserStore(), teams);
-  const game = new Game({ window: win, document: doc, uiRoot, renderer, input, rosters, settings });
+  // Phones and tablets get on-screen controls; PCs never do.
+  const mobile = TouchControls.supported(win);
+  if (mobile) doc.documentElement.classList.add('touch-device');
+  const touch = mobile ? new TouchControls(uiRoot, input) : null;
+  const game = new Game({ window: win, document: doc, uiRoot, renderer, input, rosters, settings, touch });
   game.start();
   return game;
 };
