@@ -27,6 +27,10 @@ export interface PassQuery {
   readonly attackDirection: AttackDirection;
   readonly halfLength: number;
   readonly halfWidth: number;
+  /** Only consider this teammate (the receiver the user saw highlighted). */
+  readonly onlyId?: PlayerId;
+  /** Keep this teammate unless another is clearly better (stops the highlight flickering). */
+  readonly preferId?: PlayerId | null;
 }
 
 /**
@@ -45,8 +49,9 @@ export const evaluatePassOptions = (q: PassQuery, cfg: PassingTuning = GameplayC
 
   for (const mate of snapshot.players) {
     if (mate.side !== passer.side || mate.id === passer.id) continue;
+    if (q.onlyId !== undefined && mate.id !== q.onlyId) continue;
     const dist = Math.hypot(mate.x - passer.x, mate.z - passer.z);
-    if (dist < 2 || dist > cfg.maxDistance) continue;
+    if (q.onlyId === undefined && (dist < 2 || dist > cfg.maxDistance)) continue;
 
     // Predict where the receiver will be when the ball arrives.
     const flight = dist / clamp(dist * 0.9 + 5, 8, 18);
@@ -87,7 +92,7 @@ export const evaluatePassOptions = (q: PassQuery, cfg: PassingTuning = GameplayC
       // the arrow wins, with an open lane and a sensible distance as tie-breakers. A
       // short pass always finds someone; a through ball may go into space instead.
       const a = aim.x * ux + aim.z * uz;
-      if (through && a < 0.3) continue;
+      if (through && a < 0.3 && q.onlyId === undefined) continue;
       const alignment = clamp((a + 0.25) / 1.25, 0, 1) ** 2;
       const behind = a < -0.25 ? 2.5 : 0;
       const keeper = mate.isGoalkeeper && a < 0.85 ? 1.5 : 0;
@@ -111,6 +116,7 @@ export const evaluatePassOptions = (q: PassQuery, cfg: PassingTuning = GameplayC
         w.pressure * pressure;
     }
 
+    if (mate.id === q.preferId) utility += cfg.previewStickiness;
     if (!best || utility > best.utility) best = { receiverId: mate.id, targetX: tx, targetZ: tz, utility, risk };
   }
   return best;
@@ -127,7 +133,7 @@ export class PassingSystem {
     private readonly cfg: PassingTuning = GameplayConfig.passing,
   ) {}
 
-  plan(snapshot: MatchSnapshot, passer: Player, aim: ReadonlyVec2 | null, style: PassStyle): PassPlan | null {
+  plan(snapshot: MatchSnapshot, passer: Player, aim: ReadonlyVec2 | null, style: PassStyle, onlyId?: PlayerId): PassPlan | null {
     const self = snapshot.players[passer.id];
     if (!self) return null;
     return evaluatePassOptions(
@@ -139,6 +145,7 @@ export class PassingSystem {
         attackDirection: this.world.attackDirection(passer.side),
         halfLength: this.world.pitch.halfLength,
         halfWidth: this.world.pitch.halfWidth,
+        ...(onlyId !== undefined ? { onlyId } : {}),
       },
       this.cfg,
     );
@@ -148,8 +155,10 @@ export class PassingSystem {
     const { ball, possession, rng, events } = this.world;
     let plan: PassPlan | null = null;
     if (targetId !== null) {
+      // The chosen receiver, with the usual lead for his run.
+      plan = this.plan(snapshot, passer, aim, style, targetId);
       const mate = snapshot.players[targetId];
-      if (mate) plan = { receiverId: targetId, targetX: mate.x + mate.vx * 0.5, targetZ: mate.z + mate.vz * 0.5, utility: 0, risk: 0 };
+      if (!plan && mate) plan = { receiverId: targetId, targetX: mate.x + mate.vx * 0.5, targetZ: mate.z + mate.vz * 0.5, utility: 0, risk: 0 };
     }
     plan ??= this.plan(snapshot, passer, aim, style);
     if (!plan) {

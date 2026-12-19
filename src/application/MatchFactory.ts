@@ -96,7 +96,7 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
   const dribbling = new DribblingSystem(world);
   const passing = new PassingSystem(world);
   const shooting = new ShootingSystem(world);
-  const human = options.human ? new HumanController(options.human.input, options.human.directionMapper) : null;
+  const human = options.human ? new HumanController(options.human.input, options.human.directionMapper, pitch) : null;
   const switcher = new PlayerSwitcher(world, human ?? NULL_CONTROLLER, options.human?.side ?? null);
 
   const coordinator = new MatchCoordinator({

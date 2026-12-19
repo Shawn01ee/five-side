@@ -23,6 +23,8 @@ export interface IHumanInput {
   isHeld(action: ControlAction): boolean;
   wasPressed(action: ControlAction): boolean;
   wasReleased(action: ControlAction): boolean;
+  /** Analogue stick in screen space (x right, y up, length ≤ 1), or null when not in use. */
+  stick?(): { readonly x: number; readonly y: number } | null;
 }
 
 /** Converts a screen-relative direction (x right, y up) into a pitch-space direction. */

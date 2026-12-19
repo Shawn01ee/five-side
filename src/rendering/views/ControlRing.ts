@@ -9,10 +9,10 @@ export class ControlRing {
   readonly group = new Group();
   private readonly materials: MeshBasicMaterial[] = [];
 
-  constructor(radius = 0.72) {
-    const disc = new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false });
-    const rim = new MeshBasicMaterial({ color: 0xf4f3ec, transparent: true, opacity: 0.95, depthWrite: false });
-    const notch = new MeshBasicMaterial({ color: 0x45e3d4, depthWrite: false });
+  constructor(radius = 0.72, style: { rim?: number; discOpacity?: number; notch?: boolean } = {}) {
+    const disc = new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: style.discOpacity ?? 0.32, depthWrite: false });
+    const rim = new MeshBasicMaterial({ color: style.rim ?? 0xf4f3ec, transparent: true, opacity: 0.95, depthWrite: false });
+    const notch = new MeshBasicMaterial({ color: 0x45e3d4, depthWrite: false, visible: style.notch ?? true });
     this.materials.push(disc, rim, notch);
 
     const d = new Mesh(new CircleGeometry(radius, 28), disc);

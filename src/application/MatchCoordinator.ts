@@ -440,6 +440,7 @@ export class MatchCoordinator {
       humanSide: switcher.humanSide,
       shotCharge: human?.shotCharge ?? 0,
       touches: this.sys.dribbling,
+      passPreviewId: human?.passPreviewId ?? null,
     });
   }
 }

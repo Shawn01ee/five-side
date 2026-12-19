@@ -5,6 +5,7 @@ import { Vec2 } from '../../domain/math/Vec';
 import type { PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import { PlayerCommand, type ActionIntent, type PassStyle, type ShotStyle, type SkillMove } from '../../domain/models/PlayerCommand';
 import type { PlayerId } from '../../domain/models/Types';
+import { evaluatePassOptions } from '../actions/PassingSystem';
 import { arrive } from '../movement/SteeringBehaviour';
 import { findInterception } from '../physics/SpatialQueries';
 
@@ -32,12 +33,21 @@ export class HumanController implements IPlayerController {
   private buffered: ActionIntent | null = null;
   private bufferedUntil = 0;
   private heldSince = -1;
+  private previewId: PlayerId | null = null;
+  private readonly facingAim = new Vec2();
 
   constructor(
     private readonly input: IHumanInput,
     private readonly mapper: IScreenDirectionMapper,
+    /** Pitch half-extents, for the pass-receiver preview (none when omitted). */
+    private readonly pitch: { readonly halfLength: number; readonly halfWidth: number } | null = null,
     private readonly shooting = GameplayConfig.shooting,
   ) {}
+
+  /** The teammate a short pass would go to right now (highlighted on the pitch). */
+  get passPreviewId(): PlayerId | null {
+    return this.previewId;
+  }
 
   /** 0–1 while the shoot key is held, else 0. */
   get shotCharge(): number {
@@ -53,6 +63,7 @@ export class HumanController implements IPlayerController {
     this.buffered = null;
     this.chargeStart = -1;
     this.charge = 0;
+    this.previewId = null;
   }
 
   onDetach(): void {
@@ -67,9 +78,14 @@ export class HumanController implements IPlayerController {
     const input = this.input;
     const { snapshot: s, self, time } = ctx;
 
-    // Screen-relative movement, diagonals normalised.
-    const sx = (input.isHeld('right') ? 1 : 0) - (input.isHeld('left') ? 1 : 0);
-    const sy = (input.isHeld('up') ? 1 : 0) - (input.isHeld('down') ? 1 : 0);
+    // Screen-relative movement: the touch stick when in use, else the arrow keys.
+    const stick = input.stick?.() ?? null;
+    let sx = (input.isHeld('right') ? 1 : 0) - (input.isHeld('left') ? 1 : 0);
+    let sy = (input.isHeld('up') ? 1 : 0) - (input.isHeld('down') ? 1 : 0);
+    if (stick && stick.x * stick.x + stick.y * stick.y > 0.05) {
+      sx = stick.x;
+      sy = stick.y;
+    }
     if (sx !== 0 || sy !== 0) this.mapper.toPitch(sx, sy, cmd.move).normalize();
     const sprint = input.isHeld('sprint');
     cmd.speedTier = sprint ? 'sprint' : 'jog';
@@ -79,6 +95,7 @@ export class HumanController implements IPlayerController {
 
     const poss = s.possession;
     const hasBall = poss.ownerId === self.id;
+    this.updatePreview(s, self, hasBall, aim);
     if (hasBall && self.isGoalkeeper && poss.state === 'gkHeld') return this.keeperHands(cmd, time, aim);
     this.heldSince = -1;
     const ballDist = Math.hypot(s.ball.x - self.x, s.ball.z - self.z);
@@ -184,9 +201,33 @@ export class HumanController implements IPlayerController {
     return cmd;
   }
 
+  /**
+   * Which teammate a short pass would reach: the arrow (or, with no arrow, the way the
+   * player faces) picks him, and he stays picked unless another is clearly better.
+   */
+  private updatePreview(s: ControllerContext['snapshot'], self: PlayerSnapshot, hasBall: boolean, aim: Vec2 | null): void {
+    if (!hasBall || !this.pitch || s.phase === 'goal') {
+      this.previewId = null;
+      return;
+    }
+    const plan = evaluatePassOptions({
+      snapshot: s,
+      passer: self,
+      aim: aim ?? this.facingAim.set(Math.cos(self.facing), Math.sin(self.facing)),
+      style: 'ground',
+      attackDirection: s.attackDirection[self.side],
+      halfLength: this.pitch.halfLength,
+      halfWidth: this.pitch.halfWidth,
+      preferId: this.previewId,
+    });
+    this.previewId = plan?.receiverId ?? null;
+  }
+
+  /** Short passes go to exactly the highlighted teammate (what you see is what you get). */
   private pass(style: PassStyle, aim: Vec2 | null, andRun = false): ActionIntent {
     if (aim) this.aim.copy(aim);
-    return { kind: 'pass', style, aim: aim ? Vec2.from(this.aim) : null, targetId: null, andRun };
+    const targetId = style === 'ground' || style === 'driven' ? this.previewId : null;
+    return { kind: 'pass', style, aim: aim ? Vec2.from(this.aim) : null, targetId, andRun };
   }
 }
 
