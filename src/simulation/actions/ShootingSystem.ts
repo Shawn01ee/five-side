@@ -1,0 +1,121 @@
+import { GameplayConfig } from '../../config/GameplayConfig';
+import type { Player } from '../../domain/entities/Player';
+import { Vec3, clamp, lerp, type ReadonlyVec2 } from '../../domain/math/Vec';
+import type { MatchSnapshot } from '../../domain/models/MatchSnapshot';
+import type { ShotStyle } from '../../domain/models/PlayerCommand';
+import { solveStrike } from '../physics/TrajectorySolver';
+import type { SimulationWorld } from '../SimulationWorld';
+
+type ShootingTuning = typeof GameplayConfig.shooting;
+
+/**
+ * Shots aim at a point just inside a post (Yard Box approach), with angular error from
+ * skill, power, pressure and body orientation. The outcome is decided purely by the
+ * resulting physical trajectory — never scripted.
+ */
+export class ShootingSystem {
+  private readonly from = new Vec3();
+  private readonly target = new Vec3();
+  private readonly velocity = new Vec3();
+  private readonly spin = new Vec3();
+
+  constructor(
+    private readonly world: SimulationWorld,
+    private readonly cfg: ShootingTuning = GameplayConfig.shooting,
+  ) {}
+
+  execute(shooter: Player, style: ShotStyle, rawPower: number, aim: ReadonlyVec2 | null, snapshot: MatchSnapshot, time: number): void {
+    const { ball, pitch, possession, rng, events } = this.world;
+    const cfg = this.cfg;
+    const goalSign = this.world.attackDirection(shooter.side);
+    const goalX = goalSign * (pitch.halfLength + 0.25);
+    const power = clamp(rawPower, cfg.minPower, 1);
+    const skill = shooter.attributes.shooting01;
+
+    // Choose a post: explicit aim, else the side with more space from the keeper.
+    const insideZ = pitch.goalHalfWidth - cfg.insidePostMargin;
+    let sideZ: number;
+    if (aim && Math.abs(aim.z) > 0.3) {
+      sideZ = Math.sign(aim.z);
+    } else {
+      // The post the keeper covers least, as seen from the ball.
+      const keeper = snapshot.players.find((p) => p.isGoalkeeper && p.side !== shooter.side);
+      if (keeper) {
+        const kx = keeper.x - ball.position.x;
+        const kz = keeper.z - ball.position.z;
+        const gap = (side: number): number => {
+          const tx = goalX - ball.position.x;
+          const tz = side * insideZ - ball.position.z;
+          return Math.abs(Math.atan2(kx * tz - kz * tx, kx * tx + kz * tz));
+        };
+        sideZ = gap(1) >= gap(-1) ? 1 : -1;
+      } else {
+        sideZ = ball.position.z > 0 ? -1 : 1;
+      }
+    }
+    let targetZ = sideZ * insideZ;
+    let targetY = lerp(cfg.lowShotHeight, cfg.highShotHeight, Math.pow(power, 1.6));
+    let speed = lerp(cfg.speedMin, cfg.speedMax, power) * (0.88 + 0.12 * skill);
+    let sideSpin = 0;
+
+    if (style === 'finesse') {
+      speed *= cfg.finesseSpeedFactor;
+      targetY = Math.min(targetY, 1.2);
+      // Curl back toward the goal centre: spin sign chosen so drift points inward.
+      const toGoalX = goalX - ball.position.x;
+      sideSpin = cfg.finesseSpin * Math.sign(toGoalX) * Math.sign(targetZ) || cfg.finesseSpin;
+    } else if (style === 'chip') {
+      targetZ *= 0.6;
+      targetY = pitch.goalHeight - 0.35;
+    }
+
+    // Error model.
+    const tgx = goalX - ball.position.x;
+    const tgz = targetZ - ball.position.z;
+    const tgl = Math.hypot(tgx, tgz) || 1;
+    const orientation = 1 - (Math.cos(shooter.facing) * tgx + Math.sin(shooter.facing) * tgz) / tgl;
+    let errorDeg = cfg.errorDegBase + (1 - skill) * cfg.errorDegSkill + cfg.orientationErrorDeg * orientation * 0.5;
+    if (power > 0.85) errorDeg += ((power - 0.85) / 0.15) * cfg.overPowerErrorDeg;
+    if (this.isPressured(shooter)) errorDeg += cfg.pressureErrorDeg;
+    if (style === 'finesse') errorDeg *= 0.85;
+    const errorRad = (errorDeg * Math.PI) / 180;
+
+    this.from.copy(ball.position);
+    if (style === 'chip') {
+      this.target.set(goalX, targetY, targetZ);
+      const d = Math.hypot(goalX - ball.position.x, targetZ - ball.position.z);
+      const launch = (cfg.chipLaunchDeg * Math.PI) / 180;
+      // Speed for a vacuum lob reaching targetY at distance d, slightly boosted for drag.
+      const denom = 2 * Math.cos(launch) ** 2 * (d * Math.tan(launch) - (targetY - ball.position.y));
+      speed = denom > 0 ? Math.sqrt((9.81 * d * d) / denom) * 1.06 : speed * cfg.chipSpeedFactor;
+      const heading = Math.atan2(targetZ - ball.position.z, goalX - ball.position.x) + errorRad * rng.gaussian() * 0.6;
+      this.velocity.set(Math.cos(heading) * Math.cos(launch) * speed, Math.sin(launch) * speed, Math.sin(heading) * Math.cos(launch) * speed);
+    } else {
+      this.target.set(goalX, targetY, targetZ);
+      solveStrike(this.from, this.target, speed, sideSpin, this.velocity);
+      // Apply yaw and pitch error by rotating the solved velocity.
+      const yawErr = errorRad * rng.gaussian() * 0.6;
+      const pitchErr = errorRad * (rng.gaussian() * 0.45 + (power > 0.9 ? 0.35 : 0));
+      const h = Math.hypot(this.velocity.x, this.velocity.z);
+      const heading = Math.atan2(this.velocity.z, this.velocity.x) + yawErr;
+      const pitchAngle = Math.atan2(this.velocity.y, h) + pitchErr;
+      const total = this.velocity.length();
+      this.velocity.set(
+        Math.cos(heading) * Math.cos(pitchAngle) * total,
+        Math.sin(pitchAngle) * total,
+        Math.sin(heading) * Math.cos(pitchAngle) * total,
+      );
+    }
+    this.spin.set(0, sideSpin, 0);
+    ball.kick(this.velocity, this.spin);
+    possession.release('shot', shooter.id, shooter.side, time);
+    events.publish('BallKicked', { playerId: shooter.id, kind: style === 'chip' ? 'chip' : 'shot', speed: this.velocity.length() });
+  }
+
+  private isPressured(p: Player): boolean {
+    for (const o of this.world.players) {
+      if (o.side !== p.side && !o.isGoalkeeper && Math.hypot(o.position.x - p.position.x, o.position.z - p.position.z) < 1.5) return true;
+    }
+    return false;
+  }
+}

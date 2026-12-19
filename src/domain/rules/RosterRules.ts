@@ -1,0 +1,145 @@
+import type { TeamKit } from '../entities/Team';
+import { Formations } from '../models/Formation';
+import { PlayerAttributes, type AttributePresetId, type AttributeValues } from '../models/PlayerAttributes';
+import type { PlayerSetup, TeamSetup } from '../models/TeamSetup';
+import type { PlayerRole } from '../models/Types';
+
+export const ROLES: readonly PlayerRole[] = ['GK', 'FIX', 'ALA_L', 'ALA_R', 'PIV'];
+export const ROLE_NAMES: Readonly<Record<PlayerRole, string>> = {
+  GK: '골키퍼',
+  FIX: '픽소',
+  ALA_L: '왼쪽 알라',
+  ALA_R: '오른쪽 알라',
+  PIV: '피보',
+};
+export const PLAY_STYLES: readonly AttributePresetId[] = ['balanced', 'playmaker', 'finisher', 'dribbler', 'defender', 'speedster', 'goalkeeper'];
+export const PLAY_STYLE_NAMES: Readonly<Record<AttributePresetId, string>> = {
+  balanced: '밸런스',
+  playmaker: '플레이메이커',
+  finisher: '피니셔',
+  dribbler: '드리블러',
+  defender: '수비수',
+  speedster: '스피드',
+  goalkeeper: '골키퍼',
+};
+export const ATTRIBUTE_KEYS = ['pac', 'sho', 'pas', 'dri', 'def', 'sta', 'ref', 'han', 'pos'] as const satisfies readonly (keyof AttributeValues)[];
+
+export interface RosterIssue {
+  readonly level: 'error' | 'warning';
+  readonly message: string;
+}
+
+/** What the team editor refuses to save, and what it only warns about. */
+export const checkTeam = (team: TeamSetup, label: string): RosterIssue[] => {
+  const issues: RosterIssue[] = [];
+  if (!team.name.trim()) issues.push({ level: 'error', message: `${label}: 팀 이름을 입력하세요.` });
+  for (const role of ROLES) {
+    const n = team.players.filter((p) => p.role === role).length;
+    if (n !== 1) issues.push({ level: 'error', message: `${label}: ${ROLE_NAMES[role]}는 정확히 한 명이어야 합니다 (지금 ${n}명).` });
+  }
+  const numbers = new Map<number, number>();
+  for (const p of team.players) numbers.set(p.shirtNumber, (numbers.get(p.shirtNumber) ?? 0) + 1);
+  for (const [num, count] of numbers) if (count > 1) issues.push({ level: 'error', message: `${label}: 등번호 ${num}번이 겹칩니다.` });
+  team.players.forEach((p, i) => {
+    if (!p.name.trim()) issues.push({ level: 'error', message: `${label}: ${i + 1}번째 선수의 이름이 비었습니다.` });
+  });
+  return issues;
+};
+
+export const checkTeams = (home: TeamSetup, away: TeamSetup): RosterIssue[] => {
+  const issues = [...checkTeam(home, '홈'), ...checkTeam(away, '원정')];
+  if (colourDistance(home.kit.primary, away.kit.primary) < 70) {
+    issues.push({ level: 'warning', message: '두 팀 유니폼 색이 비슷해서 경기 중 구분하기 어렵습니다.' });
+  }
+  return issues;
+};
+
+const colourDistance = (a: number, b: number): number => {
+  const dr = ((a >> 16) & 255) - ((b >> 16) & 255);
+  const dg = ((a >> 8) & 255) - ((b >> 8) & 255);
+  const db = (a & 255) - (b & 255);
+  return Math.sqrt(dr * dr * 0.3 + dg * dg * 0.59 + db * db * 0.11);
+};
+
+// ---------------------------------------------------------------------------
+// Repair: turn untrusted stored data into a valid team, field by field.
+// ---------------------------------------------------------------------------
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown, fallback: string, max: number): string => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, max) : fallback);
+const num = (v: unknown, fallback: number, min: number, max: number, integer = true): number => {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
+  const c = Math.min(max, Math.max(min, v));
+  return integer ? Math.round(c) : c;
+};
+const colour = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 0xffffff ? v : fallback);
+
+const repairKit = (raw: unknown, fallback: TeamKit): TeamKit => {
+  const r = isRecord(raw) ? raw : {};
+  return {
+    primary: colour(r.primary, fallback.primary),
+    secondary: colour(r.secondary, fallback.secondary),
+    shorts: colour(r.shorts, fallback.shorts),
+    socks: colour(r.socks, fallback.socks),
+    goalkeeperPrimary: colour(r.goalkeeperPrimary, fallback.goalkeeperPrimary),
+    goalkeeperSecondary: colour(r.goalkeeperSecondary, fallback.goalkeeperSecondary),
+  };
+};
+
+const repairAttributes = (raw: unknown, fallback: AttributeValues): AttributeValues => {
+  const r = isRecord(raw) ? raw : {};
+  const out = { ...fallback } as Record<keyof AttributeValues, number>;
+  for (const k of ATTRIBUTE_KEYS) out[k] = num(r[k], fallback[k], 1, 99);
+  return out;
+};
+
+const repairPlayer = (raw: unknown, fallback: PlayerSetup): PlayerSetup => {
+  const r = isRecord(raw) ? raw : {};
+  const role = ROLES.includes(r.role as PlayerRole) ? (r.role as PlayerRole) : fallback.role;
+  const style = r.playStyle === 'custom' || PLAY_STYLES.includes(r.playStyle as AttributePresetId) ? (r.playStyle as AttributePresetId | 'custom') : fallback.playStyle;
+  return {
+    name: str(r.name, fallback.name, 20).trim() || fallback.name,
+    nickname: str(r.nickname, fallback.nickname, 12),
+    shirtNumber: num(r.shirtNumber, fallback.shirtNumber, 1, 99),
+    role,
+    height: num(r.height, fallback.height, 1.6, 1.95, false),
+    skinTone: num(r.skinTone, fallback.skinTone, 0, 4),
+    hairStyle: num(r.hairStyle, fallback.hairStyle, 0, 3),
+    hairColor: num(r.hairColor, fallback.hairColor, 0, 4),
+    preferredFoot: r.preferredFoot === 'left' || r.preferredFoot === 'right' ? r.preferredFoot : fallback.preferredFoot,
+    attributes: repairAttributes(r.attributes, fallback.attributes),
+    ...(style ? { playStyle: style } : {}),
+  };
+};
+
+/**
+ * Repairs stored team data: every field is type- and range-checked, falling back to the
+ * default team's value. A team whose positions no longer form a valid line-up falls back
+ * to the default line-up entirely.
+ */
+export const repairTeam = (raw: unknown, fallback: TeamSetup): { team: TeamSetup; repaired: boolean } => {
+  if (!isRecord(raw)) return { team: fallback, repaired: raw !== undefined };
+  const players = Array.isArray(raw.players) ? raw.players : [];
+  const team: TeamSetup = {
+    name: str(raw.name, fallback.name, 24).trim() || fallback.name,
+    abbreviation: str(raw.abbreviation, fallback.abbreviation, 3).trim() || fallback.abbreviation,
+    kit: repairKit(raw.kit, fallback.kit),
+    formationId: typeof raw.formationId === 'string' && raw.formationId in Formations ? raw.formationId : fallback.formationId,
+    players: fallback.players.map((fp, i) => repairPlayer(players[i], fp)),
+  };
+  const valid = checkTeam(team, '').every((issue) => issue.level !== 'error');
+  const repaired = canonical(team) !== canonical(raw);
+  return valid ? { team, repaired } : { team: fallback, repaired: true };
+};
+
+/** JSON with object keys sorted, so equal data compares equal regardless of key order. */
+const canonical = (v: unknown): string =>
+  JSON.stringify(v, (_k, value: unknown) =>
+    isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]])) : value,
+  );
+
+/** Ratings for a play style (keeps the goalkeeper ratings sensible for keepers). */
+export const presetAttributes = (style: AttributePresetId): AttributeValues => {
+  const a = PlayerAttributes.preset(style);
+  return { pac: a.pac, sho: a.sho, pas: a.pas, dri: a.dri, def: a.def, sta: a.sta, ref: a.ref, han: a.han, pos: a.pos };
+};

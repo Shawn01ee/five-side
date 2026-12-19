@@ -1,0 +1,179 @@
+import { GameplayConfig } from '../../config/GameplayConfig';
+import type { Player } from '../../domain/entities/Player';
+import { clamp, headingOf } from '../../domain/math/Vec';
+import type { KickKind, MatchSnapshot } from '../../domain/models/MatchSnapshot';
+import type { ActionIntent, PlayerCommand } from '../../domain/models/PlayerCommand';
+import type { PlayerId } from '../../domain/models/Types';
+import type { SimulationWorld } from '../SimulationWorld';
+import type { DribblingSystem } from './DribblingSystem';
+import type { PassingSystem } from './PassingSystem';
+import type { ShootingSystem } from './ShootingSystem';
+
+/** Reach from the player's centre within which a strike connects with the ball. */
+const KICK_REACH = 1.15;
+const KICK_MAX_HEIGHT = 0.95;
+
+/**
+ * Turns validated intents into actions and releases the ball at the strike event.
+ *
+ * Resolution order is deterministic: the ball owner's intent first, then everyone else
+ * by ascending id. Controllers only request; this resolver decides what is legal.
+ */
+export class ActionResolver {
+  private readonly strikes: PlayerId[] = [];
+
+  constructor(
+    private readonly world: SimulationWorld,
+    private readonly passing: PassingSystem,
+    private readonly shooting: ShootingSystem,
+    private readonly dribbling: DribblingSystem,
+    private readonly tuning = GameplayConfig,
+  ) {}
+
+  applyIntents(commands: readonly PlayerCommand[], time: number): void {
+    const ownerId = this.world.possession.ownerId;
+    if (ownerId !== null) {
+      const cmd = commands[ownerId];
+      if (cmd?.action) this.apply(this.world.player(ownerId), cmd.action, time);
+    }
+    for (const player of this.world.players) {
+      if (player.id === ownerId) continue;
+      const cmd = commands[player.id];
+      if (cmd?.action) this.apply(player, cmd.action, time);
+    }
+  }
+
+  /** Advances every action timer. Returns ids of players whose kick connected this step. */
+  updateActions(dt: number, snapshot: MatchSnapshot, time: number): readonly PlayerId[] {
+    this.strikes.length = 0;
+    for (const player of this.world.players) {
+      const event = player.updateAction(dt);
+      if (event === 'strike' && this.strike(player, snapshot, time)) this.strikes.push(player.id);
+    }
+    return this.strikes;
+  }
+
+  private apply(player: Player, intent: ActionIntent, time: number): void {
+    if (intent.kind === 'skill') {
+      this.startSkill(player, intent, time);
+      return;
+    }
+    if (!player.canStartAction()) return;
+    const { possession, ball } = this.world;
+    switch (intent.kind) {
+      case 'pass':
+      case 'shoot': {
+        const owns = possession.isOwner(player.id);
+        const loose = possession.state === 'free' || possession.state === 'pass' || possession.state === 'shot';
+        const near = Math.hypot(ball.position.x - player.position.x, ball.position.z - player.position.z) < KICK_REACH + 0.2;
+        // First-time kicks are allowed on a loose ball within reach.
+        if (!owns && !(loose && near && possession.canTouch(player.id, time))) return;
+        let dirX: number;
+        let dirZ: number;
+        let kickKind: KickKind;
+        const p = this.tuning.passing;
+        const s = this.tuning.shooting;
+        if (intent.kind === 'shoot') {
+          const goalX = this.world.attackDirection(player.side) * this.world.pitch.halfLength;
+          dirX = goalX - ball.position.x;
+          dirZ = (intent.aim ? Math.sign(intent.aim.z) * 1.0 : 0) - ball.position.z;
+          kickKind = intent.style === 'chip' ? 'chip' : 'shot';
+          if (player.startKick(intent, kickKind, dirX, dirZ, s.windup, s.followThrough) && intent.style !== 'normal') {
+            this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.style });
+          }
+        } else {
+          dirX = intent.aim ? intent.aim.x : Math.cos(player.facing);
+          dirZ = intent.aim ? intent.aim.z : Math.sin(player.facing);
+          const lofted = intent.style === 'lofted' || intent.style === 'loftedThrough';
+          kickKind = possession.state === 'gkHeld' ? 'throw' : lofted ? 'lofted' : 'pass';
+          if (player.startKick(intent, kickKind, dirX, dirZ, p.windup, p.followThrough)) {
+            const events = this.world.events;
+            if (intent.andRun) events.publish('TechniqueUsed', { playerId: player.id, technique: 'passAndRun' });
+            else if (intent.style === 'driven' || intent.style === 'loftedThrough') {
+              events.publish('TechniqueUsed', { playerId: player.id, technique: intent.style });
+            }
+          }
+        }
+        return;
+      }
+      case 'tackle': {
+        if (possession.isOwner(player.id)) return;
+        const slide = intent.style === 'slide';
+        const t = slide ? this.tuning.tackle.slide : this.tuning.tackle.standing;
+        // Lunge toward the ball if it is roughly ahead, otherwise along the facing.
+        let dx = ball.position.x - player.position.x;
+        let dz = ball.position.z - player.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.1 || d > 4) {
+          dx = Math.cos(player.facing);
+          dz = Math.sin(player.facing);
+        }
+        player.startTackle(slide, dx, dz, t.lungeSpeed, { windup: t.windup, active: t.active, recover: t.recover });
+        return;
+      }
+      case 'dive': {
+        if (!player.isGoalkeeper) return;
+        const g = this.tuning.goalkeeper;
+        const dx = intent.target.x - player.position.x;
+        const dz = intent.target.z - player.position.z;
+        const dist = Math.hypot(dx, dz);
+        const maxSpeed = g.diveSpeedBase + g.diveSpeedReflex * player.attributes.reflexes01;
+        const speed = clamp((dist - g.handReach * 0.6) / g.diveActive, 0.5, maxSpeed);
+        player.startDive(dx, dz, speed, intent.height, { windup: g.diveWindup, active: g.diveActive, recover: g.diveRecover });
+        return;
+      }
+    }
+  }
+
+  /**
+   * Skill moves need close control of the ball. A fake shot may also interrupt the
+   * player's own shot during its backswing (shoot, then pass quickly).
+   */
+  private startSkill(player: Player, intent: Extract<ActionIntent, { kind: 'skill' }>, time: number): void {
+    const { possession } = this.world;
+    const a = player.action;
+    if (intent.move === 'fakeShot' && a.kind === 'kick' && a.phase === 'windup' && (a.kickKind === 'shot' || a.kickKind === 'chip')) {
+      player.cancelAction();
+    }
+    if (!player.canStartAction() || !possession.isOwner(player.id) || possession.state !== 'controlled') return;
+    const skills = this.tuning.skills;
+    let dx = intent.dir.x;
+    let dz = intent.dir.z;
+    if (Math.hypot(dx, dz) < 1e-3) {
+      // No direction given: step-overs keep facing, cuts go to the player's right.
+      dx = intent.move === 'stepOver' ? Math.cos(player.facing) : -Math.sin(player.facing);
+      dz = intent.move === 'stepOver' ? Math.sin(player.facing) : Math.cos(player.facing);
+    }
+    if (!player.startSkill(intent.move, dx, dz, skills[intent.move])) return;
+    if (intent.move === 'burst') {
+      this.dribbling.knockOn(player, dx, dz, skills.burstKnock, skills.burstRelease, time);
+      player.consumeStamina(skills.burstStamina);
+    }
+    this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.move });
+  }
+
+  private strike(player: Player, snapshot: MatchSnapshot, time: number): boolean {
+    const intent = player.action.kickIntent;
+    if (!intent) return false;
+    const { ball, possession } = this.world;
+    const holding = possession.state === 'gkHeld' && possession.ownerId === player.id;
+    if (holding) {
+      // Goalkeeper distribution: roll the ball out from the hands.
+      ball.placeAt(player.position.x + Math.cos(player.facing) * 0.45, player.position.z + Math.sin(player.facing) * 0.45);
+    }
+    const dist = Math.hypot(ball.position.x - player.position.x, ball.position.z - player.position.z);
+    const owns = possession.isOwner(player.id);
+    const loose = possession.state === 'free' || possession.state === 'pass' || possession.state === 'shot';
+    if (dist > KICK_REACH || ball.position.y > KICK_MAX_HEIGHT) return false; // whiff
+    if (!owns && !(loose && possession.canTouch(player.id, time))) return false;
+
+    if (intent.kind === 'pass') {
+      this.passing.execute(player, intent.style, intent.aim, intent.targetId, snapshot, time);
+    } else {
+      this.shooting.execute(player, intent.style, intent.power, intent.aim, snapshot, time);
+    }
+    // Keep the body turned toward the kick for the follow-through.
+    player.turnToward(headingOf(player.action.dirX, player.action.dirZ), 0, 0);
+    return true;
+  }
+}

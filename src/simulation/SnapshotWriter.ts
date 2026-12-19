@@ -1,0 +1,96 @@
+import type { Match } from '../domain/entities/Match';
+import type { MatchSnapshotState } from '../domain/models/MatchSnapshot';
+import { createPlayerSnapshot } from '../domain/models/MatchSnapshot';
+import type { PlayerId, TeamSide } from '../domain/models/Types';
+import type { TouchTimeline } from './actions/DribblingSystem';
+import type { SimulationWorld } from './SimulationWorld';
+
+export interface SnapshotExtras {
+  readonly time: number;
+  readonly step: number;
+  readonly takerId: PlayerId | null;
+  readonly takerReady: boolean;
+  readonly controlledId: PlayerId | null;
+  readonly humanSide: TeamSide | null;
+  readonly shotCharge: number;
+  /** Dribble touch timing, so the foot can be animated onto the ball. */
+  readonly touches?: TouchTimeline;
+}
+
+/**
+ * Writes the read-only world view consumed by controllers, AI, HUD and renderer.
+ * It reuses the same objects every step (no allocation in the hot loop).
+ */
+export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, match: Match, extras: SnapshotExtras): void => {
+  out.time = extras.time;
+  out.step = extras.step;
+  out.phase = match.phase;
+  out.half = match.half;
+  out.clockSeconds = match.clockSeconds;
+
+  const possession = world.possession;
+  for (const p of world.players) {
+    const s = out.players[p.id] ?? (out.players[p.id] = createPlayerSnapshot());
+    const a = p.action;
+    s.id = p.id;
+    s.side = p.side;
+    s.role = p.identity.role;
+    s.isGoalkeeper = p.isGoalkeeper;
+    s.x = p.position.x;
+    s.z = p.position.z;
+    s.vx = p.velocity.x;
+    s.vz = p.velocity.z;
+    s.facing = p.facing;
+    s.speed = p.speed;
+    s.sprinting = p.sprinting;
+    s.stamina = p.stamina;
+    s.action = a.kind;
+    s.actionPhase = a.phase;
+    s.actionProgress = a.progress;
+    s.actionDirX = a.dirX;
+    s.actionDirZ = a.dirZ;
+    s.kickKind = a.kickKind;
+    s.skillMove = a.skillMove;
+    s.diveHeight = a.height;
+    s.hasBall = possession.isOwner(p.id);
+    s.isHumanControlled = p.isHumanControlled;
+    const touches = extras.touches;
+    s.touchIn = touches && s.hasBall ? touches.nextTouchAt(p.id) - extras.time : 99;
+    s.sinceTouch = touches ? extras.time - touches.lastTouchAt(p.id) : 99;
+  }
+
+  const b = world.ball;
+  out.ball.x = b.position.x;
+  out.ball.y = b.position.y;
+  out.ball.z = b.position.z;
+  out.ball.vx = b.velocity.x;
+  out.ball.vy = b.velocity.y;
+  out.ball.vz = b.velocity.z;
+  out.ball.grounded = b.grounded;
+
+  const ps = out.possession;
+  ps.state = possession.state;
+  ps.ownerId = possession.isOwner(possession.ownerId ?? -1) ? possession.ownerId : null;
+  ps.ownerSide = ps.ownerId !== null ? possession.ownerSide : null;
+  ps.lastTouchId = possession.lastTouchId;
+  ps.lastTouchSide = possession.lastTouchSide;
+  ps.intendedReceiverId = possession.intendedReceiverId;
+  ps.teamInPossession = possession.teamInPossession;
+
+  out.attackDirection.home = world.home.attackDirection;
+  out.attackDirection.away = world.away.attackDirection;
+  out.score.home = match.score.home;
+  out.score.away = match.score.away;
+
+  const r = match.restart;
+  out.restart.type = r ? r.type : null;
+  out.restart.side = r ? r.side : null;
+  out.restart.spotX = r ? r.spotX : 0;
+  out.restart.spotZ = r ? r.spotZ : 0;
+  out.restart.takerId = extras.takerId;
+  out.restart.takerReady = extras.takerReady;
+
+  out.controlledPlayerId = extras.controlledId;
+  out.humanSide = extras.humanSide;
+  out.shotCharge = extras.shotCharge;
+};

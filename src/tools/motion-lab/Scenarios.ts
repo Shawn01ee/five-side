@@ -1,0 +1,378 @@
+import { DefaultAwayTeam, DefaultHomeTeam } from '../../application/DefaultRosters';
+import { createMatch, type MatchRuntime } from '../../application/MatchFactory';
+import { PhysicsConfig } from '../../config/PhysicsConfig';
+import type { ControlAction, IHumanInput, IScreenDirectionMapper } from '../../domain/interfaces/IHumanInput';
+import type { Player } from '../../domain/entities/Player';
+import { Vec3, type Vec2 } from '../../domain/math/Vec';
+import { copyMatchSnapshot, createMatchSnapshot, type MatchSnapshot, type MatchSnapshotState } from '../../domain/models/MatchSnapshot';
+
+const DT = PhysicsConfig.fixedTimeStep;
+
+/** Deterministic key presses for the lab (edges last one step). */
+class ScriptInput implements IHumanInput {
+  private readonly held = new Set<ControlAction>();
+  private readonly pressed = new Set<ControlAction>();
+  private readonly released = new Set<ControlAction>();
+  hold(keys: readonly ControlAction[]): void {
+    for (const k of keys) if (!this.held.has(k)) (this.held.add(k), this.pressed.add(k));
+  }
+  release(keys: readonly ControlAction[]): void {
+    for (const k of keys) if (this.held.delete(k)) this.released.add(k);
+  }
+  endStep(): void {
+    this.pressed.clear();
+    this.released.clear();
+  }
+  isHeld(a: ControlAction): boolean {
+    return this.held.has(a);
+  }
+  wasPressed(a: ControlAction): boolean {
+    return this.pressed.has(a);
+  }
+  wasReleased(a: ControlAction): boolean {
+    return this.released.has(a);
+  }
+}
+
+const mapper: IScreenDirectionMapper = { toPitch: (sx: number, sy: number, out: Vec2): Vec2 => out.set(sx, -sy) };
+
+export interface Recording {
+  readonly frames: readonly MatchSnapshot[];
+  readonly subjectId: number;
+  /** Frame index of the reference moment (ball contact, or the start of the action). */
+  readonly reference: number;
+}
+
+type Step = readonly [time: number, kind: 'hold' | 'release', keys: readonly ControlAction[]];
+
+export interface Scenario {
+  readonly id: string;
+  readonly label: string;
+  readonly group: 'locomotion' | 'kicks' | 'skills' | 'defending' | 'keeper';
+  /** Seconds relative to the reference moment at which the sheet freezes the figure. */
+  readonly instants: readonly number[];
+  /** What τ is measured from. */
+  readonly referenceLabel: string;
+  record(): Recording;
+}
+
+/** Kick off, then clear the pitch around the subject so nothing else interferes. */
+const stage = (seed: number): { rt: MatchRuntime; input: ScriptInput; run: (s: number) => void; frames: MatchSnapshotState[] } => {
+  const input = new ScriptInput();
+  const rt = createMatch({ home: DefaultHomeTeam, away: DefaultAwayTeam, human: { side: 'home', input, directionMapper: mapper }, seed });
+  const frames: MatchSnapshotState[] = [];
+  const run = (seconds: number): void => {
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      rt.coordinator.step(DT);
+      input.endStep();
+      const f = createMatchSnapshot(rt.world.players.length);
+      copyMatchSnapshot(rt.coordinator.snapshot, f);
+      frames.push(f);
+    }
+  };
+  input.hold(['shortPass']);
+  rt.coordinator.step(DT);
+  input.endStep();
+  input.release(['shortPass']);
+  for (let i = 0; i < 48; i++) (rt.coordinator.step(DT), input.endStep());
+  return { rt, input, run, frames };
+};
+
+const pivot = (rt: MatchRuntime): Player => rt.world.team('home').getPlayers().find((p) => p.identity.role === 'PIV')!;
+
+/** Hands the keyboard to `player` (the lab reaches into the coordinator's switcher on purpose). */
+const control = (rt: MatchRuntime, player: Player): void => {
+  (rt.coordinator as unknown as { sys: { switcher: { switchTo(id: number): void } } }).sys.switcher.switchTo(player.id);
+};
+
+/** Subject in open space facing +X; optionally with the ball at its feet. */
+const openSpace = (rt: MatchRuntime, subject: Player, withBall: boolean, x = 0): void => {
+  const w = rt.world;
+  for (const p of w.players) if (p !== subject) p.placeAt(p.side === 'home' ? -18 : 18, -9 + p.id * 2, 0);
+  subject.placeAt(x, 0, 0);
+  if (withBall) {
+    w.ball.placeAt(x + 0.3, 0);
+    w.possession.gainControl(subject.id, 'home', rt.coordinator.simulationTime);
+  } else {
+    w.ball.placeAt(x, 8);
+    w.possession.loseControl();
+  }
+};
+
+const scripted = (
+  id: string,
+  label: string,
+  group: Scenario['group'],
+  opts: {
+    seed: number;
+    withBall?: boolean;
+    pre?: number;
+    steps: readonly Step[];
+    duration: number;
+    instants: readonly number[];
+    reference: 'contact' | 'skill' | 'action' | { time: number };
+    referenceLabel: string;
+    arrange?: (rt: MatchRuntime, subject: Player) => Player;
+  },
+): Scenario => ({
+  id,
+  label,
+  group,
+  instants: opts.instants,
+  referenceLabel: opts.referenceLabel,
+  record(): Recording {
+    const { rt, input, run, frames } = stage(opts.seed);
+    let subject = pivot(rt);
+    openSpace(rt, subject, opts.withBall ?? true);
+    if (opts.arrange) subject = opts.arrange(rt, subject);
+    if (!subject.isGoalkeeper) control(rt, subject);
+    run(opts.pre ?? 0.4);
+    const start = frames.length;
+    let t = 0;
+    for (const [at, kind, keys] of opts.steps) {
+      if (at > t) run(at - t);
+      t = Math.max(t, at);
+      if (kind === 'hold') input.hold(keys);
+      else input.release(keys);
+    }
+    run(Math.max(0, opts.duration - t));
+    const id = subject.id;
+    let reference = start;
+    const ref = opts.reference;
+    if (typeof ref === 'object') reference = start + Math.round(ref.time / DT);
+    else {
+      for (let i = start + 1; i < frames.length; i++) {
+        const p = frames[i]!.players[id]!;
+        const q = frames[i - 1]!.players[id]!;
+        const hit =
+          ref === 'contact'
+            ? p.action === 'kick' && p.actionPhase !== 'windup' && q.actionPhase === 'windup'
+            : ref === 'skill'
+              ? p.action === 'skill' && q.action !== 'skill'
+              : p.action !== 'none' && p.action !== q.action;
+        if (hit) {
+          reference = i;
+          break;
+        }
+      }
+    }
+    return { frames, subjectId: id, reference };
+  },
+});
+
+export const SCENARIOS: readonly Scenario[] = [
+  // --- locomotion ----------------------------------------------------------------
+  scripted('jog', 'Jog', 'locomotion', {
+    seed: 3,
+    withBall: false,
+    steps: [[0, 'hold', ['right']]],
+    duration: 1.4,
+    instants: [0, 0.06, 0.12, 0.18, 0.24, 0.3],
+    reference: { time: 1.0 },
+    referenceLabel: 's into the stride',
+  }),
+  scripted('sprint', 'Sprint', 'locomotion', {
+    seed: 3,
+    withBall: false,
+    steps: [[0, 'hold', ['right', 'sprint']]],
+    duration: 1.8,
+    instants: [0, 0.05, 0.1, 0.15, 0.2, 0.25],
+    reference: { time: 1.4 },
+    referenceLabel: 's into the stride',
+  }),
+  scripted('dribble', 'Dribble (jog)', 'locomotion', {
+    seed: 4,
+    steps: [[0, 'hold', ['right']]],
+    duration: 1.6,
+    instants: [0, 0.08, 0.16, 0.24, 0.32, 0.4],
+    reference: { time: 1.0 },
+    referenceLabel: 's into the dribble',
+  }),
+  scripted('sole', 'Standing with the ball', 'locomotion', {
+    seed: 5,
+    steps: [],
+    duration: 1.2,
+    instants: [0, 0.15, 0.3, 0.45, 0.6, 0.75],
+    reference: { time: 0.2 },
+    referenceLabel: 's',
+  }),
+  // --- kicks ------------------------------------------------------------------------
+  scripted('pass', 'Short pass (S)', 'kicks', {
+    seed: 6,
+    steps: [
+      [0, 'hold', ['shortPass']],
+      [DT, 'release', ['shortPass']],
+    ],
+    duration: 0.8,
+    instants: [-0.1, -0.05, 0, 0.06, 0.12, 0.2],
+    reference: 'contact',
+    referenceLabel: 's from contact',
+  }),
+  scripted('shot', 'Shot (D)', 'kicks', {
+    seed: 7,
+    steps: [
+      [0, 'hold', ['shoot']],
+      [0.45, 'release', ['shoot']],
+    ],
+    duration: 1.2,
+    instants: [-0.15, -0.08, -0.03, 0, 0.1, 0.25],
+    reference: 'contact',
+    referenceLabel: 's from contact',
+  }),
+  scripted('lofted', 'Lofted pass (A)', 'kicks', {
+    seed: 8,
+    steps: [
+      [0, 'hold', ['loftedPass']],
+      [DT, 'release', ['loftedPass']],
+    ],
+    duration: 0.8,
+    instants: [-0.1, -0.05, 0, 0.06, 0.12, 0.2],
+    reference: 'contact',
+    referenceLabel: 's from contact',
+  }),
+  scripted('chip', 'Chip (Q + D)', 'kicks', {
+    seed: 9,
+    steps: [
+      [0, 'hold', ['teammate', 'shoot']],
+      [0.3, 'release', ['shoot', 'teammate']],
+    ],
+    duration: 1,
+    instants: [-0.15, -0.08, -0.03, 0, 0.1, 0.25],
+    reference: 'contact',
+    referenceLabel: 's from contact',
+  }),
+  // --- skills -------------------------------------------------------------------------
+  scripted('stepOver', 'Step-over (Shift)', 'skills', {
+    seed: 10,
+    steps: [
+      [0, 'hold', ['skill']],
+      [DT, 'release', ['skill']],
+    ],
+    duration: 0.9,
+    instants: [0, 0.08, 0.16, 0.24, 0.32, 0.45],
+    reference: 'skill',
+    referenceLabel: 's from start',
+  }),
+  scripted('dragBack', 'Drag-back (Shift + back)', 'skills', {
+    seed: 11,
+    steps: [
+      [0, 'hold', ['left', 'skill']],
+      [DT, 'release', ['skill']],
+      [0.5, 'release', ['left']],
+    ],
+    duration: 0.9,
+    instants: [0, 0.07, 0.14, 0.21, 0.3, 0.42],
+    reference: 'skill',
+    referenceLabel: 's from start',
+  }),
+  scripted('sideStep', 'Side-step (Shift + side)', 'skills', {
+    seed: 12,
+    steps: [
+      [0, 'hold', ['up', 'skill']],
+      [DT, 'release', ['skill']],
+      [0.4, 'release', ['up']],
+    ],
+    duration: 0.8,
+    instants: [0, 0.06, 0.12, 0.18, 0.26, 0.36],
+    reference: 'skill',
+    referenceLabel: 's from start',
+  }),
+  scripted('burst', 'Knock-on burst (Shift + forward)', 'skills', {
+    seed: 13,
+    steps: [
+      [0, 'hold', ['right', 'sprint', 'skill']],
+      [DT, 'release', ['skill']],
+    ],
+    duration: 1,
+    instants: [0, 0.08, 0.16, 0.24, 0.36, 0.5],
+    reference: 'skill',
+    referenceLabel: 's from start',
+  }),
+  scripted('fakeShot', 'Fake shot (D then S)', 'skills', {
+    seed: 14,
+    steps: [
+      [0, 'hold', ['shoot']],
+      [0.2, 'hold', ['shortPass']],
+      [0.2 + DT, 'release', ['shortPass', 'shoot']],
+    ],
+    duration: 1,
+    instants: [0, 0.07, 0.14, 0.22, 0.32, 0.44],
+    reference: 'skill',
+    referenceLabel: 's from start',
+  }),
+  // --- defending ----------------------------------------------------------------------
+  ...(['tackle', 'slide'] as const).map((kind) =>
+    scripted(kind, kind === 'tackle' ? 'Standing tackle (D)' : 'Sliding tackle (A)', 'defending', {
+      seed: 15,
+      withBall: false,
+      steps: [
+        [0, 'hold', [kind === 'tackle' ? 'shoot' : 'loftedPass']],
+        [DT, 'release', [kind === 'tackle' ? 'shoot' : 'loftedPass']],
+      ],
+      duration: 1.2,
+      instants: kind === 'tackle' ? [0, 0.06, 0.12, 0.2, 0.3, 0.45] : [0, 0.08, 0.16, 0.28, 0.45, 0.7],
+      reference: 'action',
+      referenceLabel: 's from start',
+      arrange: (rt, subject) => {
+        const w = rt.world;
+        const carrier = w.team('away').getOutfieldPlayers()[0]!;
+        carrier.placeAt(kind === 'tackle' ? 1.2 : 2.0, 0, Math.PI);
+        w.ball.placeAt(kind === 'tackle' ? 0.85 : 1.6, 0);
+        w.possession.gainControl(carrier.id, 'away', rt.coordinator.simulationTime);
+        return subject;
+      },
+    }),
+  ),
+  // --- keeper -------------------------------------------------------------------------
+  scripted('gkDive', 'Keeper dive', 'keeper', {
+    seed: 16,
+    withBall: false,
+    pre: 0,
+    steps: [],
+    duration: 1.6,
+    instants: [0, 0.08, 0.16, 0.26, 0.4, 0.7],
+    reference: 'action',
+    referenceLabel: 's from start',
+    arrange: (rt) => {
+      const w = rt.world;
+      const keeper = w.team('home').getGoalkeeper()!;
+      const shooter = w.team('away').getOutfieldPlayers()[0]!;
+      keeper.placeAt(-19.2, 0, 0);
+      shooter.placeAt(-9, 0.5, Math.PI);
+      w.ball.placeAt(-9.4, 0.5);
+      w.possession.gainControl(shooter.id, 'away', rt.coordinator.simulationTime);
+      w.possession.release('shot', shooter.id, 'away', rt.coordinator.simulationTime);
+      w.ball.kick(new Vec3(-17, 3, 1.4));
+      return keeper;
+    },
+  }),
+  scripted('gkThrow', 'Keeper throw', 'keeper', {
+    seed: 17,
+    withBall: false,
+    steps: [],
+    duration: 2.2,
+    instants: [-0.1, -0.05, 0, 0.08, 0.16, 0.3],
+    reference: 'contact',
+    referenceLabel: 's from release',
+    arrange: (rt) => {
+      const w = rt.world;
+      const keeper = w.team('home').getGoalkeeper()!;
+      keeper.placeAt(-18.5, 0, 0);
+      w.possession.holdByGoalkeeper(keeper.id, 'home', rt.coordinator.simulationTime);
+      return keeper;
+    },
+  }),
+  scripted('celebrate', 'Goal celebration', 'keeper', {
+    seed: 18,
+    withBall: false,
+    steps: [],
+    duration: 1.2,
+    instants: [0, 0.1, 0.2, 0.3, 0.45, 0.6],
+    reference: { time: 0.2 },
+    referenceLabel: 's',
+    arrange: (_rt, subject) => {
+      subject.celebrate(3);
+      return subject;
+    },
+  }),
+];

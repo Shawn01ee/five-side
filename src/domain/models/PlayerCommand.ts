@@ -1,0 +1,71 @@
+import { Vec2, type ReadonlyVec2 } from '../math/Vec';
+
+export type SpeedTier = 'walk' | 'jog' | 'sprint';
+export type PassStyle = 'ground' | 'through' | 'lofted' | 'driven' | 'loftedThrough';
+export type ShotStyle = 'normal' | 'finesse' | 'chip';
+export type TackleStyle = 'standing' | 'slide';
+/** Ball-carrier skill moves (Shift + direction) and the fake shot (D then S). */
+export type SkillMove = 'stepOver' | 'dragBack' | 'sideStep' | 'burst' | 'fakeShot';
+
+/** What a controller wants the player to do this step. Resolved by simulation systems. */
+export type ActionIntent =
+  | {
+      readonly kind: 'pass';
+      readonly style: PassStyle;
+      readonly aim: ReadonlyVec2 | null;
+      readonly targetId: number | null;
+      /** Q + S: the passer bursts forward after the pass. */
+      readonly andRun?: boolean;
+    }
+  | { readonly kind: 'shoot'; readonly style: ShotStyle; readonly power: number; readonly aim: ReadonlyVec2 | null }
+  | { readonly kind: 'tackle'; readonly style: TackleStyle }
+  | { readonly kind: 'dive'; readonly target: ReadonlyVec2; readonly height: number }
+  | { readonly kind: 'skill'; readonly move: SkillMove; readonly dir: ReadonlyVec2 };
+
+/**
+ * A reusable command object. Controllers own one instance each and overwrite it every
+ * step, so command generation does not allocate in the hot loop.
+ */
+export class PlayerCommand {
+  /** Desired movement direction in pitch space. Length 0–1 scales the chosen speed tier. */
+  readonly move = new Vec2();
+  speedTier: SpeedTier = 'jog';
+  /** C key: controlled dribble / jockey. */
+  precise = false;
+  /** Optional point the player should face (e.g. the ball) while moving. */
+  readonly faceTarget = new Vec2();
+  hasFaceTarget = false;
+  action: ActionIntent | null = null;
+  /** User-level requests that the coordinator resolves (not player actions). */
+  requestSwitch = false;
+  requestTeammatePressure = false;
+  /** Q while attacking: ask a teammate to make a forward run. */
+  requestTeammateRun = false;
+  /** W held while defending: our goalkeeper comes off the line. */
+  requestKeeperRush = false;
+  /** Screen-independent hint of where the user is steering (for player switching). */
+  readonly switchHint = new Vec2();
+  /** Where the first touch should push a ball being received (zero = no preference). */
+  readonly touchDir = new Vec2();
+
+  reset(): this {
+    this.move.set(0, 0);
+    this.speedTier = 'jog';
+    this.precise = false;
+    this.hasFaceTarget = false;
+    this.action = null;
+    this.requestSwitch = false;
+    this.requestTeammatePressure = false;
+    this.requestTeammateRun = false;
+    this.requestKeeperRush = false;
+    this.switchHint.set(0, 0);
+    this.touchDir.set(0, 0);
+    return this;
+  }
+
+  setFaceTarget(x: number, z: number): this {
+    this.faceTarget.set(x, z);
+    this.hasFaceTarget = true;
+    return this;
+  }
+}

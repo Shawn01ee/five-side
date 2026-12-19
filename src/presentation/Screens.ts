@@ -1,0 +1,598 @@
+import { CameraConfig, type CameraPresetId } from '../config/CameraConfig';
+import { GraphicsLimits, QualityPresets, RenderModes, type GraphicsSettings, type QualityPresetId, type RenderModeId } from '../config/GraphicsConfig';
+import type { GoalRecord } from '../domain/entities/Match';
+import type { TeamSetup } from '../domain/models/TeamSetup';
+import type { TeamSide } from '../domain/models/Types';
+import { ROLE_NAMES } from '../domain/rules/RosterRules';
+import type { SideStats } from '../application/MatchStats';
+import { el, hex } from './dom';
+import { portraitImg } from './Portrait';
+
+// ---------------------------------------------------------------------------
+// Controls (only controls that work are listed)
+// ---------------------------------------------------------------------------
+
+const CONTROLS: ReadonlyArray<readonly [string, string] | string> = [
+  '공을 가졌을 때',
+  ['← ↑ → ↓', '드리블 — 발로 툭툭 치며 몰고 갑니다 · 손을 떼면 발바닥으로 공을 멈춤'],
+  ['E', '대시 (공을 더 길게 치고 달림)'],
+  ['C', '컨트롤 드리블 · 가까운 수비수 반대편으로 공 감추기'],
+  ['S', '짧은 패스 · Z+S 드리븐 · Q+S 패스 앤 런'],
+  ['W', '스루 패스 · Q+W 로빙 스루'],
+  ['A', '로빙 패스 · 크로스'],
+  ['D', '슛 (누른 만큼 파워) · Z+D 감아차기 · Q+D 칩슛'],
+  ['D → S', '페이크 슛'],
+  ['SHIFT', '스텝오버 · +앞 치고 달리기 · +뒤 드래그백 · +옆 사이드스텝'],
+  '패스를 받을 때',
+  ['자동', '받는 선수가 알아서 공 쪽으로 움직입니다'],
+  ['← ↑ → ↓', '누르고 있으면 그 방향으로 첫 터치'],
+  '골키퍼가 공을 잡았을 때 (자동으로 조작이 넘어옴)',
+  ['← ↑ → ↓', '박스 안에서 이동'],
+  ['S · W', '굴려주기 · 스루 던지기 (방향키로 받을 선수 지정)'],
+  ['A / D', '롱킥'],
+  ['4초', '안에 내보내야 합니다 (넘으면 자동으로 패스)'],
+  '수비할 때',
+  ['S', '선수 전환 (방향키로 방향 지정)'],
+  ['D / A', '스탠딩 태클 / 슬라이딩 태클'],
+  ['C', '견제 (공을 보며 버티기)'],
+  ['Q 누르기', '동료 압박 요청'],
+  ['W 누르기', '골키퍼 전진'],
+  '경기',
+  ['ESC', '일시정지'],
+  ['V · TAB', '카메라 전환 · 전술 와이드 뷰'],
+  ['F4 · F3', '픽셀 ↔ Raw 3D · 디버그 정보'],
+];
+
+export const controlsList = (): HTMLDListElement => {
+  const dl = el('dl', 'ms-keys');
+  for (const row of CONTROLS) {
+    if (typeof row === 'string') {
+      dl.append(el('div', 'sec', row));
+    } else {
+      dl.append(el('dt', '', row[0]), el('dd', '', row[1]));
+    }
+  }
+  return dl;
+};
+
+// ---------------------------------------------------------------------------
+// Base screen with keyboard handling
+// ---------------------------------------------------------------------------
+
+export abstract class Screen {
+  readonly root: HTMLElement;
+
+  constructor(parent: HTMLElement, className: string, tag: 'div' | 'section' = 'div') {
+    this.root = el(tag, `${className} hidden`);
+    parent.append(this.root);
+  }
+
+  get isOpen(): boolean {
+    return !this.root.classList.contains('hidden');
+  }
+
+  open(): void {
+    this.root.classList.remove('hidden');
+  }
+
+  close(): void {
+    this.root.classList.add('hidden');
+  }
+
+  /** Keyboard while this screen is in front. Returns true when the key was used. */
+  key(_code: string): boolean {
+    return false;
+  }
+}
+
+const header = (title: string, onBack: () => void): HTMLElement => {
+  const h = el('header', 's-head');
+  const back = el('button', 's-back', '◀ BACK');
+  back.type = 'button';
+  back.append(el('kbd', '', 'ESC'));
+  back.addEventListener('click', onBack);
+  h.append(back, el('h1', '', title));
+  return h;
+};
+
+const btn = (label: string, onClick: () => void, cls = 'btn'): HTMLButtonElement => {
+  const b = el('button', cls, label);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+};
+
+const kit = (team: TeamSetup): HTMLElement => {
+  const k = el('span', 'kit');
+  for (const c of [team.kit.primary, team.kit.secondary, team.kit.shorts]) {
+    const i = el('i');
+    i.style.background = hex(c);
+    k.append(i);
+  }
+  return k;
+};
+
+// ---------------------------------------------------------------------------
+// Title
+// ---------------------------------------------------------------------------
+
+export class TitleScreen extends Screen {
+  constructor(parent: HTMLElement, private readonly onStart: () => void) {
+    super(parent, 'fe');
+    this.root.id = 'title';
+    const logo = el('div', 't-logo');
+    const open = el('div', 't-open');
+    open.append(el('span', '', '풋살 한판'), el('i', 't-ball'));
+    logo.append(el('div', 't-top', 'FIVE SIDE'), open, el('div', 't-sub', '5 VS 5 · NIGHT FUTSAL'));
+    const foot = el('div', 't-foot');
+    foot.append(el('span', '', '10 PLAYERS · 40 × 20 M · ONE BALL'), el('span', '', 'FIVE SIDE'));
+    this.root.append(el('div', 'fe-shade'), logo, el('div', 't-press', 'PRESS ENTER'), foot);
+    this.root.addEventListener('click', () => this.onStart());
+  }
+
+  override key(code: string): boolean {
+    if (code === 'Enter' || code === 'Space' || code === 'NumpadEnter') {
+      this.onStart();
+      return true;
+    }
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Main menu
+// ---------------------------------------------------------------------------
+
+export type MenuItemId = 'play' | 'teams' | 'settings' | 'howto';
+
+export interface MainMenuContext {
+  readonly teams: () => Readonly<Record<TeamSide, TeamSetup>>;
+  readonly settingsSummary: () => ReadonlyArray<readonly [string, string]>;
+  readonly choose: (id: MenuItemId) => void;
+  readonly back: () => void;
+}
+
+const MENU_ITEMS: ReadonlyArray<readonly [MenuItemId, string, string]> = [
+  ['play', 'QUICK MATCH', '친구들과 CPU를 상대로 한 판. 전후반, 하프타임, 결과까지.'],
+  ['teams', 'EDIT TEAMS', '친구 이름, 등번호, 포지션, 외모와 능력치를 넣고 저장합니다.'],
+  ['settings', 'SETTINGS', '픽셀 렌더링, 카메라, 그래픽 품질.'],
+  ['howto', 'HOW TO PLAY', '드리블, 패스, 슛, 스킬 무브, 수비 조작.'],
+];
+
+export class MainMenu extends Screen {
+  private index = 0;
+  private readonly buttons: HTMLButtonElement[] = [];
+  private readonly side = el('aside', 'm-side panel');
+
+  constructor(parent: HTMLElement, private readonly ctx: MainMenuContext) {
+    super(parent, 'fe');
+    this.root.id = 'menu';
+    const wrap = el('div', 'm-wrap');
+    const left = el('div');
+    const logo = el('div', 'm-logo', 'FIVE SIDE ');
+    logo.append(el('em', '', '풋살'));
+    const list = el('nav', 'm-list');
+    MENU_ITEMS.forEach(([id, title, desc], i) => {
+      const b = el('button');
+      b.type = 'button';
+      b.append(el('i', '', '▶'), el('b', '', title), el('small', '', desc));
+      b.addEventListener('mouseenter', () => this.highlight(i));
+      b.addEventListener('click', () => {
+        this.highlight(i);
+        this.ctx.choose(id);
+      });
+      this.buttons.push(b);
+      list.append(b);
+    });
+    left.append(logo, list);
+    wrap.append(left, this.side);
+    const keys = el('div', 'fe-keys');
+    keys.innerHTML = '';
+    for (const [k, label] of [
+      ['↑↓', '선택'],
+      ['ENTER', '확인'],
+      ['ESC', '타이틀'],
+    ] as const) {
+      const s = el('span');
+      s.append(el('kbd', '', k), label);
+      keys.append(s);
+    }
+    this.root.append(el('div', 'fe-shade'), wrap, keys);
+  }
+
+  override open(): void {
+    super.open();
+    this.render();
+  }
+
+  override key(code: string): boolean {
+    if (code === 'ArrowUp') this.highlight((this.index + MENU_ITEMS.length - 1) % MENU_ITEMS.length);
+    else if (code === 'ArrowDown') this.highlight((this.index + 1) % MENU_ITEMS.length);
+    else if (code === 'Enter' || code === 'Space') this.ctx.choose(MENU_ITEMS[this.index]![0]);
+    else if (code === 'Escape') this.ctx.back();
+    else return false;
+    return true;
+  }
+
+  private highlight(i: number): void {
+    if (i === this.index && this.side.childElementCount > 0) return;
+    this.index = i;
+    this.render();
+  }
+
+  private render(): void {
+    this.buttons.forEach((b, i) => b.setAttribute('aria-current', String(i === this.index)));
+    const id = MENU_ITEMS[this.index]![0];
+    const side = this.side;
+    side.replaceChildren();
+    side.style.animation = 'none';
+    void side.offsetWidth;
+    side.style.animation = '';
+    const teams = this.ctx.teams();
+    if (id === 'play') {
+      side.append(el('h3', '', 'TONIGHT'));
+      const vs = el('div', 'ms-teams');
+      for (const s of ['home', 'away'] as const) {
+        const t = teams[s];
+        const box = el('div', 'ms-team');
+        box.append(kit(t), el('span', 'disp', t.abbreviation), el('span', '', t.name));
+        vs.append(box);
+        if (s === 'home') vs.append(el('span', 'ms-vs', 'VS'));
+      }
+      const ul = el('ul');
+      for (const [b, text] of [
+        ['5 VS 5', '골키퍼 1 + 필드 4, 1-2-1 다이아몬드'],
+        ['40 × 20 M', '인조잔디 풋살장, 오프사이드 없음'],
+        ['3분 × 2', '하프타임에 진영 교체 (준비 화면에서 변경)'],
+      ] as const) {
+        const li = el('li');
+        li.append(el('b', '', b), text);
+        ul.append(li);
+      }
+      side.append(vs, ul);
+    } else if (id === 'teams') {
+      side.append(el('h3', '', 'YOUR FRIENDS'));
+      for (const s of ['home', 'away'] as const) {
+        const t = teams[s];
+        const faces = el('div', 'ms-faces');
+        for (const p of t.players) faces.append(portraitImg(t, p));
+        const ul = el('ul');
+        const li = el('li');
+        li.append(el('b', '', t.abbreviation), t.players.map((p) => p.nickname || p.name).join(' · '));
+        ul.append(li);
+        side.append(faces, ul);
+      }
+    } else if (id === 'settings') {
+      side.append(el('h3', '', 'CURRENT'));
+      const ul = el('ul');
+      for (const [k, v] of this.ctx.settingsSummary()) {
+        const li = el('li');
+        li.append(el('b', '', k), v);
+        ul.append(li);
+      }
+      side.append(ul);
+    } else {
+      side.append(el('h3', '', 'HOW TO PLAY'), controlsList());
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Quick match setup
+// ---------------------------------------------------------------------------
+
+export type Session = 'day' | 'night';
+
+export interface MatchChoice {
+  readonly humanSide: TeamSide;
+  readonly halfMinutes: number;
+  readonly session: Session;
+}
+
+export class SetupScreen extends Screen {
+  private choice: MatchChoice = { humanSide: 'home', halfMinutes: 3, session: 'night' };
+  private readonly body = el('div', 's-body');
+
+  constructor(
+    parent: HTMLElement,
+    private readonly teams: () => Readonly<Record<TeamSide, TeamSetup>>,
+    private readonly onStart: (choice: MatchChoice) => void,
+    private readonly onBack: () => void,
+  ) {
+    super(parent, 'fe');
+    this.root.append(el('div', 'fe-shade'), header('QUICK MATCH', onBack), this.body);
+  }
+
+  override open(): void {
+    super.open();
+    this.render();
+  }
+
+  override key(code: string): boolean {
+    if (code === 'ArrowLeft' || code === 'ArrowRight') this.update({ humanSide: this.choice.humanSide === 'home' ? 'away' : 'home' });
+    else if (code === 'Enter') this.onStart(this.choice);
+    else if (code === 'Escape') this.onBack();
+    else return false;
+    return true;
+  }
+
+  private update(patch: Partial<MatchChoice>): void {
+    this.choice = { ...this.choice, ...patch };
+    this.render();
+  }
+
+  private render(): void {
+    const teams = this.teams();
+    const grid = el('div', 'su-grid');
+    const card = (side: TeamSide): HTMLElement => {
+      const t = teams[side];
+      const you = side === this.choice.humanSide;
+      const c = el('section', `su-card panel${you ? ' you' : ''}`);
+      c.addEventListener('click', () => this.update({ humanSide: side }));
+      const list = el('ol');
+      for (const p of t.players) {
+        const li = el('li');
+        li.append(el('span', 'num', String(p.shirtNumber)), el('span', 'pos', p.role.replace('_L', '').replace('_R', '')), el('span', '', p.name));
+        list.append(li);
+      }
+      c.append(el('span', 'tag', you ? 'YOU' : 'CPU'), kit(t), el('div', 'tname', t.name), list);
+      return c;
+    };
+    const mid = el('div', 'su-mid');
+    mid.append(el('div', 'vs', 'VS'), btn('⇄ SWAP', () => this.update({ humanSide: this.choice.humanSide === 'home' ? 'away' : 'home' })));
+    grid.append(card('home'), mid, card('away'));
+
+    const opts = el('div', 'su-opts panel');
+    const seg = <T extends string | number>(label: string, values: ReadonlyArray<readonly [T, string]>, current: T, set: (v: T) => void): HTMLElement => {
+      const o = el('div', 'opt');
+      const s = el('div', 'seg');
+      for (const [v, text] of values) {
+        const b = el('button', '', text);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(v === current));
+        b.addEventListener('click', () => set(v));
+        s.append(b);
+      }
+      o.append(el('span', '', label), s);
+      return o;
+    };
+    opts.append(
+      seg('HALF LENGTH', [[2, '2 MIN'], [3, '3 MIN'], [5, '5 MIN']] as const, this.choice.halfMinutes, (v) => this.update({ halfMinutes: v })),
+      seg('SESSION', [['night', 'NIGHT'], ['day', 'DAY']] as const, this.choice.session, (v) => this.update({ session: v })),
+    );
+    const acts = el('div', 'su-acts');
+    acts.append(btn('KICK OFF ▶', () => this.onStart(this.choice), 'btn go'));
+    this.body.replaceChildren(grid, opts, acts);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+export interface SettingsCallbacks {
+  readonly onGraphics: (settings: GraphicsSettings) => void;
+  readonly onCamera: (preset: CameraPresetId) => void;
+}
+
+/** Graphics and camera settings. Every control shown here works. */
+export class SettingsPanel {
+  readonly root = el('div', 'settings');
+  private settings: GraphicsSettings;
+  private readonly camera: HTMLSelectElement;
+  private readonly mode: HTMLSelectElement;
+
+  constructor(initial: GraphicsSettings, camera: CameraPresetId, private readonly callbacks: SettingsCallbacks) {
+    this.settings = { ...initial };
+    this.mode = this.select(
+      'RENDER',
+      (Object.keys(RenderModes) as RenderModeId[]).map((id) => [id, RenderModes[id].label]),
+      initial.renderMode,
+      (v) => this.change({ renderMode: v as RenderModeId }),
+    );
+    this.camera = this.select(
+      'CAMERA',
+      CameraConfig.order.map((id) => [id, CameraConfig.presets[id].label]),
+      camera,
+      (v) => this.callbacks.onCamera(v as CameraPresetId),
+    );
+    this.range('PIXEL SIZE', GraphicsLimits.pixelSizeMin, GraphicsLimits.pixelSizeMax, 0.5, initial.pixelSize, (v) => this.change({ pixelSize: v }));
+    this.range('PALETTE', 0, 1, 0.05, initial.paletteStrength, (v) => this.change({ paletteStrength: v }));
+    this.range('OUTLINE', 0, 1, 0.05, initial.outlineStrength, (v) => this.change({ outlineStrength: v }));
+    this.select('DITHER', [['off', '끔'], ['on', '켬']], initial.dithering ? 'on' : 'off', (v) => this.change({ dithering: v === 'on' }));
+    this.select(
+      'QUALITY',
+      (Object.keys(QualityPresets) as QualityPresetId[]).map((id) => [id, QualityPresets[id].label]),
+      initial.quality,
+      (v) => this.change({ quality: v as QualityPresetId }),
+    );
+  }
+
+  sync(settings: GraphicsSettings, camera: CameraPresetId): void {
+    this.settings = { ...settings };
+    this.mode.value = settings.renderMode;
+    this.camera.value = camera;
+  }
+
+  private change(patch: Partial<GraphicsSettings>): void {
+    this.settings = { ...this.settings, ...patch };
+    this.callbacks.onGraphics(this.settings);
+  }
+
+  private select(label: string, options: ReadonlyArray<readonly [string, string]>, value: string, onChange: (v: string) => void): HTMLSelectElement {
+    const select = el('select');
+    for (const [v, text] of options) {
+      const o = el('option', '', text);
+      o.value = v;
+      select.append(o);
+    }
+    select.value = value;
+    select.addEventListener('change', () => onChange(select.value));
+    this.root.append(el('label', '', label), select);
+    return select;
+  }
+
+  private range(label: string, min: number, max: number, step: number, value: number, onChange: (v: number) => void): void {
+    const input = el('input');
+    input.type = 'range';
+    input.min = String(min);
+    input.max = String(max);
+    input.step = String(step);
+    input.value = String(value);
+    input.addEventListener('input', () => onChange(Number(input.value)));
+    this.root.append(el('label', '', label), input);
+  }
+}
+
+export class SettingsScreen extends Screen {
+  constructor(parent: HTMLElement, panel: SettingsPanel, private readonly onBack: () => void) {
+    super(parent, 'fe');
+    const box = el('div', 's-body panel');
+    box.style.width = 'min(620px, 100%)';
+    box.style.padding = '18px 20px';
+    box.append(panel.root);
+    this.root.append(el('div', 'fe-shade'), header('SETTINGS', onBack), box);
+  }
+
+  override key(code: string): boolean {
+    if (code !== 'Escape') return false;
+    this.onBack();
+    return true;
+  }
+}
+
+export class HowToPlayScreen extends Screen {
+  constructor(parent: HTMLElement, private readonly onBack: () => void) {
+    super(parent, 'fe');
+    const box = el('div', 's-body panel');
+    box.style.width = 'min(760px, 100%)';
+    box.style.padding = '18px 22px';
+    box.append(controlsList());
+    this.root.append(el('div', 'fe-shade'), header('HOW TO PLAY', onBack), box);
+  }
+
+  override key(code: string): boolean {
+    if (code !== 'Escape' && code !== 'Enter') return false;
+    this.onBack();
+    return true;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// In-match overlays
+// ---------------------------------------------------------------------------
+
+export interface PauseCallbacks {
+  readonly onResume: () => void;
+  readonly onRestart: () => void;
+  readonly onQuit: () => void;
+}
+
+export class PauseMenu extends Screen {
+  constructor(parent: HTMLElement, private readonly callbacks: PauseCallbacks, settings: SettingsPanel) {
+    super(parent, 'overlay');
+    const box = el('div', 'ov-box panel');
+    const acts = el('div', 'ov-acts');
+    acts.append(btn('MAIN MENU', callbacks.onQuit), btn('RESTART', callbacks.onRestart), btn('RESUME ▶', callbacks.onResume, 'btn go'));
+    const howto = el('details', 'howto');
+    howto.append(el('summary', '', 'CONTROLS'), controlsList());
+    box.append(el('h2', '', 'PAUSED'), settings.root, acts, howto);
+    this.root.append(box);
+  }
+
+  override key(code: string): boolean {
+    if (code === 'Escape' || code === 'Enter') {
+      this.callbacks.onResume();
+      return true;
+    }
+    return false;
+  }
+}
+
+export interface ResultsData {
+  readonly teams: Readonly<Record<TeamSide, TeamSetup>>;
+  readonly score: Readonly<Record<TeamSide, number>>;
+  readonly goals: readonly GoalRecord[];
+  readonly stats: Readonly<Record<TeamSide, Readonly<SideStats>>>;
+  readonly possession: Readonly<Record<TeamSide, number>>;
+}
+
+export class ResultsScreen extends Screen {
+  private readonly body = el('div', 'res');
+
+  constructor(parent: HTMLElement, private readonly callbacks: { readonly onRematch: () => void; readonly onMenu: () => void }) {
+    super(parent, 'overlay');
+    const box = el('div', 'ov-box panel');
+    const acts = el('div', 'ov-acts');
+    acts.append(btn('MAIN MENU', callbacks.onMenu), btn('REMATCH ▶', callbacks.onRematch, 'btn go'));
+    box.append(el('h2', '', 'FULL TIME'), this.body, acts);
+    this.root.append(box);
+  }
+
+  override key(code: string): boolean {
+    if (code === 'Enter' || code === 'Space') this.callbacks.onRematch();
+    else if (code === 'Escape') this.callbacks.onMenu();
+    else return false;
+    return true;
+  }
+
+  show(data: ResultsData): void {
+    const score = el('div', 'res-score');
+    const home = el('span', '', data.teams.home.name);
+    home.style.color = hex(data.teams.home.kit.primary);
+    const away = el('span', 'r', data.teams.away.name);
+    away.style.color = hex(data.teams.away.kit.primary);
+    score.append(home, el('span', 'big', `${data.score.home} - ${data.score.away}`), away);
+
+    const scorers = el('div', 'res-scorers');
+    const homeList = el('div');
+    const awayList = el('div', 'r');
+    for (const g of data.goals) {
+      (g.side === 'home' ? homeList : awayList).append(el('div', '', `${g.scorerName}${g.ownGoal ? ' (자책)' : ''} ${g.minute}'`));
+    }
+    scorers.append(homeList, awayList);
+
+    const table = el('table');
+    const s = data.stats;
+    const pct = (done: number, total: number): string => (total > 0 ? `${Math.round((done / total) * 100)}%` : '-');
+    const rows: Array<[string, string | number, string | number]> = [
+      ['점유율', `${data.possession.home}%`, `${data.possession.away}%`],
+      ['슈팅', s.home.shots, s.away.shots],
+      ['유효 슈팅', s.home.shotsOnTarget, s.away.shotsOnTarget],
+      ['패스', s.home.passes, s.away.passes],
+      ['패스 성공률', pct(s.home.passesCompleted, s.home.passes), pct(s.away.passesCompleted, s.away.passes)],
+      ['태클 성공', s.home.tackles, s.away.tackles],
+      ['세이브', s.home.saves, s.away.saves],
+    ];
+    for (const [label, h, a] of rows) {
+      const tr = el('tr');
+      tr.append(el('td', '', String(h)), el('td', '', label), el('td', '', String(a)));
+      table.append(tr);
+    }
+    this.body.replaceChildren(score, scorers, table);
+    this.open();
+  }
+}
+
+export class DebugOverlay {
+  private readonly root = el('div', 'debug panel hidden');
+
+  constructor(parent: HTMLElement) {
+    parent.append(this.root);
+  }
+
+  get visible(): boolean {
+    return !this.root.classList.contains('hidden');
+  }
+
+  toggle(): void {
+    this.root.classList.toggle('hidden');
+  }
+
+  write(lines: readonly string[]): void {
+    if (this.visible) this.root.textContent = lines.join('\n');
+  }
+}
+
+/** Position labels used across screens. */
+export const roleLabel = (role: keyof typeof ROLE_NAMES): string => ROLE_NAMES[role];

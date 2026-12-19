@@ -1,0 +1,264 @@
+import { PCFShadowMap, Scene, Vector3, WebGLRenderer } from 'three';
+import { QualityPresets, type GraphicsSettings } from '../config/GraphicsConfig';
+import { PhysicsConfig } from '../config/PhysicsConfig';
+import type { IEventSubscriber } from '../domain/events/EventBus';
+import type { MatchSnapshot } from '../domain/models/MatchSnapshot';
+import type { PitchGeometry } from '../domain/models/PitchGeometry';
+import type { TeamSetup } from '../domain/models/TeamSetup';
+import type { TeamSide } from '../domain/models/Types';
+import { BroadcastCamera } from './BroadcastCamera';
+import { DioramaCamera } from './DioramaCamera';
+import type { IRenderPipeline } from './IRenderPipeline';
+import { Lighting, type Session } from './Lighting';
+import { PixelRenderPipeline } from './PixelRenderPipeline';
+import { RawRenderPipeline } from './RawRenderPipeline';
+import { BallView } from './views/BallView';
+import { ControlRing } from './views/ControlRing';
+import { numberColour, rigLookFor } from './views/PlayerLooks';
+import { PlayerView } from './views/PlayerView';
+import { RigMaterialCache } from './views/PlayerRig';
+import { CrowdView } from './world/CrowdView';
+import { EnvironmentView } from './world/EnvironmentView';
+import { GoalView } from './world/GoalView';
+import { PitchView } from './world/PitchView';
+import { StadiumView } from './world/StadiumView';
+import { TextureFactory } from './world/TextureFactory';
+
+
+export interface ScreenPoint {
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+/** Broadcast = the match camera; diorama = the whole stadium for menus. */
+export type RenderView = 'broadcast' | 'diorama';
+
+export interface RenderStats {
+  drawCalls: number;
+  triangles: number;
+  internalWidth: number;
+  internalHeight: number;
+}
+
+/**
+ * Draws the match. It reads simulation snapshots (previous + current) and interpolates
+ * every visual; nothing here can change gameplay state. Rendering modes are swappable
+ * pipelines behind IRenderPipeline.
+ */
+export class GameRenderer {
+  readonly renderer: WebGLRenderer;
+  readonly scene = new Scene();
+  readonly broadcast: BroadcastCamera;
+  private readonly diorama = new DioramaCamera();
+  private view: RenderView = 'broadcast';
+  private readonly ring = new ControlRing();
+  private readonly lighting: Lighting;
+  private readonly textures: TextureFactory;
+  private readonly materials = new RigMaterialCache();
+  private readonly pitchView: PitchView;
+  private readonly goals: GoalView;
+  private readonly stadium: StadiumView;
+  private readonly environment: EnvironmentView;
+  private crowd: CrowdView;
+  private readonly players: PlayerView[] = [];
+  private readonly ball: BallView;
+  private readonly pixel: PixelRenderPipeline;
+  private readonly raw = new RawRenderPipeline();
+  private pipeline: IRenderPipeline;
+  private settings: GraphicsSettings;
+  private readonly projected = new Vector3();
+  private cssWidth = 1;
+  private cssHeight = 1;
+  private readonly unsubscribe: Array<() => void> = [];
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    pitch: PitchGeometry,
+    teams: Readonly<Record<TeamSide, TeamSetup>>,
+    settings: GraphicsSettings,
+  ) {
+    this.settings = { ...settings };
+    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
+    this.renderer.info.autoReset = false;
+
+    this.textures = new TextureFactory(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
+    this.lighting = new Lighting(this.scene, settings.quality, pitch);
+    this.environment = new EnvironmentView(this.scene, pitch, this.textures.paving());
+    this.pitchView = new PitchView(pitch, this.textures.turf(pitch));
+    this.goals = new GoalView(pitch, this.textures.net());
+    this.stadium = new StadiumView(pitch, this.textures.advertising());
+    this.crowd = new CrowdView(this.stadium.seats, QualityPresets[settings.quality].crowdDensity);
+    this.ball = new BallView(PhysicsConfig.ball.radius);
+    this.scene.add(this.environment.group, this.pitchView.mesh, this.goals.group, this.stadium.group, this.crowd.group, this.ball.group, this.ring.group);
+    this.buildPlayers(teams);
+
+    this.broadcast = new BroadcastCamera();
+    this.pixel = new PixelRenderPipeline(this.renderer);
+    this.pipeline = this.pixel;
+    this.applySettings(settings);
+  }
+
+  get currentSettings(): Readonly<GraphicsSettings> {
+    return this.settings;
+  }
+
+  get playerViews(): readonly PlayerView[] {
+    return this.players;
+  }
+
+  get ballPosition(): Readonly<Vector3> {
+    return this.ball.rendered;
+  }
+
+  setView(view: RenderView): void {
+    this.view = view;
+  }
+
+  /** Day or floodlit night: lights, sky, lamps and post-process sky. */
+  setSession(session: Session): void {
+    this.lighting.setSession(session);
+    this.environment.setSession(session);
+    this.stadium.setSession(session);
+    this.pixel.setSession(session);
+  }
+
+  /** Rebuilds the players after the rosters were edited (kits, faces, numbers). */
+  setTeams(teams: Readonly<Record<TeamSide, TeamSetup>>): void {
+    for (const p of this.players) p.rig.dispose();
+    this.players.length = 0;
+    this.buildPlayers(teams);
+    this.crowd.setTeamColours(teams.home.kit.primary, teams.away.kit.primary);
+  }
+
+  /** Visual reactions to match events (crowd, nets). Simulation is unaffected. */
+  bindEvents(events: IEventSubscriber): void {
+    for (const off of this.unsubscribe) off();
+    this.unsubscribe.length = 0;
+    this.unsubscribe.push(
+      events.on('GoalScored', (e) => this.crowd.celebrate(e.scoringSide)),
+      events.on('NetImpact', (e) => this.goals.impact(e.goalSign, e.y, e.z, e.speed)),
+    );
+  }
+
+  applySettings(settings: GraphicsSettings): void {
+    const qualityChanged = settings.quality !== this.settings.quality;
+    this.settings = { ...settings };
+    this.pipeline = settings.renderMode === 'raw' ? this.raw : this.pixel;
+    this.pixel.applySettings(this.settings);
+    this.lighting.setQuality(settings.quality);
+    if (qualityChanged) {
+      this.scene.remove(this.crowd.group);
+      this.crowd.dispose();
+      this.crowd = new CrowdView(this.stadium.seats, QualityPresets[settings.quality].crowdDensity);
+      this.scene.add(this.crowd.group);
+    }
+    this.resize(this.cssWidth, this.cssHeight);
+  }
+
+  resize(cssWidth: number, cssHeight: number): void {
+    this.cssWidth = Math.max(1, cssWidth);
+    this.cssHeight = Math.max(1, cssHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(this.cssWidth, this.cssHeight, false);
+    this.pixel.resize(this.cssWidth, this.cssHeight, dpr);
+    this.raw.resize(this.cssWidth, this.cssHeight, dpr);
+    this.broadcast.setAspect(this.pipeline.cameraAspect);
+    this.diorama.setAspect(this.pipeline.cameraAspect);
+  }
+
+  /** Draws one frame from two snapshots and the interpolation factor. */
+  render(prev: MatchSnapshot, curr: MatchSnapshot, alpha: number, dt: number, snapCamera = false): void {
+    this.ball.update(prev, curr, alpha);
+    for (const view of this.players) view.update(prev, curr, alpha, dt, this.ball.rendered);
+    this.goals.update(dt);
+    this.crowd.update(dt);
+
+    const controlled = curr.controlledPlayerId !== null ? this.players[curr.controlledPlayerId] : undefined;
+    const b = this.ball.rendered;
+    const input = {
+      ballX: b.x,
+      ballY: b.y,
+      ballZ: b.z,
+      ballVX: curr.ball.vx,
+      ballVZ: curr.ball.vz,
+      playerX: controlled ? controlled.rendered.x : null,
+      playerZ: controlled ? controlled.rendered.z : null,
+    };
+    this.ring.update(controlled?.rendered.x ?? 0, controlled?.rendered.z ?? 0, controlled?.rendered.facing ?? 0, controlled !== undefined && this.view === 'broadcast');
+
+    this.renderer.info.reset();
+    if (this.view === 'diorama') {
+      this.diorama.setAspect(this.pipeline.cameraAspect);
+      this.diorama.update(dt);
+      // Distance fog is tuned for the broadcast camera; an orthographic diorama camera sits
+      // far back, so fog would bury the whole stadium.
+      const fog = this.scene.fog;
+      this.scene.fog = null;
+      this.pipeline.render(this.renderer, this.scene, this.diorama.camera);
+      this.scene.fog = fog;
+      return;
+    }
+    this.broadcast.setAspect(this.pipeline.cameraAspect);
+    if (snapCamera) this.broadcast.snap(input);
+    else this.broadcast.update(input, dt);
+    this.pipeline.render(this.renderer, this.scene, this.broadcast.camera);
+  }
+
+  /** World point → CSS pixel position on the canvas (for name tags). */
+  project(x: number, y: number, z: number, out: ScreenPoint): ScreenPoint {
+    this.projected.set(x, y, z).project(this.view === 'diorama' ? this.diorama.camera : this.broadcast.camera);
+    out.visible = this.projected.z < 1 && Math.abs(this.projected.x) < 1.1 && Math.abs(this.projected.y) < 1.1;
+    out.x = (this.projected.x * 0.5 + 0.5) * this.cssWidth;
+    out.y = (-this.projected.y * 0.5 + 0.5) * this.cssHeight;
+    return out;
+  }
+
+  stats(): RenderStats {
+    const info = this.renderer.info.render;
+    return {
+      drawCalls: info.calls,
+      triangles: info.triangles,
+      internalWidth: this.pipeline.internalWidth,
+      internalHeight: this.pipeline.internalHeight,
+    };
+  }
+
+  get crowdSize(): number {
+    return this.crowd.count;
+  }
+
+  dispose(): void {
+    for (const off of this.unsubscribe) off();
+    for (const p of this.players) p.rig.dispose();
+    this.materials.dispose();
+    this.ball.dispose();
+    this.ring.dispose();
+    this.crowd.dispose();
+    this.goals.dispose();
+    this.stadium.dispose();
+    this.environment.dispose();
+    this.pitchView.dispose();
+    this.textures.dispose();
+    this.pixel.dispose();
+    this.raw.dispose();
+    this.renderer.dispose();
+  }
+
+  private buildPlayers(teams: Readonly<Record<TeamSide, TeamSetup>>): void {
+    let id = 0;
+    for (const side of ['home', 'away'] as const) {
+      const team = teams[side];
+      for (const p of team.players) {
+        const number = this.textures.shirtNumber(p.shirtNumber, numberColour(team, p.role === 'GK'));
+        const view = new PlayerView(id, rigLookFor(team, p, number), this.materials, p.preferredFoot === 'left' ? 0 : 1);
+        this.players.push(view);
+        this.scene.add(view.rig.root);
+        id++;
+      }
+    }
+  }
+}

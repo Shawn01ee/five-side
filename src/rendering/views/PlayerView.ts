@@ -1,0 +1,106 @@
+import { lerp, wrapAngle } from '../../domain/math/Vec';
+import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
+import { PlayerAnimation, type AnimationInput } from './PlayerAnimation';
+import { PlayerRig, type RigLook, type RigMaterialCache } from './PlayerRig';
+
+/** Interpolated ground state of a player for the current rendered frame. */
+export interface RenderedPlayer {
+  x: number;
+  z: number;
+  facing: number;
+}
+
+/**
+ * Visual representation of one player. Reads two consecutive simulation snapshots and
+ * interpolates between them; it is never the source of truth for gameplay state.
+ */
+export class PlayerView {
+  readonly rig: PlayerRig;
+  readonly rendered: RenderedPlayer = { x: 0, z: 0, facing: 0 };
+  private readonly animation: PlayerAnimation;
+  private lastX = Number.NaN;
+  private lastZ = Number.NaN;
+  private readonly input: {
+    -readonly [K in keyof AnimationInput]: AnimationInput[K];
+  } = {
+    speed: 0,
+    sprinting: false,
+    action: 'none',
+    phase: 'windup',
+    progress: 0,
+    kickKind: null,
+    diveHeight: 0,
+    actionSide: 1,
+    hasBall: false,
+    holdingBall: false,
+    isGoalkeeper: false,
+    distance: 0,
+    touchIn: 99,
+    sinceTouch: 99,
+  };
+
+  constructor(
+    readonly playerId: number,
+    look: RigLook,
+    materials: RigMaterialCache,
+    kickingLeg: 0 | 1,
+  ) {
+    this.rig = new PlayerRig(look, materials);
+    this.animation = new PlayerAnimation(this.rig, kickingLeg, (playerId * 0.37) % 1);
+  }
+
+  get animationState(): string {
+    return this.animation.state;
+  }
+
+  /** Height of the top of the head above the ground (for name tags). */
+  get headHeight(): number {
+    return this.rig.dims.hipHeight + 0.9 * (this.rig.dims.hipHeight / 0.93);
+  }
+
+  update(prev: MatchSnapshot, curr: MatchSnapshot, alpha: number, dt: number, _ball?: { x: number; y: number; z: number }): void {
+    const a = prev.players[this.playerId];
+    const b = curr.players[this.playerId];
+    if (!a || !b) return;
+    // Teleports (kick-off setup) must not be smeared across the interpolation.
+    const jump = Math.hypot(b.x - a.x, b.z - a.z) > 2;
+    const t = jump ? 1 : alpha;
+    const r = this.rendered;
+    r.x = lerp(a.x, b.x, t);
+    r.z = lerp(a.z, b.z, t);
+    r.facing = a.facing + wrapAngle(b.facing - a.facing) * t;
+
+    const distance = Number.isNaN(this.lastX) || jump ? 0 : Math.hypot(r.x - this.lastX, r.z - this.lastZ);
+    this.lastX = r.x;
+    this.lastZ = r.z;
+
+    const sameAction = a.action === b.action && a.actionPhase === b.actionPhase;
+    const i = this.input;
+    i.speed = lerp(a.speed, b.speed, t);
+    i.sprinting = b.sprinting;
+    i.action = b.action;
+    i.phase = b.actionPhase;
+    i.progress = sameAction ? lerp(a.actionProgress, b.actionProgress, t) : b.actionProgress;
+    i.kickKind = b.kickKind;
+    i.diveHeight = b.diveHeight;
+    i.actionSide = sideOf(b);
+    i.hasBall = b.hasBall;
+    i.holdingBall = b.hasBall && b.isGoalkeeper && curr.possession.state === 'gkHeld';
+    i.isGoalkeeper = b.isGoalkeeper;
+    i.distance = distance;
+    // Touch timing advances with the frame's interpolation point.
+    const late = (1 - t) * (curr.time - prev.time);
+    i.touchIn = b.touchIn + late;
+    i.sinceTouch = b.sinceTouch - late;
+    this.animation.update(i, dt);
+
+    this.rig.root.position.set(r.x, 0, r.z);
+    this.rig.root.rotation.y = -r.facing;
+  }
+}
+
+/** +1 if the action direction points to the player's right (local +Z), else -1. */
+const sideOf = (p: PlayerSnapshot): number => {
+  const lateral = -p.actionDirX * Math.sin(p.facing) + p.actionDirZ * Math.cos(p.facing);
+  return lateral >= 0 ? 1 : -1;
+};

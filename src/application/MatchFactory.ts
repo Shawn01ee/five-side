@@ -1,0 +1,171 @@
+import { GameplayConfig } from '../config/GameplayConfig';
+import { PhysicsConfig } from '../config/PhysicsConfig';
+import { Ball } from '../domain/entities/Ball';
+import { Match, type MatchTiming } from '../domain/entities/Match';
+import { Player } from '../domain/entities/Player';
+import { Team } from '../domain/entities/Team';
+import { EventBus } from '../domain/events/EventBus';
+import type { IHumanInput, IScreenDirectionMapper } from '../domain/interfaces/IHumanInput';
+import type { IPlayerController } from '../domain/interfaces/IPlayerController';
+import { SeededRandom, type IRandom } from '../domain/math/SeededRandom';
+import { formationById } from '../domain/models/Formation';
+import { PitchGeometry } from '../domain/models/PitchGeometry';
+import { PlayerAttributes } from '../domain/models/PlayerAttributes';
+import { PlayerIdentity } from '../domain/models/PlayerIdentity';
+import type { TeamSetup } from '../domain/models/TeamSetup';
+import type { TeamSide } from '../domain/models/Types';
+import { FutsalRules } from '../domain/rules/FutsalRules';
+import { ActionResolver } from '../simulation/actions/ActionResolver';
+import { BallControlSystem } from '../simulation/actions/BallControlSystem';
+import { DribblingSystem } from '../simulation/actions/DribblingSystem';
+import { GoalkeeperSaveSystem } from '../simulation/actions/GoalkeeperSaveSystem';
+import { PassingSystem } from '../simulation/actions/PassingSystem';
+import { PossessionManager } from '../simulation/actions/PossessionManager';
+import { ShootingSystem } from '../simulation/actions/ShootingSystem';
+import { TacklingSystem } from '../simulation/actions/TacklingSystem';
+import { FormationSystem } from '../simulation/ai/FormationSystem';
+import { TeamTactics } from '../simulation/ai/TeamTactics';
+import { AIController } from '../simulation/controllers/AIController';
+import { GoalkeeperAIController } from '../simulation/controllers/GoalkeeperAIController';
+import { HumanController } from '../simulation/controllers/HumanController';
+import { PlayerSwitcher } from '../simulation/controllers/PlayerSwitcher';
+import { MovementSystem } from '../simulation/movement/MovementSystem';
+import { BallPhysics } from '../simulation/physics/BallPhysics';
+import { RestartSystem } from '../simulation/RestartSystem';
+import { SimulationWorld } from '../simulation/SimulationWorld';
+import { MatchCoordinator } from './MatchCoordinator';
+import { MatchStats } from './MatchStats';
+
+export interface HumanControlOptions {
+  readonly side: TeamSide;
+  readonly input: IHumanInput;
+  readonly directionMapper: IScreenDirectionMapper;
+}
+
+export interface MatchOptions {
+  readonly home: TeamSetup;
+  readonly away: TeamSetup;
+  /** Omit for CPU vs CPU (tests, attract mode). */
+  readonly human?: HumanControlOptions;
+  readonly seed?: number;
+  readonly halfDurationSeconds?: number;
+}
+
+/** Everything a match needs, built once and owned by the caller. */
+export interface MatchRuntime {
+  readonly coordinator: MatchCoordinator;
+  readonly world: SimulationWorld;
+  readonly pitch: PitchGeometry;
+  readonly teams: Readonly<Record<TeamSide, Team>>;
+  readonly setups: Readonly<Record<TeamSide, TeamSetup>>;
+  readonly human: HumanController | null;
+}
+
+/**
+ * Builds the complete football simulation from plain team data. No rendering or
+ * browser APIs are involved, so the same factory serves the game and headless tests.
+ * All dependencies are passed explicitly through constructors.
+ */
+export const createMatch = (options: MatchOptions): MatchRuntime => {
+  const seed = options.seed ?? 20261219;
+  const pitch = new PitchGeometry();
+  const events = new EventBus();
+  const physicsRng = new SeededRandom(seed);
+  const aiRng = new SeededRandom(seed ^ 0x5bd1e995);
+  const timing: MatchTiming = { ...GameplayConfig.match, halfDurationSeconds: options.halfDurationSeconds ?? GameplayConfig.match.halfDurationSeconds };
+  const match = new Match(timing, 'home');
+
+  const shapes: Record<TeamSide, FormationSystem> = {
+    home: new FormationSystem(formationById(options.home.formationId), pitch),
+    away: new FormationSystem(formationById(options.away.formationId), pitch),
+  };
+  const tactics: Record<TeamSide, TeamTactics> = {
+    home: new TeamTactics('home', shapes.home, pitch, aiRng),
+    away: new TeamTactics('away', shapes.away, pitch, aiRng),
+  };
+  const teams: Record<TeamSide, Team> = {
+    home: buildTeam('home', options.home, 1, 0, pitch, tactics.home, aiRng),
+    away: buildTeam('away', options.away, -1, options.home.players.length, pitch, tactics.away, aiRng),
+  };
+
+  const playerCount = options.home.players.length + options.away.players.length;
+  const possession = new PossessionManager(events, playerCount);
+  const ball = new Ball(PhysicsConfig.ball.radius);
+  const world = new SimulationWorld(pitch, ball, teams.home, teams.away, possession, physicsRng, events);
+
+  const dribbling = new DribblingSystem(world);
+  const passing = new PassingSystem(world);
+  const shooting = new ShootingSystem(world);
+  const human = options.human ? new HumanController(options.human.input, options.human.directionMapper) : null;
+  const switcher = new PlayerSwitcher(world, human ?? NULL_CONTROLLER, options.human?.side ?? null);
+
+  const coordinator = new MatchCoordinator({
+    world,
+    match,
+    events,
+    rules: new FutsalRules(pitch),
+    ballPhysics: new BallPhysics(pitch),
+    movement: new MovementSystem(pitch),
+    dribbling,
+    ballControl: new BallControlSystem(world, dribbling),
+    tackling: new TacklingSystem(world),
+    goalkeeperSaves: new GoalkeeperSaveSystem(world),
+    actions: new ActionResolver(world, passing, shooting, dribbling),
+    tactics,
+    restarts: new RestartSystem(world, match, shapes),
+    switcher,
+    human,
+    stats: new MatchStats(events, (id) => world.player(id).side),
+  });
+
+  return { coordinator, world, pitch, teams, setups: { home: options.home, away: options.away }, human };
+};
+
+const buildTeam = (
+  side: TeamSide,
+  setup: TeamSetup,
+  attackDirection: 1 | -1,
+  firstId: number,
+  pitch: PitchGeometry,
+  tactics: TeamTactics,
+  rng: IRandom,
+): Team => {
+  const team = new Team({
+    side,
+    name: setup.name,
+    abbreviation: setup.abbreviation,
+    kit: setup.kit,
+    formation: formationById(setup.formationId),
+    attackDirection,
+  });
+  setup.players.forEach((data, i) => {
+    const attributes = new PlayerAttributes(data.attributes);
+    const identity = new PlayerIdentity({
+      name: data.name,
+      nickname: data.nickname,
+      shirtNumber: data.shirtNumber,
+      role: data.role,
+      height: data.height,
+      skinTone: data.skinTone,
+      hairStyle: data.hairStyle,
+      hairColor: data.hairColor,
+      preferredFoot: data.preferredFoot,
+    });
+    const controller: IPlayerController =
+      data.role === 'GK'
+        ? new GoalkeeperAIController({ attributes, pitch, rng, board: tactics })
+        : new AIController({ attributes, board: tactics, pitch, rng });
+    team.addPlayer(new Player({ id: firstId + i, side, identity, attributes, defaultController: controller }));
+  });
+  return team;
+};
+
+/** Placeholder used when nobody is controlling a team (CPU vs CPU). Never attached. */
+const NULL_CONTROLLER: IPlayerController = {
+  kind: 'human',
+  decide: () => {
+    throw new Error('No human controller in this match');
+  },
+  onAttach: () => undefined,
+  onDetach: () => undefined,
+};

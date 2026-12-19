@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>FIVE SIDE — motion lab</title>
+    <style>
+      body { margin: 0; background: #14161b; color: #f2efe6; font: 13px/1.3 -apple-system, 'Apple SD Gothic Neo', sans-serif; }
+      #sheet { position: relative; }
+      .row-label { position: absolute; left: 10px; width: 170px; font-weight: 700; }
+      .row-label small { display: block; font-weight: 600; margin-top: 4px; letter-spacing: 0.08em; text-transform: uppercase; }
+      .before small { color: #9e9890; }
+      .after small { color: #ffd08a; }
+      .tau { position: absolute; font: 11px ui-monospace, Menlo, monospace; color: #d4cdc1; background: rgba(0,0,0,0.45); padding: 1px 4px; }
+      h1 { margin: 0; padding: 8px 10px; font-size: 15px; }
+    </style>
+  </head>
+  <body>
+    <div id="sheet"><canvas id="lab"></canvas></div>
+    <script type="module" src="/src/tools/motion-lab/main.ts"></script>
+  </body>
+</html>

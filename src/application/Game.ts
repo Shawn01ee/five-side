@@ -1,0 +1,476 @@
+import { CameraConfig, type CameraPresetId } from '../config/CameraConfig';
+import { QualityPresets, RenderModes, defaultGraphicsSettings, type GraphicsSettings } from '../config/GraphicsConfig';
+import { copyMatchSnapshot, createMatchSnapshot, type MatchSnapshotState } from '../domain/models/MatchSnapshot';
+import type { InputManager, SystemCommand } from '../infrastructure/InputManager';
+import type { IRosterRepository, Rosters } from '../infrastructure/LocalRosterRepository';
+import { MatchHUD } from '../presentation/MatchHUD';
+import {
+  DebugOverlay,
+  HowToPlayScreen,
+  MainMenu,
+  PauseMenu,
+  ResultsScreen,
+  SettingsPanel,
+  SettingsScreen,
+  SetupScreen,
+  TitleScreen,
+  type MatchChoice,
+  type MenuItemId,
+  type Screen,
+} from '../presentation/Screens';
+import { TeamEditor } from '../presentation/TeamEditor';
+import type { GameRenderer, ScreenPoint } from '../rendering/GameRenderer';
+import { GameLoop } from './GameLoop';
+import { createMatch, type MatchRuntime } from './MatchFactory';
+
+type Mode = 'title' | 'menu' | 'setup' | 'teams' | 'settings' | 'howto' | 'playing' | 'paused' | 'results';
+
+export interface GameDependencies {
+  readonly window: Window;
+  readonly document: Document;
+  readonly uiRoot: HTMLElement;
+  readonly renderer: GameRenderer;
+  readonly input: InputManager;
+  readonly rosters: IRosterRepository;
+  readonly settings?: GraphicsSettings;
+}
+
+/** Seconds between the final whistle and the results screen. */
+const RESULTS_DELAY = 2.6;
+
+/**
+ * Game lifecycle: title, menus, team editor, quick matches, pause and results, plus the
+ * frame loop. It wires user choices to the match and the renderer but owns no football
+ * rules itself. Behind every menu a CPU-vs-CPU match plays in the floodlit stadium, seen
+ * as a diorama, using the same simulation and rendering code as a real match.
+ */
+export class Game {
+  private readonly loop: GameLoop;
+  private hud: MatchHUD;
+  private readonly title: TitleScreen;
+  private readonly menu: MainMenu;
+  private readonly setup: SetupScreen;
+  private readonly editor: TeamEditor;
+  private readonly settingsScreen: SettingsScreen;
+  private readonly howto: HowToPlayScreen;
+  private readonly pauseMenu: PauseMenu;
+  private readonly results: ResultsScreen;
+  private readonly debug: DebugOverlay;
+  private readonly settingsPanels: SettingsPanel[] = [];
+  private teams: Rosters;
+  private choice: MatchChoice = { humanSide: 'home', halfMinutes: 3, session: 'night' };
+  private runtime: MatchRuntime;
+  private previous: MatchSnapshotState;
+  private mode: Mode = 'title';
+  private settings: GraphicsSettings;
+  private snapCamera = true;
+  private finishedAt = -1;
+  private clock = 0;
+  private fps = 60;
+  private frameMs = 16.7;
+  private unsubscribeMatch: Array<() => void> = [];
+  private lastPixelMode: GraphicsSettings['renderMode'] = 'pixel';
+  private readonly point: ScreenPoint = { x: 0, y: 0, visible: false };
+  private readonly head = { x: 0, y: 0 };
+
+  constructor(private readonly deps: GameDependencies) {
+    this.settings = { ...(deps.settings ?? defaultGraphicsSettings()) };
+    this.teams = deps.rosters.load().rosters;
+    const r = deps.renderer;
+    r.setTeams(this.teams);
+
+    const settingsCallbacks = {
+      onGraphics: (s: GraphicsSettings) => this.applyGraphics(s),
+      onCamera: (id: CameraPresetId) => {
+        r.broadcast.setPreset(id);
+        this.syncSettings();
+      },
+    };
+    const screenSettings = new SettingsPanel(this.settings, r.broadcast.preset, settingsCallbacks);
+    const pauseSettings = new SettingsPanel(this.settings, r.broadcast.preset, settingsCallbacks);
+    this.settingsPanels.push(screenSettings, pauseSettings);
+
+    this.runtime = this.createAttractMatch();
+    this.previous = createMatchSnapshot(this.runtime.world.players.length);
+    copyMatchSnapshot(this.runtime.coordinator.snapshot, this.previous);
+
+    const ui = deps.uiRoot;
+    this.hud = this.createHud();
+    this.debug = new DebugOverlay(ui);
+    this.title = new TitleScreen(ui, () => this.go('menu'));
+    this.menu = new MainMenu(ui, {
+      teams: () => this.teams,
+      settingsSummary: () => this.settingsSummary(),
+      choose: (id) => this.chooseMenu(id),
+      back: () => this.go('title'),
+    });
+    this.setup = new SetupScreen(
+      ui,
+      () => this.teams,
+      (choice) => this.startMatch(choice),
+      () => this.go('menu'),
+    );
+    this.editor = new TeamEditor(ui, {
+      load: () => this.teams,
+      save: (rosters) => this.saveTeams(rosters),
+      defaults: () => this.deps.rosters.reset(),
+      onBack: () => this.go('menu'),
+    });
+    this.settingsScreen = new SettingsScreen(ui, screenSettings, () => this.go('menu'));
+    this.howto = new HowToPlayScreen(ui, () => this.go('menu'));
+    this.pauseMenu = new PauseMenu(ui, { onResume: () => this.resume(), onRestart: () => this.restart(), onQuit: () => this.toMenu() }, pauseSettings);
+    // A rematch is a fresh match (new seed) with the same choices.
+    this.results = new ResultsScreen(ui, { onRematch: () => this.startMatch(this.choice), onMenu: () => this.toMenu() });
+
+    this.loop = new GameLoop({ step: (dt) => this.step(dt), render: (alpha, frame) => this.render(alpha, frame) });
+    deps.input.onSystem((c) => this.onSystem(c));
+    deps.input.enabled = false;
+    deps.window.addEventListener('resize', this.onResize);
+    // Capture phase: menus see keys before gameplay input, and keep the ones they use.
+    deps.window.addEventListener('keydown', this.onMenuKey, true);
+    deps.document.addEventListener('visibilitychange', this.onVisibility);
+    this.bindMatch();
+    this.onResize();
+    this.go('title');
+  }
+
+  start(): void {
+    this.loop.start();
+  }
+
+  dispose(): void {
+    this.loop.stop();
+    for (const off of this.unsubscribeMatch) off();
+    this.deps.window.removeEventListener('resize', this.onResize);
+    this.deps.window.removeEventListener('keydown', this.onMenuKey, true);
+    this.deps.document.removeEventListener('visibilitychange', this.onVisibility);
+    this.deps.input.dispose();
+    this.hud.dispose();
+    this.deps.renderer.dispose();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Navigation
+  // ---------------------------------------------------------------------------
+
+  private screenFor(mode: Mode): Screen | null {
+    switch (mode) {
+      case 'title':
+        return this.title;
+      case 'menu':
+        return this.menu;
+      case 'setup':
+        return this.setup;
+      case 'teams':
+        return this.editor;
+      case 'settings':
+        return this.settingsScreen;
+      case 'howto':
+        return this.howto;
+      case 'paused':
+        return this.pauseMenu;
+      case 'results':
+        return this.results;
+      default:
+        return null;
+    }
+  }
+
+  /** Front-end screens (everything outside a match). */
+  private go(mode: Exclude<Mode, 'playing' | 'paused' | 'results'>): void {
+    for (const s of [this.title, this.menu, this.setup, this.editor, this.settingsScreen, this.howto]) s.close();
+    this.mode = mode;
+    if (mode === 'settings') this.syncSettings();
+    this.screenFor(mode)?.open();
+    this.deps.renderer.setView('diorama');
+    this.deps.input.enabled = false;
+    this.loop.simulating = true;
+  }
+
+  private chooseMenu(id: MenuItemId): void {
+    this.go(id === 'play' ? 'setup' : id === 'teams' ? 'teams' : id === 'settings' ? 'settings' : 'howto');
+  }
+
+  private readonly onMenuKey = (e: KeyboardEvent): void => {
+    if (this.mode === 'playing' || e.repeat) return;
+    const t = e.target;
+    const typing = t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement;
+    if (typing && e.code !== 'Escape') return;
+    const screen = this.screenFor(this.mode);
+    if (screen?.key(e.code)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
+
+  // ---------------------------------------------------------------------------
+  // Teams
+  // ---------------------------------------------------------------------------
+
+  private saveTeams(rosters: Rosters): boolean {
+    const stored = this.deps.rosters.save(rosters);
+    this.teams = rosters;
+    this.deps.renderer.setTeams(rosters);
+    this.hud.dispose();
+    this.hud = this.createHud();
+    this.replaceRuntime(this.createAttractMatch());
+    return stored;
+  }
+
+  private createHud(): MatchHUD {
+    const t = this.teams;
+    const players = [...t.home.players, ...t.away.players];
+    const hud = new MatchHUD(this.deps.uiRoot, {
+      pitch: this.runtime.pitch,
+      teams: {
+        home: { name: t.home.name, abbreviation: t.home.abbreviation, color: t.home.kit.primary },
+        away: { name: t.away.name, abbreviation: t.away.abbreviation, color: t.away.kit.primary },
+      },
+      playerNames: players.map((p) => p.nickname || p.name),
+      playerSides: players.map((_, i) => (i < t.home.players.length ? 'home' : 'away')),
+      clock: () => this.clockText(),
+      locateHead: (id) => this.locateHead(id),
+    });
+    hud.visible = this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results';
+    hud.bind(this.runtime.coordinator.events);
+    return hud;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Matches
+  // ---------------------------------------------------------------------------
+
+  private createAttractMatch(): MatchRuntime {
+    this.deps.renderer.setSession('night');
+    return createMatch({ home: this.teams.home, away: this.teams.away, seed: 99 });
+  }
+
+  private startMatch(choice: MatchChoice): void {
+    this.choice = choice;
+    this.replaceRuntime(
+      createMatch({
+        home: this.teams.home,
+        away: this.teams.away,
+        human: { side: choice.humanSide, input: this.deps.input, directionMapper: this.deps.renderer.broadcast },
+        seed: (Date.now() & 0xffffff) | 1,
+        halfDurationSeconds: choice.halfMinutes * 60,
+      }),
+    );
+    this.deps.renderer.setSession(choice.session);
+    for (const s of [this.title, this.menu, this.setup, this.editor, this.settingsScreen, this.howto]) s.close();
+    this.results.close();
+    this.pauseMenu.close();
+    this.hud.visible = true;
+    this.deps.renderer.setView('broadcast');
+    this.setMode('playing');
+  }
+
+  private toMenu(): void {
+    this.replaceRuntime(this.createAttractMatch());
+    this.pauseMenu.close();
+    this.results.close();
+    this.hud.visible = false;
+    this.go('menu');
+  }
+
+  private restart(): void {
+    this.runtime.coordinator.restartMatch();
+    this.runtime.coordinator.resume();
+    copyMatchSnapshot(this.runtime.coordinator.snapshot, this.previous);
+    this.finishedAt = -1;
+    this.snapCamera = true;
+    this.pauseMenu.close();
+    this.results.close();
+    this.hud.visible = true;
+    this.setMode('playing');
+  }
+
+  private pause(): void {
+    if (this.mode !== 'playing') return;
+    this.runtime.coordinator.pause();
+    this.setMode('paused');
+    this.syncSettings();
+    this.pauseMenu.open();
+  }
+
+  private resume(): void {
+    if (this.mode !== 'paused') return;
+    this.pauseMenu.close();
+    this.runtime.coordinator.resume();
+    this.setMode('playing');
+  }
+
+  private setMode(mode: Mode): void {
+    this.mode = mode;
+    this.deps.input.enabled = mode === 'playing';
+    this.loop.simulating = mode !== 'paused';
+  }
+
+  private replaceRuntime(runtime: MatchRuntime): void {
+    this.runtime.coordinator.stats.dispose();
+    this.runtime = runtime;
+    this.previous = createMatchSnapshot(runtime.world.players.length);
+    copyMatchSnapshot(runtime.coordinator.snapshot, this.previous);
+    this.finishedAt = -1;
+    this.snapCamera = true;
+    this.bindMatch();
+  }
+
+  private bindMatch(): void {
+    for (const off of this.unsubscribeMatch) off();
+    const events = this.runtime.coordinator.events;
+    this.deps.renderer.bindEvents(events);
+    this.hud?.bind(events);
+    this.unsubscribeMatch = [
+      events.on('MatchFinished', () => {
+        this.finishedAt = this.clock;
+      }),
+      events.on('SecondHalfStarted', () => {
+        this.snapCamera = true;
+      }),
+    ];
+  }
+
+  // ---------------------------------------------------------------------------
+  // Frame loop
+  // ---------------------------------------------------------------------------
+
+  private step(dt: number): void {
+    if (this.mode === 'playing') this.deps.input.beginStep();
+    copyMatchSnapshot(this.runtime.coordinator.snapshot, this.previous);
+    this.runtime.coordinator.step(dt);
+    // The attract match behind the menus loops forever.
+    const front = this.mode !== 'playing' && this.mode !== 'paused' && this.mode !== 'results';
+    if (front && this.runtime.coordinator.match.phase === 'fullTime') this.runtime.coordinator.restartMatch();
+  }
+
+  private render(alpha: number, frameSeconds: number): void {
+    this.clock += frameSeconds;
+    if (frameSeconds > 0) {
+      this.fps += (1 / frameSeconds - this.fps) * 0.05;
+      this.frameMs += (frameSeconds * 1000 - this.frameMs) * 0.05;
+    }
+    const snapshot = this.runtime.coordinator.snapshot;
+    this.deps.renderer.render(this.previous, snapshot, alpha, frameSeconds, this.snapCamera);
+    this.snapCamera = false;
+    if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results') this.hud.update(snapshot, frameSeconds);
+    if (this.finishedAt >= 0 && this.mode === 'playing' && this.clock - this.finishedAt > RESULTS_DELAY) this.showResults();
+    if (this.debug.visible) this.writeDebug();
+  }
+
+  private showResults(): void {
+    const c = this.runtime.coordinator;
+    this.setMode('results');
+    this.results.show({
+      teams: this.teams,
+      score: { home: c.match.score.home, away: c.match.score.away },
+      goals: c.match.goals,
+      stats: { home: c.stats.home, away: c.stats.away },
+      possession: { home: c.stats.possessionShare('home'), away: c.stats.possessionShare('away') },
+    });
+  }
+
+  private clockText(): { half: string; time: string } {
+    const m = this.runtime.coordinator.match;
+    const minutes = m.displayMinutes;
+    const mm = Math.floor(minutes);
+    const ss = Math.floor((minutes - mm) * 60);
+    const half = m.phase === 'halfTime' ? 'HALF TIME' : m.phase === 'fullTime' ? 'FULL TIME' : m.half === 1 ? '1ST HALF' : '2ND HALF';
+    return { half, time: `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` };
+  }
+
+  private locateHead(id: number): { x: number; y: number } | null {
+    const view = this.deps.renderer.playerViews[id];
+    if (!view) return null;
+    this.deps.renderer.project(view.rendered.x, view.headHeight + 0.35, view.rendered.z, this.point);
+    if (!this.point.visible) return null;
+    this.head.x = this.point.x;
+    this.head.y = this.point.y;
+    return this.head;
+  }
+
+  private settingsSummary(): ReadonlyArray<readonly [string, string]> {
+    return [
+      ['RENDER', RenderModes[this.settings.renderMode].label],
+      ['CAMERA', CameraConfig.presets[this.deps.renderer.broadcast.preset].label],
+      ['PIXEL', `${this.settings.pixelSize}`],
+      ['QUALITY', QualityPresets[this.settings.quality].label],
+    ];
+  }
+
+  private writeDebug(): void {
+    const c = this.runtime.coordinator;
+    const s = c.snapshot;
+    const r = this.deps.renderer.stats();
+    const b = s.ball;
+    const p = s.possession;
+    const controlled = s.controlledPlayerId;
+    const view = controlled !== null ? this.deps.renderer.playerViews[controlled] : undefined;
+    this.debug.write([
+      `FPS ${this.fps.toFixed(0)}  frame ${this.frameMs.toFixed(1)} ms`,
+      `draw calls ${r.drawCalls}  triangles ${r.triangles}`,
+      `render ${this.settings.renderMode}  internal ${r.internalWidth}x${r.internalHeight}`,
+      `sim steps/frame ${this.loop.stepsLastFrame}  step ${s.step}`,
+      `ball (${b.x.toFixed(2)}, ${b.y.toFixed(2)}, ${b.z.toFixed(2)})  v ${Math.hypot(b.vx, b.vy, b.vz).toFixed(1)} m/s`,
+      `possession ${p.state} owner ${p.ownerId ?? '-'} team ${p.teamInPossession ?? '-'}`,
+      `controlled ${controlled ?? '-'}  anim ${view?.animationState ?? '-'}`,
+      `phase ${s.phase}  half ${s.half}  camera ${this.deps.renderer.broadcast.preset}`,
+      `crowd ${this.deps.renderer.crowdSize}`,
+    ]);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Settings and system keys
+  // ---------------------------------------------------------------------------
+
+  private applyGraphics(settings: GraphicsSettings): void {
+    this.settings = { ...settings };
+    this.deps.renderer.applySettings(this.settings);
+    this.syncSettings();
+  }
+
+  private syncSettings(): void {
+    for (const panel of this.settingsPanels) panel.sync(this.settings, this.deps.renderer.broadcast.preset);
+  }
+
+  /** Keys that work during play (menus have their own navigation). */
+  private onSystem(command: SystemCommand): void {
+    const r = this.deps.renderer;
+    switch (command) {
+      case 'pause':
+        if (this.mode === 'playing') this.pause();
+        break;
+      case 'camera':
+        if (this.mode !== 'playing') return;
+        r.broadcast.cyclePreset();
+        this.syncSettings();
+        break;
+      case 'tacticalOn':
+        r.broadcast.setOverride('tactical');
+        break;
+      case 'tacticalOff':
+        r.broadcast.setOverride(null);
+        break;
+      case 'debug':
+        this.debug.toggle();
+        break;
+      case 'renderMode': {
+        const mode = this.settings.renderMode;
+        if (mode !== 'raw') this.lastPixelMode = mode;
+        this.applyGraphics({ ...this.settings, renderMode: mode === 'raw' ? this.lastPixelMode : 'raw' });
+        if (this.mode === 'playing') this.hud.show({ text: mode === 'raw' ? 'PIXEL' : 'RAW 3D', seconds: 1, priority: 0 });
+        break;
+      }
+      case 'confirm':
+        break;
+    }
+  }
+
+  private readonly onResize = (): void => {
+    this.deps.renderer.resize(this.deps.window.innerWidth, this.deps.window.innerHeight);
+  };
+
+  private readonly onVisibility = (): void => {
+    if (this.deps.document.hidden) this.pause();
+  };
+}

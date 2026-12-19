@@ -1,0 +1,445 @@
+import type { Match } from '../domain/entities/Match';
+import type { EventBus, IEventSubscriber } from '../domain/events/EventBus';
+import type { IMatchRules } from '../domain/interfaces/IMatchRules';
+import { Vec3 } from '../domain/math/Vec';
+import { createMatchSnapshot, type MatchPhase, type MatchSnapshot, type MatchSnapshotState } from '../domain/models/MatchSnapshot';
+import type { PlayerCommand } from '../domain/models/PlayerCommand';
+import { otherSide, type PlayerId, type TeamSide } from '../domain/models/Types';
+import type { ActionResolver } from '../simulation/actions/ActionResolver';
+import type { BallControlSystem } from '../simulation/actions/BallControlSystem';
+import type { DribblingSystem } from '../simulation/actions/DribblingSystem';
+import type { GoalkeeperSaveSystem } from '../simulation/actions/GoalkeeperSaveSystem';
+import type { TacklingSystem } from '../simulation/actions/TacklingSystem';
+import type { TeamTactics } from '../simulation/ai/TeamTactics';
+import type { HumanController } from '../simulation/controllers/HumanController';
+import type { PlayerSwitcher } from '../simulation/controllers/PlayerSwitcher';
+import type { MovementSystem } from '../simulation/movement/MovementSystem';
+import type { BallContact, BallPhysics } from '../simulation/physics/BallPhysics';
+import type { RestartSystem } from '../simulation/RestartSystem';
+import type { SimulationWorld } from '../simulation/SimulationWorld';
+import { writeSnapshot } from '../simulation/SnapshotWriter';
+import type { MatchStats } from './MatchStats';
+
+/** Every collaborator the coordinator drives, injected by the composition root. */
+export interface MatchSystems {
+  readonly world: SimulationWorld;
+  readonly match: Match;
+  readonly events: EventBus;
+  readonly rules: IMatchRules;
+  readonly ballPhysics: BallPhysics;
+  readonly movement: MovementSystem;
+  readonly dribbling: DribblingSystem;
+  readonly ballControl: BallControlSystem;
+  readonly tackling: TacklingSystem;
+  readonly goalkeeperSaves: GoalkeeperSaveSystem;
+  readonly actions: ActionResolver;
+  readonly tactics: Readonly<Record<TeamSide, TeamTactics>>;
+  readonly restarts: RestartSystem;
+  readonly switcher: PlayerSwitcher;
+  readonly human: HumanController | null;
+  readonly stats: MatchStats;
+}
+
+/** Seconds of reach-time advantage another defender needs before control auto-switches. */
+const AUTO_SWITCH_MARGIN = 0.6;
+const CELEBRATION_TIME = 2.8;
+
+const RESTART_PHASES: ReadonlySet<MatchPhase> = new Set(['kickOff', 'kickIn', 'corner', 'goalClearance']);
+
+/**
+ * Runs one fixed simulation step in an explicit, deterministic order:
+ *
+ *  1. team tactics   2. controller commands   3. user requests (switch, pressure, runs)
+ *  4. phase gating   5. action intents        6. action timers / ball strikes
+ *  7. movement       8. possession & ball      9. football rules
+ * 10. match clock   11. restarts              12. auto-switching
+ * 13. statistics    14. snapshot             15. event delivery
+ *
+ * Critical state changes happen here in that order; events are only notifications.
+ */
+export class MatchCoordinator {
+  private readonly commands: PlayerCommand[] = [];
+  private readonly current: MatchSnapshotState;
+  private readonly contacts: BallContact[] = [];
+  private readonly previousBall = new Vec3();
+  private time = 0;
+  private steps = 0;
+  private lastTeamInPossession: TeamSide | null = null;
+  private keeperRushing = false;
+
+  constructor(private readonly sys: MatchSystems) {
+    this.current = createMatchSnapshot(sys.world.players.length);
+    const restart = sys.match.restart;
+    this.setupKickOff(restart ? restart.side : 'home');
+    this.publishSnapshot();
+  }
+
+  /** The latest simulation state (read-only; rewritten every step). */
+  get snapshot(): MatchSnapshot {
+    return this.current;
+  }
+
+  get events(): IEventSubscriber {
+    return this.sys.events;
+  }
+
+  get stats(): MatchStats {
+    return this.sys.stats;
+  }
+
+  get match(): Match {
+    return this.sys.match;
+  }
+
+  get world(): SimulationWorld {
+    return this.sys.world;
+  }
+
+  get simulationTime(): number {
+    return this.time;
+  }
+
+  get stepCount(): number {
+    return this.steps;
+  }
+
+  get paused(): boolean {
+    return this.sys.match.paused;
+  }
+
+  pause(): void {
+    this.sys.match.pause();
+  }
+
+  resume(): void {
+    this.sys.match.resume();
+  }
+
+  /** Rematch: clears score, clock, possession and statistics, then kicks off again. */
+  restartMatch(): void {
+    const { world, match } = this.sys;
+    match.restartMatch('home');
+    world.home.resetEnds();
+    world.away.resetEnds();
+    for (const p of world.players) p.refillStamina();
+    this.sys.tactics.home.reset();
+    this.sys.tactics.away.reset();
+    this.sys.restarts.reset();
+    this.sys.stats.reset();
+    this.sys.events.clear();
+    this.lastTeamInPossession = null;
+    this.keeperRushing = false;
+    this.setupKickOff('home');
+    this.publishSnapshot();
+  }
+
+  step(dt: number): void {
+    const { world, match } = this.sys;
+    if (match.paused) return;
+    this.time += dt;
+    this.steps++;
+    const time = this.time;
+    const snap: MatchSnapshot = this.current;
+
+    // 1. Team-level decisions.
+    this.sys.tactics.home.update(snap, time);
+    this.sys.tactics.away.update(snap, time);
+
+    // 2. Every controller reads the same snapshot.
+    for (const p of world.players) {
+      const self = snap.players[p.id]!;
+      this.commands[p.id] = p.decide({ snapshot: snap, self, dt, time });
+    }
+
+    // 3–4. User requests and phase rules.
+    this.handleUserRequests(snap);
+    this.gateCommands();
+
+    // 5–6. Actions; kicks release the ball at their strike moment.
+    this.sys.actions.applyIntents(this.commands, time);
+    const strikes = this.sys.actions.updateActions(dt, snap, time);
+    if (strikes.length > 0) this.afterStrikes(strikes, time);
+
+    // 7. Movement.
+    const possession = world.possession;
+    this.sys.movement.update(world.players, this.commands, possession.state === 'controlled' ? possession.ownerId : null, dt, world.ball.position);
+    this.keepKeeperInArea();
+    if (match.isRestartPhase) this.sys.restarts.enforceExclusion();
+
+    // 8–9. Ball, possession and rules.
+    this.updateBall(dt, time);
+    this.applyRules();
+
+    // 10–11. Clock and restarts.
+    this.advanceMatch(dt);
+    const wasReady = this.sys.restarts.ready;
+    this.sys.restarts.update();
+    if (!wasReady && this.sys.restarts.ready) this.onRestartReady(snap);
+
+    // 12–13.
+    this.autoSwitch(snap);
+    if (match.phase === 'inPlay') this.sys.stats.addPossession(possession.teamInPossession, dt);
+
+    // 14–15.
+    this.publishSnapshot();
+    this.sys.events.flush();
+  }
+
+  // ---------------------------------------------------------------------------
+
+  private handleUserRequests(snap: MatchSnapshot): void {
+    const { switcher, tactics } = this.sys;
+    const side = switcher.humanSide;
+    const id = switcher.controlledId;
+    if (side === null || id === null) return;
+    const cmd = this.commands[id];
+    if (!cmd) return;
+    tactics[side].setExtraPressure(cmd.requestTeammatePressure);
+    tactics[side].setKeeperRush(cmd.requestKeeperRush);
+    if (cmd.requestKeeperRush && !this.keeperRushing) {
+      const keeper = this.sys.world.team(side).getGoalkeeper();
+      if (keeper) this.sys.events.publish('TechniqueUsed', { playerId: keeper.id, technique: 'keeperRush' });
+    }
+    this.keeperRushing = cmd.requestKeeperRush;
+    if (cmd.requestTeammateRun) tactics[side].requestRun();
+    if (cmd.requestSwitch) {
+      const hint = cmd.switchHint.isZero() ? null : cmd.switchHint;
+      const next = switcher.chooseDefender(snap, hint, true);
+      if (next !== null) switcher.switchTo(next);
+    }
+  }
+
+  /** Outside open play only the restart taker may act, and only with a kick. */
+  private gateCommands(): void {
+    const { world, match, restarts } = this.sys;
+    if (match.phase === 'inPlay') return;
+    const restartPhase = RESTART_PHASES.has(match.phase);
+    for (const p of world.players) {
+      const cmd = this.commands[p.id];
+      if (!cmd) continue;
+      const taker = restartPhase && restarts.ready && p.id === restarts.takerId;
+      if (!taker) {
+        cmd.action = null;
+        continue;
+      }
+      // The taker stays on the ball and aims with the movement input.
+      if (!cmd.move.isZero()) cmd.setFaceTarget(p.position.x + cmd.move.x * 5, p.position.z + cmd.move.z * 5);
+      cmd.move.set(0, 0);
+      const a = cmd.action;
+      if (a && a.kind !== 'pass' && a.kind !== 'shoot') cmd.action = null;
+      if (a?.kind === 'shoot' && (match.phase === 'kickIn' || match.phase === 'goalClearance')) cmd.action = null;
+    }
+  }
+
+  private afterStrikes(strikes: readonly PlayerId[], time: number): void {
+    const { world, match, restarts, switcher, events } = this.sys;
+    const possession = world.possession;
+    // Pass and run: the passer makes a forward run once the ball has gone.
+    for (const id of strikes) {
+      const player = world.player(id);
+      const intent = player.action.kickIntent;
+      if (intent?.kind === 'pass' && intent.andRun) this.sys.tactics[player.side].requestRunFor(id, time);
+    }
+    if (match.isRestartPhase && restarts.takerId !== null && strikes.includes(restarts.takerId)) {
+      const kickOff = match.phase === 'kickOff';
+      const side = world.player(restarts.takerId).side;
+      match.startPlay();
+      restarts.complete();
+      if (kickOff) events.publish('KickOffTaken', { side });
+    }
+    // Control follows the ball to the intended receiver, as in classic football games.
+    const receiver = possession.intendedReceiverId;
+    if (possession.state === 'pass' && receiver !== null && possession.lastTouchSide === switcher.humanSide) {
+      switcher.switchTo(receiver);
+    }
+  }
+
+  private updateBall(dt: number, time: number): void {
+    const { world, match } = this.sys;
+    const { ball, possession } = world;
+    this.previousBall.copy(ball.position);
+
+    if (match.phase === 'inPlay') {
+      if (possession.state === 'controlled' && possession.ownerId !== null) {
+        const owner = world.player(possession.ownerId);
+        this.sys.dribbling.update(owner, this.commands[owner.id], time, dt);
+        if (possession.state === 'controlled') this.sys.ballControl.updateContest(owner, this.commands, time);
+      }
+      for (const p of world.players) this.sys.tackling.update(p, time);
+      for (const p of world.players) if (p.isGoalkeeper) this.sys.goalkeeperSaves.update(p, time);
+      const state = possession.state;
+      if (state === 'free' || state === 'pass' || state === 'shot') this.sys.ballControl.updateLooseBall(this.commands, time);
+    }
+
+    if (possession.state === 'gkHeld' && possession.ownerId !== null) {
+      const gk = world.player(possession.ownerId);
+      ball.holdAt(gk.position.x + Math.cos(gk.facing) * 0.3, 1.0, gk.position.z + Math.sin(gk.facing) * 0.3);
+      return;
+    }
+    if (possession.state === 'dead') return;
+
+    this.contacts.length = 0;
+    this.sys.ballPhysics.step(ball, dt, this.contacts);
+    for (const c of this.contacts) {
+      if (c.type === 'post' || c.type === 'crossbar') {
+        this.sys.events.publish('BallHitPost', { speed: c.speed, crossbar: c.type === 'crossbar' });
+      } else if (c.type === 'net' && c.goalSign !== 0) {
+        this.sys.events.publish('NetImpact', { goalSign: c.goalSign, x: c.x, y: c.y, z: c.z, speed: c.speed });
+      }
+    }
+  }
+
+  private applyRules(): void {
+    const { world, match, rules, events, restarts } = this.sys;
+    if (match.phase !== 'inPlay') return;
+    const possession = world.possession;
+    if (possession.state === 'gkHeld' || possession.state === 'dead') return;
+    const decision = rules.evaluateBall({
+      previous: this.previousBall,
+      current: world.ball.position,
+      ballRadius: world.ball.radius,
+      lastTouchSide: possession.lastTouchSide,
+      attackDirection: { home: world.home.attackDirection, away: world.away.attackDirection },
+    });
+    if (!decision) return;
+
+    if (decision.type === 'goal') {
+      const scorerId = possession.lastTouchId;
+      const ownGoal = possession.lastTouchSide !== null && possession.lastTouchSide !== decision.scoringSide;
+      const scorerName = scorerId !== null ? world.player(scorerId).identity.displayName : '';
+      if (match.recordGoal(decision.scoringSide, scorerId, scorerName, ownGoal)) {
+        events.publish('GoalScored', {
+          scoringSide: decision.scoringSide,
+          scorerId,
+          ownGoal,
+          score: { home: match.score.home, away: match.score.away },
+        });
+        if (scorerId !== null && !ownGoal) world.player(scorerId).celebrate(CELEBRATION_TIME);
+      }
+      return;
+    }
+    if (match.awardRestart(decision.restart, decision.side, decision.spotX, decision.spotZ)) {
+      restarts.beginSetPiece();
+      possession.loseControl();
+      events.publish('BallOutOfPlay', { restart: decision.restart, side: decision.side });
+    }
+  }
+
+  private advanceMatch(dt: number): void {
+    const { world, match, events } = this.sys;
+    const transition = match.tick(dt);
+    if (!transition) return;
+    const score = { home: match.score.home, away: match.score.away };
+    switch (transition) {
+      case 'goalCelebrationOver': {
+        const last = match.goals[match.goals.length - 1];
+        const side = last ? otherSide(last.side) : 'home';
+        match.beginKickOff(side);
+        this.setupKickOff(side);
+        break;
+      }
+      case 'halfTimeReached':
+        world.possession.loseControl();
+        events.publish('HalfTimeReached', { score });
+        break;
+      case 'secondHalfStart':
+        world.home.switchEnds();
+        world.away.switchEnds();
+        for (const p of world.players) p.refillStamina();
+        this.setupKickOff(match.restart?.side ?? 'away');
+        events.publish('SecondHalfStarted', { score });
+        break;
+      case 'fullTimeReached':
+        world.possession.loseControl();
+        events.publish('MatchFinished', { score });
+        break;
+    }
+  }
+
+  private setupKickOff(side: TeamSide): void {
+    const { restarts, switcher, world } = this.sys;
+    restarts.setupKickOff(side);
+    this.sys.tactics.home.reset();
+    this.sys.tactics.away.reset();
+    const humanSide = switcher.humanSide;
+    if (humanSide === null) return;
+    if (side === humanSide && restarts.takerId !== null) {
+      switcher.switchTo(restarts.takerId);
+    } else {
+      const pivot = world.team(humanSide).getPlayers().find((p) => p.identity.role === 'PIV');
+      if (pivot) switcher.switchTo(pivot.id);
+    }
+  }
+
+  private onRestartReady(snap: MatchSnapshot): void {
+    const { switcher, restarts, match } = this.sys;
+    const side = switcher.humanSide;
+    const restart = match.restart;
+    if (side === null || !restart || restarts.takerId === null) return;
+    if (restart.side === side) {
+      switcher.switchTo(restarts.takerId, true); // the user also takes goal clearances
+    } else {
+      const best = switcher.chooseDefender(snap, null, false);
+      if (best !== null) switcher.switchTo(best);
+    }
+  }
+
+  /** Hands control to a better-placed defender when the ball changes hands or runs loose. */
+  private autoSwitch(snap: MatchSnapshot): void {
+    const { switcher, world, match } = this.sys;
+    const side = switcher.humanSide;
+    if (side === null) return;
+    const possession = world.possession;
+
+    // Once the keeper has let the ball go (or the whistle went), control returns to the outfield.
+    const ctl = switcher.controlledId;
+    if (ctl !== null && world.player(ctl).isGoalkeeper && !possession.isOwner(ctl)) {
+      const receiver = possession.state === 'pass' && possession.lastTouchSide === side ? possession.intendedReceiverId : null;
+      const next = receiver ?? switcher.chooseDefender(snap, null, false);
+      if (next !== null) switcher.switchTo(next);
+    }
+    if (match.phase !== 'inPlay') return;
+
+    // A teammate who wins the ball is always the one the user controls — the keeper
+    // too, so the user distributes after a save.
+    const owner = possession.ownerId;
+    const owned = possession.state === 'controlled' || possession.state === 'gkHeld';
+    if (owned && owner !== null && possession.ownerSide === side && owner !== switcher.controlledId) {
+      switcher.switchTo(owner, true);
+    }
+
+    const team = possession.teamInPossession;
+    if (team === this.lastTeamInPossession) return;
+    this.lastTeamInPossession = team;
+    if (team === side) return;
+    const best = switcher.chooseDefender(snap, null, false);
+    if (best === null || best === switcher.controlledId) return;
+    if (switcher.controlledReachTime(snap) - switcher.reachTime(snap, best) > AUTO_SWITCH_MARGIN) switcher.switchTo(best);
+  }
+
+  /** A keeper holding the ball in his hands may not carry it out of his area. */
+  private keepKeeperInArea(): void {
+    const { world } = this.sys;
+    const possession = world.possession;
+    if (possession.state !== 'gkHeld' || possession.ownerId === null) return;
+    const gk = world.player(possession.ownerId);
+    const goalSign = world.ownGoalSign(gk.side);
+    if (world.pitch.isInPenaltyArea(gk.position, goalSign, -0.35)) return;
+    const c = world.pitch.clampToPenaltyArea(gk.position.x, gk.position.z, goalSign, 0.35);
+    gk.displace(c.x - gk.position.x, c.z - gk.position.z);
+  }
+
+  private publishSnapshot(): void {
+    const { world, match, restarts, switcher, human } = this.sys;
+    writeSnapshot(this.current, world, match, {
+      time: this.time,
+      step: this.steps,
+      takerId: restarts.takerId,
+      takerReady: restarts.ready,
+      controlledId: switcher.controlledId,
+      humanSide: switcher.humanSide,
+      shotCharge: human?.shotCharge ?? 0,
+      touches: this.sys.dribbling,
+    });
+  }
+}

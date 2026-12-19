@@ -1,0 +1,299 @@
+import { GameplayConfig } from '../../config/GameplayConfig';
+import type { ControllerContext, ControllerKind, IPlayerController } from '../../domain/interfaces/IPlayerController';
+import type { IRandom } from '../../domain/math/SeededRandom';
+import { Vec2 } from '../../domain/math/Vec';
+import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
+import type { PitchGeometry } from '../../domain/models/PitchGeometry';
+import type { PlayerAttributes } from '../../domain/models/PlayerAttributes';
+import { PlayerCommand, type ShotStyle } from '../../domain/models/PlayerCommand';
+import type { PlayerId } from '../../domain/models/Types';
+import { arrive } from '../movement/SteeringBehaviour';
+import { findInterception } from '../physics/SpatialQueries';
+import type { ITacticalBoard } from '../ai/TeamTactics';
+import { carrierPressure, evaluateDribble, evaluatePasses, evaluateShot } from '../ai/UtilityAI';
+
+type AiTuning = typeof GameplayConfig.ai;
+
+export interface AIControllerParams {
+  readonly attributes: PlayerAttributes;
+  readonly board: ITacticalBoard;
+  readonly pitch: PitchGeometry;
+  readonly rng: IRandom;
+  readonly tuning?: AiTuning;
+}
+
+type CarrierPlan = 'dribble' | 'shield';
+
+/**
+ * Outfield AI. Executes the team's tactical assignment, and when it has the ball picks
+ * between shooting, passing and dribbling with normalised utility scores.
+ *
+ * Stability: decisions are taken at ~10 Hz with a per-player phase offset, a chosen
+ * dribble line is kept for a commitment window, and tackles have cooldowns.
+ */
+export class AIController implements IPlayerController {
+  readonly kind: ControllerKind = 'ai';
+  private readonly cmd = new PlayerCommand();
+  private readonly aim = new Vec2();
+  private readonly cfg: AiTuning;
+  private playerId: PlayerId | null = null;
+
+  private nextDecision = 0;
+  private committedUntil = 0;
+  private plan: CarrierPlan = 'dribble';
+  private readonly dribbleDir = new Vec2(1, 0);
+  private ownedSince = -1;
+  private readySince = -1;
+  private nextTackleAt = 0;
+  /** Feint reaction: until this time the defender is wrong-footed and steps the wrong way. */
+  private fooledUntil = 0;
+  private readonly fooledDir = new Vec2();
+  private lastFeintSeen = -1;
+
+  constructor(private readonly params: AIControllerParams) {
+    this.cfg = params.tuning ?? GameplayConfig.ai;
+  }
+
+  onAttach(playerId: PlayerId): void {
+    this.playerId = playerId;
+    this.resetState();
+  }
+
+  onDetach(): void {
+    this.resetState();
+  }
+
+  decide(ctx: ControllerContext): PlayerCommand {
+    const cmd = this.cmd.reset();
+    const { snapshot: s, self, time } = ctx;
+    const a = this.params.board.assignment(self.id);
+    const poss = s.possession;
+    const hasBall = poss.ownerId === self.id;
+
+    if (!hasBall) this.ownedSince = -1;
+    else if (this.ownedSince < 0) this.ownedSince = time;
+    if (s.restart.takerId !== self.id || !s.restart.takerReady) this.readySince = -1;
+
+    if (s.phase !== 'inPlay') {
+      if (hasBall && s.restart.takerId === self.id) {
+        this.takeRestart(s, self, time, cmd);
+      } else {
+        this.moveTo(self, a.x, a.z, a.urgent, cmd);
+        cmd.setFaceTarget(s.ball.x, s.ball.z);
+      }
+      return cmd;
+    }
+
+    if (hasBall) {
+      this.carry(s, self, time, cmd);
+      return cmd;
+    }
+
+    switch (a.kind) {
+      case 'press':
+        this.press(s, self, a.x, a.z, time, cmd);
+        break;
+      case 'chase':
+      case 'receive': {
+        const meet = findInterception(self, s.ball, 6.6);
+        this.moveTo(self, meet.x, meet.z, true, cmd, 0.1);
+        cmd.setFaceTarget(s.ball.x, s.ball.z);
+        // A loose ball in front of goal is worth a first-time strike.
+        this.tryFirstTimeShot(s, self, cmd);
+        break;
+      }
+      default:
+        this.moveTo(self, a.x, a.z, a.urgent, cmd);
+        cmd.setFaceTarget(s.ball.x, s.ball.z);
+    }
+    return cmd;
+  }
+
+  // ---------------------------------------------------------------------------
+
+  private moveTo(self: PlayerSnapshot, x: number, z: number, urgent: boolean, cmd: PlayerCommand, stopRadius = 0.35): void {
+    arrive(self.x, self.z, x, z, cmd, { urgent, stopRadius, sprintDistance: urgent ? 3.5 : 6 });
+    if (cmd.speedTier === 'sprint' && self.stamina < 0.22) cmd.speedTier = 'jog';
+  }
+
+  private carry(s: MatchSnapshot, self: PlayerSnapshot, time: number, cmd: PlayerCommand): void {
+    const dir = s.attackDirection[self.side];
+    const pitch = this.params.pitch;
+    const attrs = this.params.attributes;
+    const pressure = carrierPressure(s, self);
+    const settled = time - this.ownedSince > 0.22 || pressure > 0.75;
+
+    if (time >= this.nextDecision && settled) {
+      this.nextDecision = time + this.cfg.decisionInterval * (0.85 + 0.3 * this.params.rng.next());
+      const shot = evaluateShot(s, self, dir, pitch, attrs, this.cfg.shootRange);
+      const pass = evaluatePasses(s, self, dir, pitch);
+      const dribble = evaluateDribble(s, self, dir, pitch, attrs);
+      const committed = time < this.committedUntil && pressure < 0.7;
+
+      const passUtility = pass && pass.plan.risk < 0.62 ? pass.utility + pressure * 0.45 : -Infinity;
+      const dribbleUtility = dribble.utility - pressure * 0.5 + (committed ? 0.15 : 0);
+      const shotUtility = shot.utility;
+
+      if (shotUtility > 0.85 && shotUtility >= passUtility - 0.1 && shotUtility >= dribbleUtility) {
+        this.shoot(s, self, shot.distance, cmd);
+        return;
+      }
+      if (pass && passUtility > dribbleUtility && passUtility > 0.15) {
+        const dx = pass.plan.targetX - self.x;
+        const dz = pass.plan.targetZ - self.z;
+        const len = Math.hypot(dx, dz) || 1;
+        this.aim.set(dx / len, dz / len);
+        cmd.action = { kind: 'pass', style: pass.style, aim: Vec2.from(this.aim), targetId: null };
+        this.committedUntil = 0;
+      } else if (!committed || dribble.space < 1) {
+        this.plan = dribble.space < 1 && pressure > 0.6 ? 'shield' : 'dribble';
+        this.dribbleDir.set(dribble.dirX, dribble.dirZ);
+        this.committedUntil = time + this.cfg.commitmentTime;
+      }
+    }
+
+    if (this.plan === 'shield') {
+      cmd.move.copy(this.dribbleDir).scale(0.5);
+      cmd.precise = true;
+    } else {
+      cmd.move.copy(this.dribbleDir);
+      const space = this.freeAhead(s, self);
+      cmd.speedTier = space > 4 && self.stamina > 0.35 ? 'sprint' : 'jog';
+    }
+  }
+
+  private freeAhead(s: MatchSnapshot, self: PlayerSnapshot): number {
+    let free = 6;
+    for (const o of s.players) {
+      if (o.side === self.side) continue;
+      const dx = o.x - self.x;
+      const dz = o.z - self.z;
+      const along = dx * this.dribbleDir.x + dz * this.dribbleDir.z;
+      if (along <= 0) continue;
+      const across = Math.abs(dx * this.dribbleDir.z - dz * this.dribbleDir.x);
+      if (across < 1.5) free = Math.min(free, along);
+    }
+    return free;
+  }
+
+  private shoot(s: MatchSnapshot, self: PlayerSnapshot, distance: number, cmd: PlayerCommand): void {
+    const rng = this.params.rng;
+    const dir = s.attackDirection[self.side];
+    const keeper = s.players.find((p) => p.isGoalkeeper && p.side !== self.side);
+    const keeperOff = keeper ? Math.abs(keeper.x - dir * this.params.pitch.halfLength) : 0;
+    let style: ShotStyle = 'normal';
+    if (keeperOff > 3.5 && distance > 9 && rng.chance(0.5)) style = 'chip';
+    else if (distance < 12 && Math.abs(self.z) > 2.5 && rng.chance(0.4)) style = 'finesse';
+    const power = Math.min(0.9, 0.52 + distance / 30 + rng.next() * 0.1);
+    // Aim at the far side from the keeper (the shooting system picks the exact post).
+    const aimZ = keeper && keeper.z > self.z * 0.2 ? -1 : 1;
+    cmd.action = { kind: 'shoot', style, power, aim: new Vec2(0, aimZ) };
+    this.committedUntil = 0;
+  }
+
+  private tryFirstTimeShot(s: MatchSnapshot, self: PlayerSnapshot, cmd: PlayerCommand): void {
+    const ballDist = Math.hypot(s.ball.x - self.x, s.ball.z - self.z);
+    if (ballDist > 1.1 || s.ball.y > 0.8 || s.possession.state === 'controlled') return;
+    const dir = s.attackDirection[self.side];
+    const shot = evaluateShot(s, self, dir, this.params.pitch, this.params.attributes, 9);
+    if (shot.utility > 1.0 && this.params.rng.chance(0.5)) this.shoot(s, self, shot.distance, cmd);
+  }
+
+  private press(s: MatchSnapshot, self: PlayerSnapshot, x: number, z: number, time: number, cmd: PlayerCommand): void {
+    const ball = s.ball;
+    const ballDist = Math.hypot(ball.x - self.x, ball.z - self.z);
+    const carrier = s.possession.ownerId !== null ? s.players[s.possession.ownerId] : undefined;
+    cmd.setFaceTarget(ball.x, ball.z);
+
+    if (carrier && this.readFeint(carrier, self, time)) {
+      // Bitten: lunge the wrong way and hold off the tackle.
+      cmd.move.copy(this.fooledDir);
+      cmd.speedTier = 'jog';
+      return;
+    }
+
+    if (ballDist < 2.6 && carrier) {
+      // Stay goal-side of the carrier's run at his pace (jockey only once he slows), and
+      // tackle when a touch runs loose from his feet.
+      const ownGoalX = -s.attackDirection[self.side] * this.params.pitch.halfLength;
+      const cx = carrier.x + carrier.vx * 0.25;
+      const cz = carrier.z + carrier.vz * 0.25;
+      const gx = ownGoalX - cx;
+      const gz = -cz;
+      const gl = Math.hypot(gx, gz) || 1;
+      const goalSide = ((self.x - carrier.x) * gx + (self.z - carrier.z) * gz) / gl > 0.3;
+      const pace = Math.hypot(carrier.vx, carrier.vz);
+      this.moveTo(self, cx + (gx / gl) * 1.0, cz + (gz / gl) * 1.0, true, cmd, 0.12);
+      if (!cmd.move.isZero()) {
+        cmd.speedTier = pace > 4.6 || !goalSide ? 'sprint' : 'jog';
+        cmd.precise = goalSide && pace < 2.2 && ballDist > 1.3;
+      }
+      const def = this.params.attributes.defending01;
+      const loose = Math.hypot(ball.x - carrier.x, ball.z - carrier.z) > 0.55;
+      if (time >= this.nextTackleAt && ballDist < this.cfg.tackleRange + 0.1 && self.action === 'none') {
+        this.nextTackleAt = time + this.cfg.tackleCooldown * (0.8 + 0.5 * this.params.rng.next());
+        if (this.params.rng.chance((loose ? 0.55 : 0.25) + 0.35 * def)) cmd.action = { kind: 'tackle', style: 'standing' };
+      } else if (
+        time >= this.nextTackleAt &&
+        carrier &&
+        ballDist > 1.3 &&
+        ballDist < 2.2 &&
+        Math.hypot(carrier.vx, carrier.vz) > 3 &&
+        this.params.rng.chance(0.04)
+      ) {
+        this.nextTackleAt = time + this.cfg.tackleCooldown * 2;
+        cmd.action = { kind: 'tackle', style: 'slide' };
+      }
+      return;
+    }
+    this.moveTo(self, x, z, true, cmd, 0.2);
+  }
+
+  /** A step-over or fake shot close by may wrong-foot this defender (better defenders read it). */
+  private readFeint(carrier: PlayerSnapshot, self: PlayerSnapshot, time: number): boolean {
+    if (time < this.fooledUntil) return true;
+    const feint = carrier.action === 'skill' && (carrier.skillMove === 'stepOver' || carrier.skillMove === 'fakeShot');
+    if (!feint || time - this.lastFeintSeen < 1) return false;
+    const skills = GameplayConfig.skills;
+    if (Math.hypot(carrier.x - self.x, carrier.z - self.z) > skills.feintRadius) return false;
+    this.lastFeintSeen = time;
+    if (!this.params.rng.chance(0.75 - 0.45 * this.params.attributes.defending01)) return false;
+    // Step toward the side the feint suggested: across the carrier's facing.
+    const side = this.params.rng.chance(0.5) ? 1 : -1;
+    this.fooledDir.set(-Math.sin(carrier.facing) * side, Math.cos(carrier.facing) * side);
+    this.fooledUntil = time + skills.feintLock;
+    this.nextTackleAt = Math.max(this.nextTackleAt, time + skills.feintLock + 0.3);
+    return true;
+  }
+
+  private takeRestart(s: MatchSnapshot, self: PlayerSnapshot, time: number, cmd: PlayerCommand): void {
+    if (!s.restart.takerReady) return;
+    if (this.readySince < 0) this.readySince = time;
+    const delay = s.phase === 'kickOff' ? GameplayConfig.match.kickOffAIDelay : GameplayConfig.match.setPieceAIDelay;
+    const dir = s.attackDirection[self.side];
+    const pass = evaluatePasses(s, self, dir, this.params.pitch);
+    if (pass) cmd.setFaceTarget(pass.plan.targetX, pass.plan.targetZ);
+    if (time - this.readySince < delay || !pass) return;
+    const dx = pass.plan.targetX - self.x;
+    const dz = pass.plan.targetZ - self.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const style = s.phase === 'corner' && pass.style === 'through' ? 'ground' : pass.style;
+    cmd.action = { kind: 'pass', style, aim: new Vec2(dx / len, dz / len), targetId: null };
+  }
+
+  private resetState(): void {
+    this.nextDecision = 0;
+    this.committedUntil = 0;
+    this.plan = 'dribble';
+    this.ownedSince = -1;
+    this.readySince = -1;
+    this.nextTackleAt = 0;
+    this.fooledUntil = 0;
+    this.lastFeintSeen = -1;
+  }
+
+  /** For debug overlays. */
+  get debugState(): string {
+    return `${this.playerId ?? '-'}:${this.plan}`;
+  }
+}
