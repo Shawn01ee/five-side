@@ -53,6 +53,8 @@ export class GameRenderer {
   private readonly diorama = new DioramaCamera();
   private view: RenderView = 'broadcast';
   private readonly ring = new ControlRing();
+  /** Who a short pass would go to: a ball-yellow ring under that teammate. */
+  private readonly passTarget = new ControlRing(0.55, { rim: 0xffd23f, discOpacity: 0.18, notch: false });
   private readonly lighting: Lighting;
   private readonly textures: TextureFactory;
   private readonly materials = new RigMaterialCache();
@@ -92,7 +94,7 @@ export class GameRenderer {
     this.stadium = new StadiumView(pitch, this.textures.advertising());
     this.crowd = new CrowdView(this.stadium.seats, QualityPresets[settings.quality].crowdDensity);
     this.ball = new BallView(PhysicsConfig.ball.radius);
-    this.scene.add(this.environment.group, this.pitchView.mesh, this.goals.group, this.stadium.group, this.crowd.group, this.ball.group, this.ring.group);
+    this.scene.add(this.environment.group, this.pitchView.mesh, this.goals.group, this.stadium.group, this.crowd.group, this.ball.group, this.ring.group, this.passTarget.group);
     this.buildPlayers(teams);
 
     this.broadcast = new BroadcastCamera();
@@ -189,6 +191,8 @@ export class GameRenderer {
       playerZ: controlled ? controlled.rendered.z : null,
     };
     this.ring.update(controlled?.rendered.x ?? 0, controlled?.rendered.z ?? 0, controlled?.rendered.facing ?? 0, controlled !== undefined && this.view === 'broadcast');
+    const target = curr.passPreviewId !== null ? this.players[curr.passPreviewId] : undefined;
+    this.passTarget.update(target?.rendered.x ?? 0, target?.rendered.z ?? 0, 0, target !== undefined && this.view === 'broadcast');
 
     this.renderer.info.reset();
     if (this.view === 'diorama') {
@@ -237,6 +241,7 @@ export class GameRenderer {
     this.materials.dispose();
     this.ball.dispose();
     this.ring.dispose();
+    this.passTarget.dispose();
     this.crowd.dispose();
     this.goals.dispose();
     this.stadium.dispose();

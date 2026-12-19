@@ -23,6 +23,36 @@ describe('Assisted passing and receiving', () => {
     expect(m.runtime.world.player(receiver!).side).toBe('home');
   });
 
+  it('a short pass goes to exactly the highlighted teammate', () => {
+    const m = humanMatch(73);
+    tap(m, 'shortPass');
+    m.run(0.5);
+    const w = m.runtime.world;
+    const c = m.runtime.coordinator;
+    const owner = w.team('home').getPlayers().find((p) => p.identity.role === 'FIX')!;
+    owner.placeAt(-6, 0, 0);
+    w.ball.placeAt(-5.7, 0);
+    w.possession.gainControl(owner.id, 'home', c.simulationTime);
+    for (const dir of ['up', 'down', 'right'] as const) {
+      m.input.hold(dir);
+      m.run(0.1);
+      const highlighted = c.snapshot.passPreviewId;
+      expect(highlighted).not.toBeNull();
+      let receiver: number | null = null;
+      const off = c.events.on('BallKicked', () => (receiver = w.possession.intendedReceiverId));
+      tap(m, 'shortPass');
+      m.run(0.3);
+      off();
+      m.input.release(dir);
+      expect(receiver).toBe(highlighted);
+      // Give the ball back for the next direction.
+      owner.placeAt(-6, 0, 0);
+      w.ball.placeAt(-5.7, 0);
+      w.possession.gainControl(owner.id, 'home', c.simulationTime);
+      m.run(0.2);
+    }
+  });
+
   it('the receiver meets the pass even while the user holds another direction', () => {
     const m = humanMatch(72);
     tap(m, 'shortPass');

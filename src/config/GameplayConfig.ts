@@ -161,6 +161,8 @@ export const GameplayConfig = {
       pressure: 0.6,
       distance: 0.5,
     },
+    /** Utility bonus that keeps the highlighted receiver from flickering between two. */
+    previewStickiness: 0.45,
     /** When the user aims, the arrow dominates; the rest only breaks ties. */
     aimedWeights: {
       alignment: 6,

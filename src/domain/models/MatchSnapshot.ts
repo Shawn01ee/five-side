@@ -84,6 +84,8 @@ export interface MatchSnapshotState {
   humanSide: TeamSide | null;
   /** Human shot-power charge 0–1 (0 when not charging). */
   shotCharge: number;
+  /** The teammate the user's short pass would go to (highlighted), if any. */
+  passPreviewId: number | null;
 }
 
 type DeepReadonly<T> = T extends (infer U)[]
@@ -147,6 +149,7 @@ export const createMatchSnapshot = (playerCount: number): MatchSnapshotState => 
   controlledPlayerId: null,
   humanSide: null,
   shotCharge: 0,
+  passPreviewId: null,
 });
 
 /** Copies snapshot data without allocating (used for render double-buffering). */
@@ -171,4 +174,5 @@ export const copyMatchSnapshot = (src: MatchSnapshot, dst: MatchSnapshotState): 
   dst.controlledPlayerId = src.controlledPlayerId;
   dst.humanSide = src.humanSide;
   dst.shotCharge = src.shotCharge;
+  dst.passPreviewId = src.passPreviewId;
 };
