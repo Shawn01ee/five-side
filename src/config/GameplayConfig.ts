@@ -167,18 +167,24 @@ export const GameplayConfig = {
     minPower: 0.3,
     speedMin: 18,
     speedMax: 29,
-    windup: 0.15,
+    windup: 0.12,
     followThrough: 0.26,
     errorDegBase: 0.6,
     errorDegSkill: 3,
     overPowerErrorDeg: 2.4,
+    /** Charge beyond this adds error (a "leathered" shot). */
+    overPowerFrom: 0.92,
+    /** Curler: how tight inside the post, at what height, and how much more accurate. */
+    finesseMargin: 0.3,
+    finesseHeight: 1.45,
+    finesseErrorFactor: 1.0,
     pressureErrorDeg: 2,
     orientationErrorDeg: 3,
     insidePostMargin: 0.28,
     lowShotHeight: 0.22,
     highShotHeight: 1.5,
-    finesseSpeedFactor: 0.8,
-    finesseSpin: 26,
+    finesseSpeedFactor: 0.93,
+    finesseSpin: 60,
     chipSpeedFactor: 0.52,
     chipLaunchDeg: 38,
   },
@@ -204,6 +210,9 @@ export const GameplayConfig = {
     diveSpeedBase: 3.4,
     diveSpeedReflex: 1.4,
     handReach: 0.66,
+    /** Above this dive height the arm reach shrinks (by up to this fraction at +0.8 m). */
+    highReachFrom: 1.2,
+    highReachLoss: 0.3,
     handRadius: 0.2,
     bodyRadius: 0.34,
     catchSpeedBase: 13,
@@ -225,6 +234,8 @@ export const GameplayConfig = {
     smotherInterval: 0.35,
     /** A touch counts as loose (worth diving at) this far from the carrier's body. */
     smotherLooseGap: 0.95,
+    /** Shots whose current line passes this far outside a post are left (until they bend in). */
+    leaveMargin: 0.12,
     /** Futsal's four-second rule: a keeper holding the ball releases it by then. */
     holdLimit: 4,
   },

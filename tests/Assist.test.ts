@@ -150,3 +150,39 @@ describe('Touch dribbling', () => {
     expect(Math.hypot(w.ball.velocity.x, w.ball.velocity.z)).toBeLessThan(0.3);
   });
 });
+
+describe('Shooting feel', () => {
+  it('a curler (Z+D) bends back toward goal', () => {
+    const m = humanMatch(1503);
+    tap(m, 'shortPass');
+    m.run(0.4);
+    const w = m.runtime.world;
+    const c = m.runtime.coordinator;
+    const s = w.team('home').getPlayers().find((p) => p.identity.role === 'PIV')!;
+    const gk = w.team('away').getPlayers().find((p) => p.isGoalkeeper)!;
+    for (const p of w.players) if (p !== s && p !== gk) p.placeAt(-16, -8 + p.id * 1.6, 0);
+    gk.placeAt(19.2, 0, Math.PI);
+    s.placeAt(6.65, -2.5, 0);
+    w.ball.placeAt(7, -2.5);
+    w.possession.gainControl(s.id, 'home', c.simulationTime);
+    let firstVz = Number.NaN;
+    let lastVz = Number.NaN;
+    let kicked = false;
+    c.events.on('BallKicked', (e) => (kicked = e.kind === 'shot'));
+    m.input.hold('right');
+    m.run(0.1);
+    m.input.hold('modifier', 'shoot');
+    m.run(0.3);
+    m.input.release('shoot');
+    for (let i = 0; i < 60; i++) {
+      m.run(DT);
+      if (i === 30) m.input.release('right', 'modifier');
+      if (!kicked || w.possession.state !== 'shot') continue;
+      if (Number.isNaN(firstVz)) firstVz = w.ball.velocity.z;
+      lastVz = w.ball.velocity.z;
+    }
+    expect(kicked).toBe(true);
+    // Side spin bends the flight: the sideways speed changes markedly in a fraction of a second.
+    expect(Math.abs(lastVz - firstVz)).toBeGreaterThan(0.6);
+  });
+});

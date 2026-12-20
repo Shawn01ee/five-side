@@ -59,8 +59,10 @@ export class ShootingSystem {
     let sideSpin = 0;
 
     if (style === 'finesse') {
+      // A placement shot: tight inside the post, at a set height (power only adds pace).
+      targetZ = sideZ * (pitch.goalHalfWidth - cfg.finesseMargin);
       speed *= cfg.finesseSpeedFactor;
-      targetY = Math.min(targetY, 1.2);
+      targetY = cfg.finesseHeight + 0.15 * power;
       // Curl back toward the goal centre: spin sign chosen so drift points inward.
       const toGoalX = goalX - ball.position.x;
       sideSpin = cfg.finesseSpin * Math.sign(toGoalX) * Math.sign(targetZ) || cfg.finesseSpin;
@@ -75,9 +77,9 @@ export class ShootingSystem {
     const tgl = Math.hypot(tgx, tgz) || 1;
     const orientation = 1 - (Math.cos(shooter.facing) * tgx + Math.sin(shooter.facing) * tgz) / tgl;
     let errorDeg = cfg.errorDegBase + (1 - skill) * cfg.errorDegSkill + cfg.orientationErrorDeg * orientation * 0.5;
-    if (power > 0.85) errorDeg += ((power - 0.85) / 0.15) * cfg.overPowerErrorDeg;
+    if (power > cfg.overPowerFrom) errorDeg += ((power - cfg.overPowerFrom) / (1 - cfg.overPowerFrom)) * cfg.overPowerErrorDeg;
     if (this.isPressured(shooter)) errorDeg += cfg.pressureErrorDeg;
-    if (style === 'finesse') errorDeg *= 0.85;
+    if (style === 'finesse') errorDeg *= cfg.finesseErrorFactor;
     const errorRad = (errorDeg * Math.PI) / 180;
 
     this.from.copy(ball.position);
@@ -95,7 +97,7 @@ export class ShootingSystem {
       solveStrike(this.from, this.target, speed, sideSpin, this.velocity);
       // Apply yaw and pitch error by rotating the solved velocity.
       const yawErr = errorRad * rng.gaussian() * 0.6;
-      const pitchErr = errorRad * (rng.gaussian() * 0.45 + (power > 0.9 ? 0.35 : 0));
+      const pitchErr = errorRad * (rng.gaussian() * 0.45 + (power > 0.95 ? 0.3 : 0));
       const h = Math.hypot(this.velocity.x, this.velocity.z);
       const heading = Math.atan2(this.velocity.z, this.velocity.x) + yawErr;
       const pitchAngle = Math.atan2(this.velocity.y, h) + pitchErr;
