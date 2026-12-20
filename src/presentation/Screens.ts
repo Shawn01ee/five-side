@@ -41,6 +41,7 @@ const CONTROLS: ReadonlyArray<readonly [string, string] | string> = [
   ['ESC', '일시정지'],
   ['V · TAB', '카메라 전환 · 전술 와이드 뷰'],
   ['F4 · F3', '픽셀 ↔ Raw 3D · 디버그 정보'],
+  ['M', '소리 켜기 / 끄기'],
 ];
 
 export const controlsList = (): HTMLDListElement => {
@@ -406,6 +407,8 @@ export class SettingsPanel {
       initial.quality,
       (v) => this.change({ quality: v as QualityPresetId }),
     );
+    this.range('SOUND', 0, 1, 0.05, initial.volume, (v) => this.change({ volume: v }));
+    this.select('SHAKE', [['on', '켬'], ['off', '끔']], initial.screenShake ? 'on' : 'off', (v) => this.change({ screenShake: v === 'on' }));
   }
 
   sync(settings: GraphicsSettings, camera: CameraPresetId): void {

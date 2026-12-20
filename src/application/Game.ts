@@ -1,3 +1,6 @@
+import type { GameEventMap } from '../domain/events/GameEvents';
+import { cuesForEvent, crowdTension, SnapshotSoundTracker, type SoundCue } from '../audio/SoundCues';
+import type { IGameAudio } from '../audio/AudioManager';
 import type { TouchContext, TouchControls } from '../presentation/TouchControls';
 import { CameraConfig, type CameraPresetId } from '../config/CameraConfig';
 import { QualityPresets, RenderModes, defaultGraphicsSettings, type GraphicsSettings } from '../config/GraphicsConfig';
@@ -36,6 +39,8 @@ export interface GameDependencies {
   readonly settings?: GraphicsSettings;
   /** On-screen controls on phones and tablets (absent on PCs). */
   readonly touch?: TouchControls | null;
+  /** Synthesised sound effects (silent when unavailable). */
+  readonly audio?: IGameAudio;
 }
 
 /** Which labels the touch buttons show for the user's current situation. */
@@ -81,6 +86,8 @@ export class Game {
   private unsubscribeMatch: Array<() => void> = [];
   private lastPixelMode: GraphicsSettings['renderMode'] = 'pixel';
   private readonly point: ScreenPoint = { x: 0, y: 0, visible: false };
+  private readonly sounds = new SnapshotSoundTracker();
+  private readonly cues: SoundCue[] = [];
   private readonly head = { x: 0, y: 0 };
 
   constructor(private readonly deps: GameDependencies) {
@@ -332,6 +339,14 @@ export class Game {
     const events = this.runtime.coordinator.events;
     this.deps.renderer.bindEvents(events);
     this.hud?.bind(events);
+    this.sounds.reset();
+    // Match sounds only while the user is playing (the menu's background match is quiet).
+    const audible =
+      <K extends 'BallKicked' | 'BallHitPost' | 'NetImpact' | 'ShotSaved' | 'TackleWon' | 'GoalScored' | 'KickOffTaken' | 'HalfTimeReached' | 'MatchFinished'>(name: K) =>
+      (payload: GameEventMap[K]): void => {
+        if (this.mode !== 'playing' || !this.deps.audio) return;
+        for (const cue of cuesForEvent({ name, payload } as Parameters<typeof cuesForEvent>[0])) this.deps.audio.play(cue);
+      };
     this.unsubscribeMatch = [
       events.on('MatchFinished', () => {
         this.finishedAt = this.clock;
@@ -339,6 +354,15 @@ export class Game {
       events.on('SecondHalfStarted', () => {
         this.snapCamera = true;
       }),
+      events.on('BallKicked', audible('BallKicked')),
+      events.on('BallHitPost', audible('BallHitPost')),
+      events.on('NetImpact', audible('NetImpact')),
+      events.on('ShotSaved', audible('ShotSaved')),
+      events.on('TackleWon', audible('TackleWon')),
+      events.on('GoalScored', audible('GoalScored')),
+      events.on('KickOffTaken', audible('KickOffTaken')),
+      events.on('HalfTimeReached', audible('HalfTimeReached')),
+      events.on('MatchFinished', audible('MatchFinished')),
     ];
   }
 
@@ -366,6 +390,7 @@ export class Game {
     this.snapCamera = false;
     if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results') this.hud.update(snapshot, frameSeconds);
     if (this.deps.touch && this.mode === 'playing') this.deps.touch.setContext(touchContext(snapshot));
+    this.updateAudio(snapshot);
     if (this.finishedAt >= 0 && this.mode === 'playing' && this.clock - this.finishedAt > RESULTS_DELAY) this.showResults();
     if (this.debug.visible) this.writeDebug();
   }
@@ -438,6 +463,7 @@ export class Game {
   private applyGraphics(settings: GraphicsSettings): void {
     this.settings = { ...settings };
     this.deps.renderer.applySettings(this.settings);
+    this.deps.audio?.setVolume(this.settings.volume);
     this.syncSettings();
   }
 
@@ -446,9 +472,26 @@ export class Game {
   }
 
   /** Keys that work during play (menus have their own navigation). */
+  /** Ball bounces, dribble touches and the crowd's mood, read from the latest snapshot. */
+  private updateAudio(snapshot: MatchSnapshot): void {
+    const audio = this.deps.audio;
+    if (!audio) return;
+    if (this.mode !== 'playing') {
+      audio.setCrowd(this.mode === 'paused' ? 0.02 : 0.1);
+      return;
+    }
+    this.cues.length = 0;
+    this.sounds.update(snapshot, this.cues);
+    for (const cue of this.cues) audio.play(cue);
+    audio.setCrowd(crowdTension(snapshot, this.runtime.world.pitch.halfLength));
+  }
+
   private onSystem(command: SystemCommand): void {
     const r = this.deps.renderer;
     switch (command) {
+      case 'mute':
+        this.deps.audio?.setMuted(!this.deps.audio.muted);
+        break;
       case 'pause':
         if (this.mode === 'playing') this.pause();
         break;

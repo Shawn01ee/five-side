@@ -13,6 +13,7 @@ import { Lighting, type Session } from './Lighting';
 import { PixelRenderPipeline } from './PixelRenderPipeline';
 import { RawRenderPipeline } from './RawRenderPipeline';
 import { BallView } from './views/BallView';
+import { CameraShake } from './CameraShake';
 import { ControlRing } from './views/ControlRing';
 import { numberColour, rigLookFor } from './views/PlayerLooks';
 import { PlayerView } from './views/PlayerView';
@@ -53,6 +54,7 @@ export class GameRenderer {
   private readonly diorama = new DioramaCamera();
   private view: RenderView = 'broadcast';
   private readonly ring = new ControlRing();
+  private readonly shake = new CameraShake();
   /** Who a short pass would go to: a ball-yellow ring under that teammate. */
   private readonly passTarget = new ControlRing(0.55, { rim: 0xffd23f, discOpacity: 0.18, notch: false });
   private readonly lighting: Lighting;
@@ -140,14 +142,34 @@ export class GameRenderer {
     for (const off of this.unsubscribe) off();
     this.unsubscribe.length = 0;
     this.unsubscribe.push(
-      events.on('GoalScored', (e) => this.crowd.celebrate(e.scoringSide)),
-      events.on('NetImpact', (e) => this.goals.impact(e.goalSign, e.y, e.z, e.speed)),
+      events.on('GoalScored', (e) => {
+        this.crowd.celebrate(e.scoringSide);
+        this.kick(0.25);
+      }),
+      events.on('NetImpact', (e) => {
+        this.goals.impact(e.goalSign, e.y, e.z, e.speed);
+        if (e.speed > 8) this.kick(Math.min(0.4, (e.speed - 8) / 30));
+      }),
+      // Hard shots shake the camera in proportion to their pace.
+      events.on('BallKicked', (e) => {
+        if ((e.kind === 'shot' || e.kind === 'chip') && e.speed > 18) this.kick(Math.min(0.6, ((e.speed - 18) / 11) * 0.6));
+      }),
+      events.on('BallHitPost', (e) => this.kick(Math.min(0.5, 0.2 + e.speed / 50))),
+      events.on('ShotSaved', (e) => {
+        if (e.diving && e.speed > 15) this.kick(0.15);
+      }),
     );
+  }
+
+  /** Adds camera shake (ignored when the player has turned it off). */
+  private kick(trauma: number): void {
+    if (this.settings.screenShake) this.shake.add(trauma);
   }
 
   applySettings(settings: GraphicsSettings): void {
     const qualityChanged = settings.quality !== this.settings.quality;
     this.settings = { ...settings };
+    if (!settings.screenShake) this.shake.reset();
     this.pipeline = settings.renderMode === 'raw' ? this.raw : this.pixel;
     this.pixel.applySettings(this.settings);
     this.lighting.setQuality(settings.quality);
@@ -209,7 +231,17 @@ export class GameRenderer {
     this.broadcast.setAspect(this.pipeline.cameraAspect);
     if (snapCamera) this.broadcast.snap(input);
     else this.broadcast.update(input, dt);
-    this.pipeline.render(this.renderer, this.scene, this.broadcast.camera);
+    // Shake is applied after the camera solved its pose (it re-solves every frame).
+    this.shake.update(dt);
+    const cam = this.broadcast.camera;
+    if (this.shake.amount > 0) {
+      const o = this.shake.offset;
+      cam.position.x += o.x;
+      cam.position.y += o.y;
+      cam.position.z += o.z;
+      cam.rotateZ(o.roll);
+    }
+    this.pipeline.render(this.renderer, this.scene, cam);
   }
 
   /** World point → CSS pixel position on the canvas (for name tags). */

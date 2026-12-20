@@ -1,6 +1,6 @@
 import type { ControlAction, IHumanInput } from '../domain/interfaces/IHumanInput';
 
-export type SystemCommand = 'pause' | 'camera' | 'tacticalOn' | 'tacticalOff' | 'debug' | 'renderMode' | 'confirm';
+export type SystemCommand = 'pause' | 'camera' | 'tacticalOn' | 'tacticalOff' | 'debug' | 'renderMode' | 'confirm' | 'mute';
 
 export type KeyBindings = Readonly<Record<ControlAction, readonly string[]>>;
 
@@ -27,6 +27,7 @@ const SYSTEM_KEYS: Readonly<Record<string, SystemCommand>> = {
   F3: 'debug',
   F4: 'renderMode',
   Space: 'confirm',
+  KeyM: 'mute',
 };
 
 const isTextField = (target: EventTarget | null): boolean => {
