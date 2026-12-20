@@ -39,6 +39,12 @@ export const GameplayConfig = {
     /** Braking (which is what a cut is) scales with agility: this factor at 1 → at 99. */
     brakingAgilityMin: 0.75,
     brakingAgilityMax: 1.1,
+    /** Body-relative running limits (see domain/rules/Locomotion). */
+    lateralSpeedFactor: 0.7,
+    backwardSpeedFactor: 0.5,
+    travelFacingFrom: 1.0,
+    travelFacingFull: 1.9,
+    turnSpeedLoss: 0.6,
     /** Speed multiplier while winding up or following through a kick. */
     kickMoveFactor: 0.45,
   },
