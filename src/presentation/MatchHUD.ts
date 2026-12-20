@@ -144,6 +144,14 @@ export class MatchHUD {
     this.root.classList.toggle('hidden', !value);
   }
 
+  /**
+   * A menu (pause, results) is open over the match: keep the scoreboard and minimap,
+   * but hide what floats over the pitch (player tag, banners) and the key hints.
+   */
+  set covered(value: boolean) {
+    this.root.classList.toggle('covered', value);
+  }
+
   bind(events: IEventSubscriber): void {
     for (const off of this.unsubscribe) off();
     this.unsubscribe.length = 0;

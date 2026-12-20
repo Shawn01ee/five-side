@@ -249,6 +249,7 @@ export class Game {
       locateHead: (id) => this.locateHead(id),
     });
     hud.visible = this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results';
+    hud.covered = this.mode === 'paused' || this.mode === 'results';
     hud.bind(this.runtime.coordinator.events);
     return hud;
   }
@@ -321,6 +322,7 @@ export class Game {
     this.mode = mode;
     this.deps.input.enabled = mode === 'playing';
     this.loop.simulating = mode !== 'paused';
+    this.hud.covered = mode === 'paused' || mode === 'results';
     if (this.deps.touch) this.deps.touch.visible = mode === 'playing';
   }
 
