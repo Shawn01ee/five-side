@@ -3,6 +3,12 @@ export type PlayerId = number;
 export type PlayerRole = 'GK' | 'FIX' | 'ALA_L' | 'ALA_R' | 'PIV';
 /** +1 when a team attacks toward +X, -1 toward -X. */
 export type AttackDirection = 1 | -1;
+/**
+ * How a player in possession has the ball: just taking it (receiving), running with it
+ * (dribbling), sole on it (holding), screening it from a challenger (shielding), or
+ * with an opponent at his feet (contested).
+ */
+export type ControlPhase = 'receiving' | 'dribbling' | 'holding' | 'shielding' | 'contested';
 
 export const otherSide = (side: TeamSide): TeamSide => (side === 'home' ? 'away' : 'home');
 

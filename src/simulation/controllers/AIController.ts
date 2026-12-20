@@ -1,14 +1,15 @@
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { ControllerContext, ControllerKind, IPlayerController } from '../../domain/interfaces/IPlayerController';
 import type { IRandom } from '../../domain/math/SeededRandom';
-import { Vec2 } from '../../domain/math/Vec';
-import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
+import { Vec2, lerp } from '../../domain/math/Vec';
+import { createMatchSnapshot, type MatchSnapshot, type MatchSnapshotState, type PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import type { PlayerAttributes } from '../../domain/models/PlayerAttributes';
 import { PlayerCommand, type ShotStyle } from '../../domain/models/PlayerCommand';
 import type { PlayerId } from '../../domain/models/Types';
 import { arrive } from '../movement/SteeringBehaviour';
 import { findInterception } from '../physics/SpatialQueries';
+import { perceivedView } from '../ai/Perception';
 import type { ITacticalBoard } from '../ai/TeamTactics';
 import { carrierPressure, evaluateDribble, evaluatePasses, evaluateShot } from '../ai/UtilityAI';
 
@@ -49,6 +50,7 @@ export class AIController implements IPlayerController {
   private fooledUntil = 0;
   private readonly fooledDir = new Vec2();
   private lastFeintSeen = -1;
+  private seenState: MatchSnapshotState | null = null;
 
   constructor(private readonly params: AIControllerParams) {
     this.cfg = params.tuning ?? GameplayConfig.ai;
@@ -89,24 +91,38 @@ export class AIController implements IPlayerController {
       return cmd;
     }
 
+    // Off the ball, react to the play as it was seen a reaction time ago.
+    const seen = this.perceived(ctx);
     switch (a.kind) {
       case 'press':
-        this.press(s, self, a.x, a.z, time, cmd);
+        this.press(seen, self, a.x, a.z, time, cmd);
         break;
       case 'chase':
       case 'receive': {
-        const meet = findInterception(self, s.ball, 6.6);
+        const meet = findInterception(self, seen.ball, 6.6);
         this.moveTo(self, meet.x, meet.z, true, cmd, 0.1);
-        cmd.setFaceTarget(s.ball.x, s.ball.z);
+        cmd.setFaceTarget(seen.ball.x, seen.ball.z);
         // A loose ball in front of goal is worth a first-time strike.
-        this.tryFirstTimeShot(s, self, cmd);
+        this.tryFirstTimeShot(seen, self, cmd);
         break;
       }
       default:
         this.moveTo(self, a.x, a.z, a.urgent, cmd);
-        cmd.setFaceTarget(s.ball.x, s.ball.z);
+        cmd.setFaceTarget(seen.ball.x, seen.ball.z);
     }
     return cmd;
+  }
+
+  /** The delay this player reads the game with (reaction rating). */
+  get perceptionDelay(): number {
+    return lerp(this.cfg.perceptionDelayMax, this.cfg.perceptionDelayMin, this.params.attributes.reaction01);
+  }
+
+  private perceived(ctx: ControllerContext): MatchSnapshot {
+    if (!ctx.perceive) return ctx.snapshot;
+    const delay = this.perceptionDelay;
+    this.seenState ??= createMatchSnapshot(ctx.snapshot.players.length);
+    return perceivedView(ctx.snapshot, ctx.perceive(delay), delay, ctx.self.side, this.seenState);
   }
 
   // ---------------------------------------------------------------------------

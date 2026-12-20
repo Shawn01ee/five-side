@@ -6,6 +6,11 @@ export interface ControllerContext {
   readonly self: PlayerSnapshot;
   readonly dt: number;
   readonly time: number;
+  /**
+   * The match as it looked `delay` seconds ago (for reaction time). Controllers that
+   * model perception use it for the ball and other players; their own state is `self`.
+   */
+  readonly perceive?: (delay: number) => MatchSnapshot;
 }
 
 export type ControllerKind = 'human' | 'ai' | 'goalkeeper';

@@ -18,6 +18,8 @@ import type { BallContact, BallPhysics } from '../simulation/physics/BallPhysics
 import type { RestartSystem } from '../simulation/RestartSystem';
 import type { SimulationWorld } from '../simulation/SimulationWorld';
 import { writeSnapshot } from '../simulation/SnapshotWriter';
+import { SystemScheduler, system } from '../simulation/SystemScheduler';
+import { PerceptionMemory } from '../simulation/ai/Perception';
 import type { MatchStats } from './MatchStats';
 
 /** Every collaborator the coordinator drives, injected by the composition root. */
@@ -65,10 +67,18 @@ export class MatchCoordinator {
   private time = 0;
   private steps = 0;
   private lastTeamInPossession: TeamSide | null = null;
+  private readonly scheduler: SystemScheduler;
+  private readonly ctx: { dt: number; time: number; snapshot: MatchSnapshot };
+  /** Recent snapshots, so AI players act on what they saw a moment ago (reaction time). */
+  private readonly perception: PerceptionMemory;
+  private readonly perceive = (delay: number): MatchSnapshot => this.perception.view(this.time, delay) ?? this.current;
   private keeperRushing = false;
 
   constructor(private readonly sys: MatchSystems) {
     this.current = createMatchSnapshot(sys.world.players.length);
+    this.perception = new PerceptionMemory(sys.world.players.length);
+    this.ctx = { dt: 0, time: 0, snapshot: this.current };
+    this.scheduler = this.buildPipeline();
     const restart = sys.match.restart;
     this.setupKickOff(restart ? restart.side : 'home');
     this.publishSnapshot();
@@ -129,60 +139,84 @@ export class MatchCoordinator {
     this.sys.events.clear();
     this.lastTeamInPossession = null;
     this.keeperRushing = false;
+    this.perception.clear();
     this.setupKickOff('home');
     this.publishSnapshot();
   }
 
   step(dt: number): void {
-    const { world, match } = this.sys;
-    if (match.paused) return;
+    if (this.sys.match.paused) return;
     this.time += dt;
     this.steps++;
-    const time = this.time;
-    const snap: MatchSnapshot = this.current;
+    this.ctx.dt = dt;
+    this.ctx.time = this.time;
+    this.ctx.snapshot = this.current;
+    this.scheduler.run(this.ctx);
+  }
 
-    // 1. Team-level decisions.
-    this.sys.tactics.home.update(snap, time);
-    this.sys.tactics.away.update(snap, time);
+  /** The order in which the simulation systems run each step. */
+  get systemOrder(): readonly string[] {
+    return this.scheduler.order;
+  }
 
-    // 2. Every controller reads the same snapshot.
-    for (const p of world.players) {
-      const self = snap.players[p.id]!;
-      this.commands[p.id] = p.decide({ snapshot: snap, self, dt, time });
-    }
-
-    // 3–4. User requests and phase rules.
-    this.handleUserRequests(snap);
-    this.gateCommands();
-
-    // 5–6. Actions; kicks release the ball at their strike moment.
-    this.sys.actions.applyIntents(this.commands, time);
-    const strikes = this.sys.actions.updateActions(dt, snap, time);
-    if (strikes.length > 0) this.afterStrikes(strikes, time);
-
-    // 7. Movement.
-    const possession = world.possession;
-    this.sys.movement.update(world.players, this.commands, possession.state === 'controlled' ? possession.ownerId : null, dt);
-    this.keepKeeperInArea();
-    if (match.isRestartPhase) this.sys.restarts.enforceExclusion();
-
-    // 8–9. Ball, possession and rules.
-    this.updateBall(dt, time);
-    this.applyRules();
-
-    // 10–11. Clock and restarts.
-    this.advanceMatch(dt);
-    const wasReady = this.sys.restarts.ready;
-    this.sys.restarts.update();
-    if (!wasReady && this.sys.restarts.ready) this.onRestartReady(snap);
-
-    // 12–13.
-    this.autoSwitch(snap);
-    if (match.phase === 'inPlay') this.sys.stats.addPossession(possession.teamInPossession, dt);
-
-    // 14–15.
-    this.publishSnapshot();
-    this.sys.events.flush();
+  /**
+   * The fixed-step pipeline, in order. Each stage is a named system; controllers all read
+   * the same snapshot, kicks release the ball at their strike moment, and events are
+   * delivered only at the very end of the step.
+   */
+  private buildPipeline(): SystemScheduler {
+    const { world, match } = this.sys;
+    return new SystemScheduler()
+      .add(
+        system('tactics', (c) => {
+          this.sys.tactics.home.update(c.snapshot, c.time);
+          this.sys.tactics.away.update(c.snapshot, c.time);
+        }),
+      )
+      .add(
+        system('controllers', (c) => {
+          for (const p of world.players) {
+            const self = c.snapshot.players[p.id]!;
+            this.commands[p.id] = p.decide({ snapshot: c.snapshot, self, dt: c.dt, time: c.time, perceive: this.perceive });
+          }
+        }),
+      )
+      .add(system('userRequests', (c) => this.handleUserRequests(c.snapshot)))
+      .add(system('phaseRules', () => this.gateCommands()))
+      .add(system('intents', (c) => this.sys.actions.applyIntents(this.commands, c.time)))
+      .add(
+        system('actions', (c) => {
+          const strikes = this.sys.actions.updateActions(c.dt, c.snapshot, c.time);
+          if (strikes.length > 0) this.afterStrikes(strikes, c.time);
+        }),
+      )
+      .add(
+        system('movement', (c) => {
+          const possession = world.possession;
+          this.sys.movement.update(world.players, this.commands, possession.state === 'controlled' ? possession.ownerId : null, c.dt);
+          this.keepKeeperInArea();
+          if (match.isRestartPhase) this.sys.restarts.enforceExclusion();
+        }),
+      )
+      .add(system('ball', (c) => this.updateBall(c.dt, c.time)))
+      .add(system('rules', () => this.applyRules()))
+      .add(system('clock', (c) => this.advanceMatch(c.dt)))
+      .add(
+        system('restarts', (c) => {
+          const wasReady = this.sys.restarts.ready;
+          this.sys.restarts.update();
+          if (!wasReady && this.sys.restarts.ready) this.onRestartReady(c.snapshot);
+        }),
+      )
+      .add(system('autoSwitch', (c) => this.autoSwitch(c.snapshot)))
+      .add(
+        system('stats', (c) => {
+          if (match.phase === 'inPlay') this.sys.stats.addPossession(world.possession.teamInPossession, c.dt);
+        }),
+      )
+      .add(system('snapshot', () => this.publishSnapshot()))
+      .add(system('perception', (c) => this.perception.record(this.current, c.time)))
+      .add(system('events', () => this.sys.events.flush()));
   }
 
   // ---------------------------------------------------------------------------
@@ -440,6 +474,7 @@ export class MatchCoordinator {
       humanSide: switcher.humanSide,
       shotCharge: human?.shotCharge ?? 0,
       touches: this.sys.dribbling,
+      control: this.sys.dribbling,
       passPreviewId: human?.passPreviewId ?? null,
     });
   }

@@ -3,6 +3,7 @@ import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
 import type { PlayerRole, TeamSide } from '../domain/models/Types';
 import {
   ATTRIBUTE_KEYS,
+  OUTFIELD_ATTRIBUTE_KEYS,
   checkTeams,
   PLAY_STYLE_NAMES,
   PLAY_STYLES,
@@ -42,9 +43,31 @@ const ATTR_LABELS: Readonly<Record<(typeof ATTRIBUTE_KEYS)[number], string>> = {
   dri: 'DRI',
   def: 'DEF',
   sta: 'STA',
+  agi: 'AGI',
+  cmp: 'CMP',
+  ftc: 'FTC',
+  wkf: 'WKF',
+  rea: 'REA',
   ref: 'REF',
   han: 'HAN',
   pos: 'POS',
+};
+
+const ATTR_HINTS: Readonly<Record<(typeof ATTRIBUTE_KEYS)[number], string>> = {
+  pac: '속도',
+  sho: '슈팅',
+  pas: '패스',
+  dri: '드리블',
+  def: '수비',
+  sta: '체력',
+  agi: '민첩성 · 방향 전환',
+  cmp: '침착성 · 압박 속 정확도',
+  ftc: '퍼스트 터치 · 강한 패스 받기',
+  wkf: '약발 · 반대발 정확도',
+  rea: '반응 속도 · 상황 판단',
+  ref: '반사 신경',
+  han: '핸들링',
+  pos: '위치 선정',
 };
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -255,9 +278,10 @@ export class TeamEditor extends Screen {
       }),
     );
     const attrs = el('div', 'attrs');
-    const keys = player.role === 'GK' ? ATTRIBUTE_KEYS : ATTRIBUTE_KEYS.slice(0, 6);
+    const keys = player.role === 'GK' ? ATTRIBUTE_KEYS : OUTFIELD_ATTRIBUTE_KEYS;
     for (const key of keys) {
       const a = el('label', 'attr');
+      a.title = ATTR_HINTS[key];
       const input = el('input');
       input.type = 'range';
       input.min = '1';

@@ -96,7 +96,7 @@ export class BallControlSystem {
   }
 
   private receiveRadius(p: Player): number {
-    return this.cfg.radiusBase + this.cfg.radiusDribbling * p.attributes.dribbling01;
+    return this.cfg.radiusBase + this.cfg.radiusFirstTouch * p.attributes.firstTouch01;
   }
 
   private resolveContest(a: Player, b: Player): Player {
@@ -116,7 +116,7 @@ export class BallControlSystem {
     const rvx = ball.velocity.x - p.velocity.x;
     const rvz = ball.velocity.z - p.velocity.z;
     const rel = Math.hypot(rvx, rvz) + Math.abs(ball.velocity.y) * 0.4;
-    const skill = p.attributes.dribbling01;
+    const skill = p.attributes.firstTouch01;
 
     // Receiving with the body facing the ball is easier than on the turn.
     const ballSpeed = Math.hypot(ball.velocity.x, ball.velocity.z);
@@ -125,7 +125,7 @@ export class BallControlSystem {
       const incoming = -(Math.cos(p.facing) * ball.velocity.x + Math.sin(p.facing) * ball.velocity.z) / ballSpeed;
       facingFactor = 0.78 + 0.22 * (incoming + 1) * 0.5;
     }
-    const controllable = (this.cfg.controllableSpeedBase + this.cfg.controllableSpeedDribbling * skill) * facingFactor;
+    const controllable = (this.cfg.controllableSpeedBase + this.cfg.controllableSpeedFirstTouch * skill) * facingFactor;
 
     if (rel > controllable) {
       this.deflect(p, 0.55, time);
@@ -141,7 +141,7 @@ export class BallControlSystem {
       dirX = wish.x / len;
       dirZ = wish.z / len;
     }
-    const pressure = this.underPressure(p) ? 0.2 : 0;
+    const pressure = this.underPressure(p) ? 0.2 * p.attributes.pressureFactor : 0;
     const quality = clamp(skill - pressure - rel / (controllable * 4), 0, 1);
     const error = (1 - quality) * 0.4 * rng.gaussian();
     const c = Math.cos(error);

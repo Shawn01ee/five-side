@@ -3,6 +3,7 @@ import type { Player } from '../../domain/entities/Player';
 import { Vec3, clamp, lerp, type ReadonlyVec2 } from '../../domain/math/Vec';
 import type { MatchSnapshot } from '../../domain/models/MatchSnapshot';
 import type { ShotStyle } from '../../domain/models/PlayerCommand';
+import { usesWeakFoot, weakFootPenalty } from '../../domain/rules/Footedness';
 import { solveStrike } from '../physics/TrajectorySolver';
 import type { SimulationWorld } from '../SimulationWorld';
 
@@ -78,7 +79,13 @@ export class ShootingSystem {
     const orientation = 1 - (Math.cos(shooter.facing) * tgx + Math.sin(shooter.facing) * tgz) / tgl;
     let errorDeg = cfg.errorDegBase + (1 - skill) * cfg.errorDegSkill + cfg.orientationErrorDeg * orientation * 0.5;
     if (power > cfg.overPowerFrom) errorDeg += ((power - cfg.overPowerFrom) / (1 - cfg.overPowerFrom)) * cfg.overPowerErrorDeg;
-    if (this.isPressured(shooter)) errorDeg += cfg.pressureErrorDeg;
+    if (this.isPressured(shooter)) errorDeg += cfg.pressureErrorDeg * shooter.attributes.pressureFactor;
+    // The weak foot: less accurate and less pace, more so for a poor weak-foot rating.
+    if (usesWeakFoot(shooter.facing, tgx, tgz, shooter.identity.preferredFoot, (cfg.weakFootAngleDeg * Math.PI) / 180)) {
+      const penalty = weakFootPenalty(shooter.attributes.weakFoot01);
+      errorDeg += cfg.weakFootErrorDeg * penalty;
+      speed *= 1 - cfg.weakFootPaceLoss * penalty;
+    }
     if (style === 'finesse') errorDeg *= cfg.finesseErrorFactor;
     const errorRad = (errorDeg * Math.PI) / 180;
 

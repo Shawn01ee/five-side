@@ -108,7 +108,7 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
     movement: new MovementSystem(pitch),
     dribbling,
     ballControl: new BallControlSystem(world, dribbling),
-    tackling: new TacklingSystem(world),
+    tackling: new TacklingSystem(world, undefined, dribbling),
     goalkeeperSaves: new GoalkeeperSaveSystem(world),
     actions: new ActionResolver(world, passing, shooting, dribbling),
     tactics,

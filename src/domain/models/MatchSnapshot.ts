@@ -1,5 +1,5 @@
 import type { SkillMove } from './PlayerCommand';
-import type { PlayerRole, TeamSide, AttackDirection } from './Types';
+import type { AttackDirection, ControlPhase, PlayerRole, TeamSide } from './Types';
 
 export type PossessionStateId = 'free' | 'controlled' | 'pass' | 'shot' | 'gkHeld' | 'dead';
 export type MatchPhase = 'kickOff' | 'inPlay' | 'goal' | 'kickIn' | 'corner' | 'goalClearance' | 'halfTime' | 'fullTime';
@@ -56,6 +56,8 @@ export interface PossessionSnapshotState {
   intendedReceiverId: number | null;
   /** Team that currently has the ball (including passes in flight). */
   teamInPossession: TeamSide | null;
+  /** How the owner has the ball (null when nobody controls it). */
+  phase: ControlPhase | null;
 }
 
 export interface RestartSnapshotState {
@@ -142,6 +144,7 @@ export const createMatchSnapshot = (playerCount: number): MatchSnapshotState => 
     lastTouchSide: null,
     intendedReceiverId: null,
     teamInPossession: null,
+    phase: null,
   },
   attackDirection: { home: 1, away: -1 },
   score: { home: 0, away: 0 },

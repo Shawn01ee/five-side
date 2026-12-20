@@ -3,7 +3,7 @@ import type { Player } from '../../domain/entities/Player';
 import { Vec3, clamp, lerp, smoothstep } from '../../domain/math/Vec';
 import { strideLength } from '../../domain/models/Gait';
 import type { PlayerCommand } from '../../domain/models/PlayerCommand';
-import type { PlayerId } from '../../domain/models/Types';
+import type { ControlPhase, PlayerId } from '../../domain/models/Types';
 import { speedProfile } from '../movement/MovementSystem';
 import { groundSpeedForTime } from '../physics/TrajectorySolver';
 import type { SimulationWorld } from '../SimulationWorld';
@@ -18,7 +18,13 @@ export interface TouchTimeline {
   lastTouchAt(id: PlayerId): number;
 }
 
+/** The control phase of whoever has the ball (null for anyone without it). */
+export interface ControlPhaseSource {
+  controlPhase(id: PlayerId, time: number): ControlPhase | null;
+}
+
 type CarryMode = 'none' | 'run' | 'hold' | 'freeze' | 'skill';
+const PHASES: readonly ControlPhase[] = ['dribbling', 'holding', 'shielding', 'contested'];
 
 /**
  * One foot-driven segment of the ball's path, relative to the body: from `start` to
@@ -56,11 +62,15 @@ const newCarry = (): Carry => ({ mode: 'none', t0: 0, period: 1, sx: 0, sz: 0, e
  * step lands it on the foot path, so it rolls, spins and collides like any other ball,
  * and a tackle or a pass simply takes over from there.
  */
-export class DribblingSystem implements TouchTimeline {
+export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
   private readonly carries: Carry[];
   private readonly nextTouch: Float64Array;
   private readonly lastTouch: Float64Array;
   private readonly releaseUntil: Float64Array;
+  private readonly gainedAt: Float64Array;
+  /** Index into PHASES, 255 = not in possession. */
+  private readonly phase: Uint8Array;
+  private readonly shielding: Uint8Array;
   private readonly velocity = new Vec3();
   private readonly cutCos: number;
 
@@ -75,6 +85,9 @@ export class DribblingSystem implements TouchTimeline {
     this.nextTouch = new Float64Array(n).fill(99);
     this.lastTouch = new Float64Array(n).fill(-1);
     this.releaseUntil = new Float64Array(n);
+    this.gainedAt = new Float64Array(n).fill(-99);
+    this.phase = new Uint8Array(n).fill(255);
+    this.shielding = new Uint8Array(n);
     this.cutCos = Math.cos((cfg.cutAngleDeg * Math.PI) / 180);
   }
 
@@ -86,8 +99,17 @@ export class DribblingSystem implements TouchTimeline {
     return this.lastTouch[id] ?? -1;
   }
 
+  controlPhase(id: PlayerId, time: number): ControlPhase | null {
+    const owner = this.world.possession;
+    if (owner.state !== 'controlled' || owner.ownerId !== id) return null;
+    if (time - (this.gainedAt[id] ?? -99) < this.cfg.receiveWindow) return 'receiving';
+    return PHASES[this.phase[id] ?? 255] ?? 'dribbling';
+  }
+
   /** A player just took control (first touch): the next update starts a fresh touch. */
   onGainedControl(id: PlayerId, time: number): void {
+    this.gainedAt[id] = time;
+    this.phase[id] = 0;
     this.releaseUntil[id] = 0;
     this.lastTouch[id] = time;
     this.nextTouch[id] = time + this.cfg.minTouchGap;
@@ -139,6 +161,8 @@ export class DribblingSystem implements TouchTimeline {
       this.plan(owner, cmd, c, time, rx, rz);
     }
     this.carryBall(owner, c, time + dt, dt);
+    this.phase[owner.id] =
+      c.mode === 'hold' && this.shielding[owner.id] ? 2 : this.nearestOpponent(owner, cfg.contestRadius) ? 3 : c.mode === 'hold' ? 1 : 0;
   }
 
   // ---------------------------------------------------------------------------
@@ -157,7 +181,9 @@ export class DribblingSystem implements TouchTimeline {
     const speed = owner.speed;
 
     const threat = precise ? this.nearestOpponent(owner, cfg.shieldRadius) : null;
+    this.shielding[id] = 0;
     if ((!steering && speed < cfg.stillSpeed) || (threat && speed < cfg.stillSpeed * 2)) {
+      if (threat) this.shielding[id] = 1;
       // Sole on the ball, or shielding it on the far side of the challenger.
       let hx = fx;
       let hz = fz;

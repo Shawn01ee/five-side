@@ -61,7 +61,7 @@ export class MovementSystem {
   private movePlayer(player: Player, cmd: PlayerCommand, hasBall: boolean, dt: number): void {
     const action = player.action;
     const attrs = player.attributes;
-    const turnRate = this.cfg.turnRateBase + this.cfg.turnRateAgility * attrs.dribbling01;
+    const turnRate = this.cfg.turnRateBase + this.cfg.turnRateAgility * attrs.agility01;
 
     switch (action.kind) {
       case 'tackle': {
@@ -121,7 +121,8 @@ export class MovementSystem {
 
     const sprinting = cmd.speedTier === 'sprint' && magnitude > 0.3 && !cmd.precise;
     this.params.acceleration = this.cfg.accelerationBase + this.cfg.accelerationPace * attrs.pace01;
-    this.params.braking = this.cfg.braking;
+    // A cut or a stop sheds speed sideways: agile players change direction sharper.
+    this.params.braking = this.cfg.braking * lerp(this.cfg.brakingAgilityMin, this.cfg.brakingAgilityMax, attrs.agility01);
     this.params.turnRate = turnRate;
     player.move(this.desired, this.params as MovementParams, dt, sprinting);
 
