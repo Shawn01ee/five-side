@@ -216,6 +216,7 @@ describe('Role behaviour', () => {
 
   it('the pivot pins their last line in the final third, not deeper than the edge of the area', () => {
     const t = tacticsFor('home');
+    t.requestRunFor(1, 0.5); // the carrier is the runner, so the pivot plays his support role
     const s = homeAttack(L * 0.55);
     // Their deepest defender (not the keeper) is at x = L - 8.
     s.players[6]!.x = L - 8;

@@ -45,6 +45,47 @@ export const predictBallHeight = (ball: BallSnapshot, t: number): number => {
   return Math.max(R, ball.y + ball.vy * t - 0.5 * G * t * t);
 };
 
+/** Typical player acceleration (m/s²) for team-level estimates (attributes refine individual play). */
+export const NOMINAL_ACCEL = 13;
+/** Seconds before a player reacts and starts moving toward a new target. */
+export const REACTION_TIME = 0.1;
+
+/** Distance covered in `t` seconds from speed `v0`, accelerating at `accel` up to `vmax`. */
+export const reachDistance = (t: number, v0: number, vmax: number, accel: number = NOMINAL_ACCEL): number => {
+  if (t <= 0) return 0;
+  const v = clamp(v0, 0, vmax);
+  const tAcc = (vmax - v) / accel;
+  if (t <= tAcc) return v * t + 0.5 * accel * t * t;
+  return v * tAcc + 0.5 * accel * tAcc * tAcc + vmax * (t - tAcc);
+};
+
+/** Time to cover `dist` from speed `v0` under the same acceleration-limited model. */
+export const runTime = (dist: number, v0: number, vmax: number, accel: number = NOMINAL_ACCEL): number => {
+  if (dist <= 0) return 0;
+  const v = clamp(v0, 0, vmax);
+  const tAcc = (vmax - v) / accel;
+  const dAcc = v * tAcc + 0.5 * accel * tAcc * tAcc;
+  if (dist <= dAcc) return (-v + Math.sqrt(v * v + 2 * accel * dist)) / accel;
+  return tAcc + (dist - dAcc) / vmax;
+};
+
+/**
+ * When a player can arrive at a point: reaction, then an accelerating run that starts
+ * from his current velocity toward it (running the other way costs the time to stop),
+ * plus a small turning penalty. Better than distance / top speed for short distances,
+ * where a standing player never reaches top speed and a runner already has it.
+ */
+export const arrivalTime = (player: PlayerSnapshot, x: number, z: number, maxSpeed: number, accel: number = NOMINAL_ACCEL): number => {
+  const dx = x - player.x;
+  const dz = z - player.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.05) return 0;
+  const along = (player.vx * dx + player.vz * dz) / dist;
+  const turn = Math.abs(wrapAngle(Math.atan2(dz, dx) - player.facing)) / Math.PI;
+  const stop = along < 0 ? -along / accel : 0;
+  return REACTION_TIME + stop + runTime(dist, Math.max(0, along), maxSpeed, accel) + turn * 0.15;
+};
+
 /** Rough time for a player to reach a point: run time + reaction + turning penalty. */
 export const timeToReach = (player: PlayerSnapshot, x: number, z: number, maxSpeed: number, reaction = 0.12): number => {
   const dx = x - player.x;
@@ -77,8 +118,13 @@ export const findInterception = (
   for (let t = 0; t <= horizon; t += 0.05) {
     predictBallPosition(ball, t, scratch);
     if (predictBallHeight(ball, t) > 1.0) continue;
-    const need = Math.hypot(scratch.x - player.x, scratch.z - player.z) - reach;
-    if (need <= maxSpeed * Math.max(0, t - 0.1)) return { time: t, x: scratch.x, z: scratch.z };
+    const dx = scratch.x - player.x;
+    const dz = scratch.z - player.z;
+    const dist = Math.hypot(dx, dz);
+    const along = dist > 1e-6 ? (player.vx * dx + player.vz * dz) / dist : 0;
+    // Running the other way first costs the time to stop.
+    const go = t - REACTION_TIME - (along < 0 ? -along / NOMINAL_ACCEL : 0);
+    if (dist - reach <= reachDistance(go, Math.max(0, along), maxSpeed)) return { time: t, x: scratch.x, z: scratch.z };
   }
   predictBallPosition(ball, horizon, scratch);
   return { time: horizon + Math.hypot(scratch.x - player.x, scratch.z - player.z) / maxSpeed, x: scratch.x, z: scratch.z };

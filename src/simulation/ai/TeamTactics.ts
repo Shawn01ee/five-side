@@ -6,6 +6,7 @@ import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import { otherSide, type AttackDirection, type PlayerId, type TacticalPhase, type TeamSide } from '../../domain/models/Types';
 import { findInterception, nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
 import type { FormationSystem, MutablePoint, ShapeMode } from './FormationSystem';
+import { SpaceControl } from './SpaceControl';
 
 export type AssignmentKind =
   | 'hold'
@@ -76,6 +77,8 @@ export class TeamTactics implements ITacticalBoard {
   private readonly markOf = new Map<PlayerId, PlayerId>();
   private readonly idle: MutableAssignment = { kind: 'hold', x: 0, z: 0, urgent: false, targetId: null };
   private readonly point: MutablePoint = { x: 0, z: 0 };
+  /** Who controls which part of the pitch, refreshed with each tactics update. */
+  readonly space: SpaceControl;
   private nextUpdate = 0;
   private presserId: PlayerId | null = null;
   private runnerId: PlayerId | null = null;
@@ -101,7 +104,9 @@ export class TeamTactics implements ITacticalBoard {
     private readonly rng: IRandom,
     private readonly cfg: AiTuning = GameplayConfig.ai,
     private readonly restartCfg = GameplayConfig.match,
-  ) {}
+  ) {
+    this.space = new SpaceControl(pitch);
+  }
 
   assignment(playerId: PlayerId): TacticalAssignment {
     return this.assignments.get(playerId) ?? this.idle;
@@ -162,6 +167,7 @@ export class TeamTactics implements ITacticalBoard {
     const transition = possessionSide !== this.lastPossessionSide || snapshot.phase !== this.lastPhase;
     if (!transition && time < this.nextUpdate && !this.runRequested) return;
     this.nextUpdate = time + this.cfg.tacticsInterval;
+    this.space.update(snapshot);
     this.trackPossession(snapshot, possessionSide, time);
     this.lastPossessionSide = possessionSide;
     this.lastPhase = snapshot.phase;
@@ -346,7 +352,7 @@ export class TeamTactics implements ITacticalBoard {
       if (p.isGoalkeeper || p.id === carrier.id || p.role === 'FIX') continue;
       const u = p.x * dir;
       const space = nearestOpponentDistance(theirs, p.x + dir * 4, p.z, otherSide(this.side));
-      scored.push({ p, score: u * 0.15 + Math.min(space, 5) * 0.4 - Math.abs(u - lineU) * 0.05 });
+      scored.push({ p, score: u * 0.15 + Math.min(space, 5) * 0.25 + this.space.control(this.side, p.x + dir * 4, p.z) * 0.8 - Math.abs(u - lineU) * 0.05 });
     }
     return scored.sort((a, b) => b.score - a.score).map((e) => e.p);
   }
@@ -401,7 +407,8 @@ export class TeamTactics implements ITacticalBoard {
     const from = { x: fromX, z: fromZ };
     const opponentSide = otherSide(this.side);
     const score = (x: number, z: number): number => {
-      const open = clamp(nearestOpponentDistance(theirs, x, z, opponentSide) / 5, 0, 1);
+      // Room to receive: the ground around the spot belongs to us, and no opponent is on it.
+      const open = 0.5 * clamp(nearestOpponentDistance(theirs, x, z, opponentSide) / 5, 0, 1) + 0.5 * this.space.control(this.side, x, z);
       const lane = passLaneRisk(from, { x, z }, 11, theirs, false);
       const d = Math.hypot(x - fromX, z - fromZ);
       const passDistance = 1 - clamp(Math.abs(d - 8) / 8, 0, 1);
