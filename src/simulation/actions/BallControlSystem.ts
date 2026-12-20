@@ -36,6 +36,8 @@ export class BallControlSystem {
       if (!possession.canTouch(p.id, time)) continue;
       const kind = p.action.kind;
       if (kind === 'dive' || kind === 'stumble' || kind === 'slide') continue;
+      // He is swinging at it (a first-time kick, a volley, a header): not receiving it.
+      if (kind === 'kick' && p.action.phase === 'windup') continue;
       const dx = ball.position.x - p.position.x;
       const dz = ball.position.z - p.position.z;
       const d = Math.hypot(dx, dz);

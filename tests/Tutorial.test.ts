@@ -107,6 +107,21 @@ describe('Prologue tutorial', () => {
     expect(d.stepIndex).toBe(8);
   });
 
+  it('the volley and header lesson tosses the ball up and completes on the strike', () => {
+    const { m, d, view, tick, goTo } = setUp();
+    goTo(9);
+    expect(view.last?.title).toBe('발리와 헤더');
+    tick(0.25);
+    expect(m.runtime.world.ball.position.y).toBeGreaterThan(0.6); // hanging in the air in front of him
+    m.input.hold('shoot');
+    tick(DT);
+    m.input.release('shoot');
+    tick(0.6);
+    expect(view.last?.done).toBe(true);
+    tick(1.5);
+    expect(d.stepIndex).toBe(10);
+  });
+
   it('a lesson is staged again with a notice when the ball goes out of play', () => {
     const { m, view, tick, goTo } = setUp();
     goTo(7);

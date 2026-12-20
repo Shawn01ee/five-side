@@ -127,6 +127,28 @@ export const GameplayConfig = {
     feintLock: 0.55,
   },
 
+  /** Strikes on a ball in the air: volleys (foot) and headers. */
+  aerial: {
+    /** Below this height a first-time kick is an ordinary ground kick. */
+    minHeight: 0.5,
+    volleyMaxHeight: 1.2,
+    headerMaxHeight: 2.15,
+    volleyReach: 1.2,
+    headerReach: 0.95,
+    /** The strike comes almost at once: there is no time for a back-swing. */
+    windup: 0.05,
+    followThrough: 0.22,
+    /** A human volley or header is a single press with this power (no charge). */
+    shotPower: 0.8,
+    /** Looser aim than a settled strike; headers are also weaker. */
+    volleyErrorFactor: 1.8,
+    headerErrorFactor: 1.5,
+    headerShotSpeedFactor: 0.72,
+    headerPassSpeedFactor: 0.8,
+    /** The press only counts for an airborne ball this close (human controller). */
+    humanRange: 1.9,
+  },
+
   reception: {
     radiusBase: 0.72,
     radiusFirstTouch: 0.18,

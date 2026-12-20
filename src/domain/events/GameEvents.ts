@@ -13,6 +13,8 @@ export type Technique =
   | 'sideStep'
   | 'burst'
   | 'fakeShot'
+  | 'volley'
+  | 'header'
   | 'keeperRush';
 
 export interface ScoreLine {

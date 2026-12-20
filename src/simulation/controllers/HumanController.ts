@@ -136,7 +136,14 @@ export class HumanController implements IPlayerController {
         intent = { kind: 'skill', move: skillFor(self, aim), dir: aim ?? NO_DIRECTION };
       }
 
-      if (input.wasPressed('shoot')) {
+      // A ball in the air within reach: D is a volley or header at once, no charge.
+      const air = GameplayConfig.aerial;
+      const airborne = loose && !hasBall && ballDist < air.humanRange && s.ball.y > air.minHeight && s.ball.y <= air.headerMaxHeight;
+      if (airborne && input.wasPressed('shoot')) {
+        const style: ShotStyle = modifier ? 'finesse' : teammate ? 'chip' : 'normal';
+        intent = { kind: 'shoot', style, power: air.shotPower, aim };
+        this.chargeStart = -1;
+      } else if (input.wasPressed('shoot')) {
         this.chargeStart = time;
         this.charge = 0;
       }

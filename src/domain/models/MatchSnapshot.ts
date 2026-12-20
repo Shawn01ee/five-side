@@ -6,7 +6,7 @@ export type MatchPhase = 'kickOff' | 'inPlay' | 'goal' | 'kickIn' | 'corner' | '
 export type RestartType = 'kickOff' | 'kickIn' | 'corner' | 'goalClearance';
 export type ActionKind = 'none' | 'kick' | 'tackle' | 'slide' | 'dive' | 'stumble' | 'celebrate' | 'skill';
 export type ActionPhase = 'windup' | 'active' | 'recover';
-export type KickKind = 'pass' | 'lofted' | 'shot' | 'chip' | 'throw';
+export type KickKind = 'pass' | 'lofted' | 'shot' | 'chip' | 'throw' | 'header';
 
 export interface PlayerSnapshotState {
   id: number;
