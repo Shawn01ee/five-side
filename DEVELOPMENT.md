@@ -211,6 +211,23 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 - 측정(CPU 대 CPU 6경기, 하프 90초, main 대비): 패스 성공률 54% → 54%, 태클 47 → 53, 슈팅 95 → 115, 골 26 → 31, 슬라이딩 성공 1 → 1.
   1대1 득점 57%(이전 58%), 감아차기 30/36(동일), 리시브 프로브 main과 동일.
 
+### 엔진 기반 2단계 — 팀 단계 상태 기계, 포메이션 4종, 역할 행동 (`TeamTactics`, `Formation`)
+- **팀 단계(`TacticalPhase`)**: 10 Hz로 갱신, 스냅샷 `tactics.home/away`로 공개.
+  - 공격: `buildUp`(공이 자기 진영 36% 안쪽) · `progression` · `finalThird`(상대 진영 36% 바깥). 경계에 히스테리시스(28%)가 있어 깜빡이지 않습니다.
+  - `counterAttack`: 공을 막 되찾았고(3초 안) 상대 필드 플레이어 중 공과 자기 골대 사이에 남은 선수가 1명 이하일 때. 침투 2명이 동시에 상대 수비 라인 3 m 뒤로 달립니다(일반 침투는 2.5 m).
+  - 수비: `counterPress`(잃은 직후 2.5초) · `organisedDefence` · `recovery`(공이 우리 진영에 있고 공보다 골대 쪽에 남은 선수가 2명 미만).
+  - `looseBall`, `setPiece`(킥오프·킥인·코너·골 클리어런스), `stoppage`(골 직후·하프타임).
+- **포메이션** (팀 에디터에서 선택, 한 줄 설명 표시): `1-2-1`(표시 이름 3-1 다이아몬드, 기존 저장 데이터와 같은 id) · `2-2` 박스 · `4-0` 로테이션 · `1-3` 전방 압박.
+  각 포메이션은 위치뿐 아니라 `style`을 가집니다: 수비 블록 높이(`high`/`mid`/`low`), 역습 압박 인원(1 또는 2), 침투 간격, 피보 고정 여부.
+- **수비 블록**: 조직된 수비에서 압박수는 공이 블록의 압박선(`mid` 상대 진영 35%, `low` 중앙 부근, `high`는 항상 압박)을 넘어올 때만 달려들고, 그 전에는 공 쪽 골대 방향에서 기다립니다.
+- **역할 행동**: 피보는 파이널 서드에서 상대 마지막 수비 앞 1.6 m에 서되 박스 가장자리(골라인에서 6 m)보다 깊이 들어가지 않습니다(등지고 받는 벽 역할).
+  알라는 빌드업·전진에서 폭을 지키고(폭의 40% 이상), 공이 반대 측면 깊숙이(골라인에서 7 m 이내, 폭의 45% 바깥) 있으면 먼 포스트로 침투합니다.
+  픽소는 마지막 패스 받을 곳으로 남습니다. 역습 압박 2명 포메이션(1-3)은 두 번째 선수가 상대의 가장 앞선(우리 골대에 가까운) 선수로 가는 패스 길을 막습니다.
+- **마킹**: 우리 골대에 가장 가까운(가장 위험한) 상대부터, 그 선수를 막기에 가장 좋은 자리(자기 담당 구역 또는 현재 위치)의 수비수가 맡습니다. 한 번 맡으면 다른 선수가 1.5 m 이상 낫지 않은 한 바꾸지 않습니다.
+- 측정(CPU 대 CPU, 하프 90초, 24경기, main 대비): 골 100 → 129(경기당 4.2 → 5.4, 역습·파이널 서드 침투가 늘어서), 슈팅 410 → 388, 패스 성공률 47~54% → 54~57%, 태클 203 → 240. NaN·정지 없음.
+  새 포메이션 각각을 3-1과 6경기씩: 2-2 37-34 득점, 4-0 11-16(블록이 낮아 약함), 1-3 40-37. 표본이 작아 방향만 참고하세요.
+- 시도했다가 뺀 것(측정으로 해로움 확인): 역습 판정을 "상대 2명 이하 남음"으로 넓힘(득점 과다), 피보를 수비 라인 바로 앞까지 고정(골 과다), 잃은 직후 전원 전력 질주·타이트 마킹.
+
 ### 참고한 오픈소스 (코드 복사 없음, 아이디어만)
 
 | 프로젝트 | 라이선스 | 가져온 아이디어 |
@@ -266,7 +283,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 ## 5. 테스트 결과
 
-`npm run test` — **17개 파일, 105개 테스트 모두 통과**.
+`npm run test` — **18개 파일, 127개 테스트 모두 통과**.
 
 | 파일 | 다루는 내용 |
 |---|---|
@@ -279,6 +296,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 | Animation | 다리 IK: 완전히 뻗은 목표는 곧은 다리, 닿는 목표는 발목이 정확히 위치(무릎은 뒤로), 먼 목표는 그 방향으로 뻗음 |
 | Audio | 슛 세기에 따른 소리 크기, 패스·로빙 구분, 풋살 호루라기 패턴, 스냅샷에서 바운드·드리블 터치 감지, 관중 긴장도, 카메라 흔들림의 상한·감쇠·세기 비례 |
 | Foundations | 스케줄러 순서·중복 방지, 경기 파이프라인 순서, 14개 능력치, 민첩성이 높을수록 빠른 방향 전환, 퍼스트 터치 99는 19 m/s 패스를 받고 15는 튕김, 압박 속 침착성, 약발 판정과 약발 슛의 오차·속도, 볼 컨트롤 단계 전환, 인지 기록·지연 시야, 반응이 느린 수비수는 방향 전환 뒤에도 예전 경로를 따라감, 예전 팀 데이터의 새 능력치 복구 |
+| Tactics | 포메이션 등록·역할별 슬롯·앵커가 경기장 안, 없는 포메이션 id 복구, 팀 단계(빌드업·전진·파이널 서드와 히스테리시스, 역습·역습 아님, 역습 압박→조직된 수비, 리커버리, 세트피스·정지·루즈볼), 피보가 마지막 라인에 서되 박스 밖, 알라 폭 유지와 먼 포스트 침투, 역습 침투 2명, 낮은 블록은 기다리고 높은 블록은 압박, 1-3의 두 번째 압박수, 위험한 상대 먼저 마킹과 마크 유지, 4개 포메이션 각각 경기가 멈추지 않고 선수가 경기장을 벗어나지 않음, 같은 시드는 같은 결과 |
 | Rosters | 저장/불러오기, 손상 JSON·버전 불일치 복구, 필드별 수리, 저장소 예외, 포지션·등번호·이름 검증, 유니폼 경고 |
 
 ### 브라우저 검증 (Chrome 헤드리스, DevTools 프로토콜로 실제 키 입력)
@@ -298,8 +316,8 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 ## 7. 다음 작업 (권장 순서)
 
-1. ELITE FUTSAL 계획 2단계: 전술 단계 상태 기계(공격 정착·전환·수비 블록), 포메이션 3-1·2-2·4-0·1-3, 역할별 행동.
-   이어서 3 공간 분석(영향 지도, 도달 시간 가로채기) → 4 패턴(2대1, 피보 내주기, 반대 포스트, 오버랩, 3자 패스, 전환) → 5 수비·전환 → 6 기술 → 7 프리셋·난이도·플라잉 골키퍼·파울·세트피스 → 8 디버그 오버레이·분석.
+1. ELITE FUTSAL 계획 3단계: 공간 분석(영향 지도, 도달 시간 가로채기).
+   이어서 4 패턴(2대1, 피보 내주기, 반대 포스트, 오버랩, 3자 패스, 전환) → 5 수비·전환 → 6 기술 → 7 프리셋·난이도·플라잉 골키퍼·파울·세트피스 → 8 디버그 오버레이·분석.
 2. 직접 플레이(PC·휴대폰)하며 튜닝: 능력치 기준(새 능력치 포함), 압박 강도, 터치 간격, 골키퍼 1대1(`goalkeeper.closeDown*`), 감아차기 선방률.
 3. 소리 밸런스(실제 스피커로 들어 보며).
 4. 모션: 슬라이딩·태클·다이브·스킬 무브에도 IK, 키프레임 클립(Pixel Tennis 방식), 약발로 차는 모션, 모션 문서(`docs/motion/`).
@@ -313,7 +331,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 | `src/simulation/actions` | `DribblingSystem`(터치 드리블), `BallControlSystem`, `PassingSystem`, `ShootingSystem`, `TacklingSystem`, `GoalkeeperSaveSystem`, `ActionResolver`, `PossessionManager` |
 | `src/simulation/controllers` | `HumanController`(골키퍼 손 배급 포함), `AIController`, `GoalkeeperAIController`, `PlayerSwitcher` |
 | `src/simulation` | `SystemScheduler`(스텝 파이프라인), `SnapshotWriter` |
-| `src/simulation/ai` | `TeamTactics`, `FormationSystem`, `UtilityAI`, `GoalkeeperPrediction`, `Perception`(인지 지연) |
+| `src/simulation/ai` | `TeamTactics`(팀 단계 상태 기계·역할 행동·마킹), `FormationSystem`, `UtilityAI`, `GoalkeeperPrediction`, `Perception`(인지 지연) |
 | `src/rendering` | `GameRenderer`, `PixelRenderPipeline`, `BroadcastCamera`, `DioramaCamera`, `Lighting`, `views/`(`PlayerAnimation`의 터치·발바닥 포즈, `ControlRing`) |
 | `src/presentation` | `Screens`(타이틀·메뉴·세팅·설정·도움말·일시정지·결과), `TeamEditor`, `MatchHUD`, `Minimap`, `Portrait` |
 | `src/infrastructure` | `InputManager`, `LocalRosterRepository` |

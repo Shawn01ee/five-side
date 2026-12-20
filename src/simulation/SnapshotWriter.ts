@@ -1,7 +1,7 @@
 import type { Match } from '../domain/entities/Match';
 import type { MatchSnapshotState } from '../domain/models/MatchSnapshot';
 import { createPlayerSnapshot } from '../domain/models/MatchSnapshot';
-import type { PlayerId, TeamSide } from '../domain/models/Types';
+import type { PlayerId, TacticalPhase, TeamSide } from '../domain/models/Types';
 import type { ControlPhaseSource, TouchTimeline } from './actions/DribblingSystem';
 import type { SimulationWorld } from './SimulationWorld';
 
@@ -18,6 +18,8 @@ export interface SnapshotExtras {
   readonly touches?: TouchTimeline;
   /** The owner's control phase. */
   readonly control?: ControlPhaseSource;
+  /** Each team's phase of play. */
+  readonly tactics?: Readonly<Record<TeamSide, { readonly phase: TacticalPhase }>>;
 }
 
 /**
@@ -98,4 +100,6 @@ export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, m
   out.humanSide = extras.humanSide;
   out.shotCharge = extras.shotCharge;
   out.passPreviewId = extras.passPreviewId ?? null;
+  out.tactics.home = extras.tactics?.home.phase ?? 'stoppage';
+  out.tactics.away = extras.tactics?.away.phase ?? 'stoppage';
 };
