@@ -882,9 +882,22 @@ kbd {
 }
 
 .settings > label {
-  font: 700 12px var(--display);
-  letter-spacing: 0.08em;
+  font: 700 14px var(--hangul);
   color: var(--sky);
+}
+
+.settings .adv {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+  border-top: 1px solid var(--deep);
+  padding-top: 8px;
+}
+
+.settings .adv summary {
+  cursor: pointer;
+  font: 400 13px var(--hangul);
+  color: var(--mute);
+  margin-bottom: 8px;
 }
 
 .settings select {

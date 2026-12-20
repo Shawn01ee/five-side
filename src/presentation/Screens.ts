@@ -383,32 +383,46 @@ export class SettingsPanel {
   private readonly camera: HTMLSelectElement;
   private readonly mode: HTMLSelectElement;
 
+  /**
+   * What players need up front (camera, graphics, sound, shake); the pixel-art tuning
+   * knobs live in a collapsed "advanced" section.
+   */
   constructor(initial: GraphicsSettings, camera: CameraPresetId, private readonly callbacks: SettingsCallbacks) {
     this.settings = { ...initial };
-    this.mode = this.select(
-      'RENDER',
-      (Object.keys(RenderModes) as RenderModeId[]).map((id) => [id, RenderModes[id].label]),
-      initial.renderMode,
-      (v) => this.change({ renderMode: v as RenderModeId }),
-    );
+    const root = this.root;
     this.camera = this.select(
-      'CAMERA',
+      root,
+      '카메라',
       CameraConfig.order.map((id) => [id, CameraConfig.presets[id].label]),
       camera,
       (v) => this.callbacks.onCamera(v as CameraPresetId),
     );
-    this.range('PIXEL SIZE', GraphicsLimits.pixelSizeMin, GraphicsLimits.pixelSizeMax, 0.5, initial.pixelSize, (v) => this.change({ pixelSize: v }));
-    this.range('PALETTE', 0, 1, 0.05, initial.paletteStrength, (v) => this.change({ paletteStrength: v }));
-    this.range('OUTLINE', 0, 1, 0.05, initial.outlineStrength, (v) => this.change({ outlineStrength: v }));
-    this.select('DITHER', [['off', '끔'], ['on', '켬']], initial.dithering ? 'on' : 'off', (v) => this.change({ dithering: v === 'on' }));
     this.select(
-      'QUALITY',
+      root,
+      '그래픽',
       (Object.keys(QualityPresets) as QualityPresetId[]).map((id) => [id, QualityPresets[id].label]),
       initial.quality,
       (v) => this.change({ quality: v as QualityPresetId }),
     );
-    this.range('SOUND', 0, 1, 0.05, initial.volume, (v) => this.change({ volume: v }));
-    this.select('SHAKE', [['on', '켬'], ['off', '끔']], initial.screenShake ? 'on' : 'off', (v) => this.change({ screenShake: v === 'on' }));
+    this.range(root, '소리', 0, 1, 0.05, initial.volume, (v) => this.change({ volume: v }));
+    this.select(root, '화면 흔들림', [['on', '켬'], ['off', '끔']], initial.screenShake ? 'on' : 'off', (v) => this.change({ screenShake: v === 'on' }));
+
+    const advanced = el('details', 'adv');
+    advanced.append(el('summary', '', '고급 — 픽셀아트 세부 조정'));
+    const grid = el('div', 'settings');
+    advanced.append(grid);
+    root.append(advanced);
+    this.mode = this.select(
+      grid,
+      '렌더링',
+      (Object.keys(RenderModes) as RenderModeId[]).map((id) => [id, RenderModes[id].label]),
+      initial.renderMode,
+      (v) => this.change({ renderMode: v as RenderModeId }),
+    );
+    this.range(grid, '픽셀 크기', GraphicsLimits.pixelSizeMin, GraphicsLimits.pixelSizeMax, 0.5, initial.pixelSize, (v) => this.change({ pixelSize: v }));
+    this.range(grid, '팔레트', 0, 1, 0.05, initial.paletteStrength, (v) => this.change({ paletteStrength: v }));
+    this.range(grid, '외곽선', 0, 1, 0.05, initial.outlineStrength, (v) => this.change({ outlineStrength: v }));
+    this.select(grid, '디더링', [['off', '끔'], ['on', '켬']], initial.dithering ? 'on' : 'off', (v) => this.change({ dithering: v === 'on' }));
   }
 
   sync(settings: GraphicsSettings, camera: CameraPresetId): void {
@@ -422,7 +436,7 @@ export class SettingsPanel {
     this.callbacks.onGraphics(this.settings);
   }
 
-  private select(label: string, options: ReadonlyArray<readonly [string, string]>, value: string, onChange: (v: string) => void): HTMLSelectElement {
+  private select(parent: HTMLElement, label: string, options: ReadonlyArray<readonly [string, string]>, value: string, onChange: (v: string) => void): HTMLSelectElement {
     const select = el('select');
     for (const [v, text] of options) {
       const o = el('option', '', text);
@@ -431,11 +445,11 @@ export class SettingsPanel {
     }
     select.value = value;
     select.addEventListener('change', () => onChange(select.value));
-    this.root.append(el('label', '', label), select);
+    parent.append(el('label', '', label), select);
     return select;
   }
 
-  private range(label: string, min: number, max: number, step: number, value: number, onChange: (v: number) => void): void {
+  private range(parent: HTMLElement, label: string, min: number, max: number, step: number, value: number, onChange: (v: number) => void): void {
     const input = el('input');
     input.type = 'range';
     input.min = String(min);
@@ -443,7 +457,7 @@ export class SettingsPanel {
     input.step = String(step);
     input.value = String(value);
     input.addEventListener('input', () => onChange(Number(input.value)));
-    this.root.append(el('label', '', label), input);
+    parent.append(el('label', '', label), input);
   }
 }
 

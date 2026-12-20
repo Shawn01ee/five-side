@@ -162,7 +162,7 @@ export class MatchCoordinator {
 
     // 7. Movement.
     const possession = world.possession;
-    this.sys.movement.update(world.players, this.commands, possession.state === 'controlled' ? possession.ownerId : null, dt, world.ball.position);
+    this.sys.movement.update(world.players, this.commands, possession.state === 'controlled' ? possession.ownerId : null, dt);
     this.keepKeeperInArea();
     if (match.isRestartPhase) this.sys.restarts.enforceExclusion();
 

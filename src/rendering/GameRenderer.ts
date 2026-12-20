@@ -152,7 +152,10 @@ export class GameRenderer {
       }),
       // Hard shots shake the camera in proportion to their pace.
       events.on('BallKicked', (e) => {
-        if ((e.kind === 'shot' || e.kind === 'chip') && e.speed > 18) this.kick(Math.min(0.6, ((e.speed - 18) / 11) * 0.6));
+        if ((e.kind === 'shot' || e.kind === 'chip') && e.speed > 18) {
+          this.kick(Math.min(0.6, ((e.speed - 18) / 11) * 0.6));
+          this.ball.startTrail((e.speed - 16) / 12);
+        }
       }),
       events.on('BallHitPost', (e) => this.kick(Math.min(0.5, 0.2 + e.speed / 50))),
       events.on('ShotSaved', (e) => {

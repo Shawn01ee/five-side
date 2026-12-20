@@ -47,10 +47,13 @@ export class TacklingSystem {
       const toVictimZ = owner.position.z - tackler.position.z;
       const tl = Math.hypot(toVictimX, toVictimZ) || 1;
       const behind = (Math.cos(owner.facing) * toVictimX + Math.sin(owner.facing) * toVictimZ) / tl > 0.6;
+      // A dribbler at full tilt, or with the ball tight at his feet, is harder to stop.
+      const momentum = clamp(owner.speed / 6.5, 0, 1) * this.cfg.momentumProtection;
+      const tight = Math.hypot(ball.position.x - owner.position.x, ball.position.z - owner.position.z) < 0.45 ? this.cfg.tightProtection : 0;
       const chance = clamp(
-        0.42 + 0.5 * tackler.attributes.defending01 - 0.35 * owner.attributes.dribbling01 + (slide ? 0.08 : 0) - (behind ? 0.25 : 0),
-        0.12,
-        0.9,
+        this.cfg.baseChance + 0.5 * tackler.attributes.defending01 - 0.35 * owner.attributes.dribbling01 + (slide ? 0.08 : 0) - (behind ? 0.25 : 0) - momentum - tight,
+        0.1,
+        0.85,
       );
       if (!rng.chance(chance)) return;
       this.poke(tackler, slide ? 1.1 : 0.8);

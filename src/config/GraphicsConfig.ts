@@ -32,9 +32,9 @@ export const QualityPresets: Record<
   QualityPresetId,
   { label: string; shadowMapSize: number; crowdDensity: number; maxInternalHeight: number }
 > = {
-  low: { label: 'Low', shadowMapSize: 1024, crowdDensity: 0.45, maxInternalHeight: 480 },
-  medium: { label: 'Medium', shadowMapSize: 2048, crowdDensity: 0.8, maxInternalHeight: 640 },
-  high: { label: 'High', shadowMapSize: 4096, crowdDensity: 1, maxInternalHeight: 800 },
+  low: { label: '낮음 (가벼움)', shadowMapSize: 1024, crowdDensity: 0.45, maxInternalHeight: 480 },
+  medium: { label: '보통', shadowMapSize: 2048, crowdDensity: 0.8, maxInternalHeight: 640 },
+  high: { label: '높음', shadowMapSize: 4096, crowdDensity: 1, maxInternalHeight: 800 },
 };
 
 export const defaultGraphicsSettings = (): GraphicsSettings => ({

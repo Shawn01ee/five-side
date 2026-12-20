@@ -48,56 +48,45 @@ export const GameplayConfig = {
   },
 
   /**
-   * Close control by touches. Between touches the ball rolls freely; each touch is timed
-   * and aimed so the ball arrives just in front of where the body will be at the next
-   * touch (the stride rhythm), which is how real dribbling looks. Standing still, the
-   * sole rests on the ball. Changing direction re-touches the ball at once when it is
-   * within reach, so turns stay responsive.
+   * Close control (the "carry"). While a player has the ball, its path is driven by his
+   * feet: each touch pushes it a little ahead of the body and the body catches it up at
+   * the next touch, one touch per stride at a jog (every second stride sprinting, with a
+   * longer push). The ball therefore always stays at the feet, and every change of its
+   * motion is a visible touch. The ball's velocity is set so the normal physics step
+   * lands it there, so it rolls, spins and collides like any other ball.
    */
   dribble: {
     loseDistance: 2.2,
     maxControlHeight: 0.6,
-    /** Below this body speed with no input, the ball is held under the sole. */
+    /** Where the foot meets the ball, ahead of the body centre; slightly to the foot's side. */
+    contactAhead: 0.3,
+    footSide: 0.07,
+    /** Extra distance a touch pushes the ball ahead at mid-stride (walk / jog / sprint). */
+    pushWalk: 0.1,
+    pushJog: 0.2,
+    pushSprint: 0.4,
+    /** Touch period limits (s), and strides per touch when sprinting. */
+    touchMin: 0.3,
+    touchMax: 0.62,
+    sprintStrides: 2,
+    /** Precise dribbling (C): short, frequent, tiny touches. */
+    precisePeriod: 0.3,
+    precisePush: 0.06,
+    preciseAhead: 0.26,
+    /** A stick this far from the touch direction re-touches the ball at once (a cut). */
+    cutAngleDeg: 30,
+    cutPeriod: 0.22,
+    cutPush: 0.08,
+    minTouchGap: 0.1,
+    /** Sole on the ball (standing) and shielding: where it sits, and how fast it gets there. */
     stillSpeed: 0.7,
-    leadStill: 0.27,
-    leadPrecise: 0.27,
-    leadShield: 0.36,
-    /** Touch interval (s) = base + speed·((v / sprintRef)²): ~0.4 s jogging, ~0.6 s sprinting. */
-    touchIntervalBase: 0.22,
-    touchIntervalSpeed: 0.55,
-    sprintRef: 7.2,
-    /** Precise dribbling (C): short, frequent touches. */
-    touchIntervalPrecise: 0.24,
-    /** Where the ball should be at the next touch, ahead of the body (m); grows with speed². */
-    touchLeadMin: 0.34,
-    touchLeadMax: 0.9,
-    /** The foot reaches the ball within this distance of the body centre. */
-    touchReach: 0.95,
-    touchReachDribbling: 0.25,
-    /** An input this far from the last touch direction re-touches the ball at once. */
-    cutAngleDeg: 36,
-    cutInterval: 0.26,
-    minTouchGap: 0.11,
-    /** How much the planned run follows the stick rather than the body's momentum. */
-    desiredBias: 0.4,
-    cutDesiredBias: 0.65,
-    /** Touch error for a 0-rated dribbler (radians and relative power). */
-    touchErrorRad: 0.09,
-    touchPowerError: 0.08,
-    /** Sole/shield/kick holds use a soft steering grip (1/s). */
-    gripBase: 11,
-    gripDribbling: 11,
-    gripPreciseBonus: 7,
-    gripSprintFactor: 0.7,
-    gripPressureFactor: 0.82,
-    gripSole: 20,
-    /** Grip while a kick winds up, so the foot meets the ball. */
-    gripKick: 26,
-    /** Seconds of the owner's velocity added to a held carry point (anticipation). */
-    anticipation: 0.045,
-    /** Position error → velocity correction (1/s), and its cap (m/s). */
-    correctionGain: 9,
-    maxCorrection: 5.5,
+    soleAhead: 0.24,
+    shieldAhead: 0.36,
+    settlePeriod: 0.22,
+    /** Touch direction error for a 0-rated dribbler (radians, doubled under pressure). */
+    touchErrorRad: 0.06,
+    /** Fastest the carry may move the ball toward its foot point (m/s). */
+    maxCarrySpeed: 15,
     /** Pause before the next touch after a burst knock-on. */
     knockOnInterval: 0.3,
     /** Opponents this close make the C key shield the ball on the far side. */
@@ -200,6 +189,10 @@ export const GameplayConfig = {
     coneDeg: 80,
     victimStumble: 0.45,
     pokeSpeed: 5.5,
+    /** Success = base + 0.5·defending − 0.35·dribbling (+ slide, − from behind, − protection). */
+    baseChance: 0.32,
+    momentumProtection: 0.14,
+    tightProtection: 0.1,
   },
 
   goalkeeper: {
@@ -244,6 +237,9 @@ export const GameplayConfig = {
     pressureDistance: 1.8,
     tackleRange: 1.05,
     tackleCooldown: 0.9,
+    /** Slide tackles: only within this distance of our goal, at about this rate when eligible. */
+    slideZone: 12,
+    slidesPerSecond: 0.6,
     supportSampleRadius: 3.2,
     switchHysteresis: 0.15,
   },

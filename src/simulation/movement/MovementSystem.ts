@@ -32,7 +32,6 @@ export const speedProfile = (attributes: PlayerAttributes, cfg: MovementTuning =
  */
 export class MovementSystem {
   private readonly desired = new Vec2();
-  private ball: { readonly x: number; readonly z: number } | null = null;
   private readonly params: { acceleration: number; braking: number; turnRate: number } = {
     acceleration: 0,
     braking: 0,
@@ -48,12 +47,7 @@ export class MovementSystem {
     private readonly ownerTurnBoost: number = GameplayConfig.dribble.ownerTurnBoost,
   ) {}
 
-  /**
-   * @param ball Ground position of the ball, so a dribbler's run bends toward a ball that
-   *             has rolled a little away (and steps up to it when the stick is released).
-   */
-  update(players: readonly Player[], commands: readonly PlayerCommand[], ownerId: PlayerId | null, dt: number, ball: { readonly x: number; readonly z: number } | null = null): void {
-    this.ball = ball;
+  update(players: readonly Player[], commands: readonly PlayerCommand[], ownerId: PlayerId | null, dt: number): void {
     for (const player of players) {
       const command = commands[player.id];
       if (command) this.movePlayer(player, command, player.id === ownerId, dt);
@@ -124,7 +118,6 @@ export class MovementSystem {
 
     if (magnitude > 1e-4) this.desired.copy(cmd.move).scale(speed / Math.max(magnitude, 1));
     else this.desired.set(0, 0);
-    if (hasBall && this.ball && action.kind === 'none') this.collectBall(player, magnitude, speed, profile.sprint);
 
     const sprinting = cmd.speedTier === 'sprint' && magnitude > 0.3 && !cmd.precise;
     this.params.acceleration = this.cfg.accelerationBase + this.cfg.accelerationPace * attrs.pace01;
@@ -153,32 +146,6 @@ export class MovementSystem {
     } else {
       player.faceMovement(turnRate, dt);
     }
-  }
-
-  /**
-   * Ball magnetism for the dribbler: a ball that has rolled beyond the feet pulls the run
-   * toward it (the next touch then sends it the way of the stick); with no input the
-   * player steps up to it and puts a sole on it.
-   */
-  private collectBall(player: Player, magnitude: number, speed: number, sprint: number): void {
-    const ball = this.ball!;
-    const dx = ball.x - player.position.x;
-    const dz = ball.z - player.position.z;
-    const d = Math.hypot(dx, dz);
-    if (d < 0.5) return;
-    const ux = dx / d;
-    const uz = dz / d;
-    if (magnitude <= 1e-4) {
-      // Run the ball down (as fast as needed) and stop it.
-      const s = Math.min(sprint, (d - 0.3) * 5);
-      this.desired.set(ux * s, uz * s);
-      return;
-    }
-    const w = clamp((d - 0.5) / 0.6, 0, 1) * 1.2;
-    const mx = this.desired.x / speed + ux * w;
-    const mz = this.desired.z / speed + uz * w;
-    const ml = Math.hypot(mx, mz) || 1;
-    this.desired.set((mx / ml) * speed, (mz / ml) * speed);
   }
 
   /** Body motion of skill moves; the dribbling system moves the ball accordingly. */

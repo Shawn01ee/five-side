@@ -1,5 +1,7 @@
-import { clamp, dampFactor, smoothstep } from '../../domain/math/Vec';
+import { strideLength } from '../../domain/models/Gait';
+import { clamp, smoothstep } from '../../domain/math/Vec';
 import type { ActionKind, ActionPhase, KickKind } from '../../domain/models/MatchSnapshot';
+import type { SkillMove } from '../../domain/models/PlayerCommand';
 import type { PlayerRig } from './PlayerRig';
 
 /** Interpolated per-frame inputs (read from simulation snapshots, never written back). */
@@ -25,6 +27,11 @@ export interface AnimationInput {
   readonly ballForward: number;
   readonly ballHeight: number;
   readonly ballDistance: number;
+  /** Body turning rate (rad/s, + = turning right) and acceleration (m/s²), for leaning. */
+  readonly turnRate: number;
+  readonly accel: number;
+  /** The skill move being performed, if any. */
+  readonly skillMove: SkillMove | null;
 }
 
 /**
@@ -51,6 +58,7 @@ export type AnimationState =
   | 'sprint'
   | 'dribble'
   | 'soleHold'
+  | 'skill'
   | 'kick'
   | 'tackle'
   | 'slide'
@@ -95,6 +103,43 @@ const zeroPose = (): Pose => ({
   head: 0,
 });
 
+/** Pose channels, in a fixed order, for inertialization. */
+const CHANNELS = 18;
+
+const packPose = (p: Pose, out: Float64Array): void => {
+  out[0] = p.lean;
+  out[1] = p.roll;
+  out[2] = p.lift;
+  out[3] = p.height;
+  out[4] = p.heightWeight;
+  out[5] = p.head;
+  for (let i = 0; i < 2; i++) {
+    out[6 + i] = p.thigh[i]!;
+    out[8 + i] = p.knee[i]!;
+    out[10 + i] = p.ankle[i]!;
+    out[12 + i] = p.swing[i]!;
+    out[14 + i] = p.raise[i]!;
+    out[16 + i] = p.elbow[i]!;
+  }
+};
+
+const unpackPose = (a: Float64Array, p: Pose): void => {
+  p.lean = a[0]!;
+  p.roll = a[1]!;
+  p.lift = a[2]!;
+  p.height = a[3]!;
+  p.heightWeight = a[4]!;
+  p.head = a[5]!;
+  for (let i = 0; i < 2; i++) {
+    p.thigh[i] = a[6 + i]!;
+    p.knee[i] = a[8 + i]!;
+    p.ankle[i] = a[10 + i]!;
+    p.swing[i] = a[12 + i]!;
+    p.raise[i] = a[14 + i]!;
+    p.elbow[i] = a[16 + i]!;
+  }
+};
+
 const TAU = Math.PI * 2;
 
 /**
@@ -112,6 +157,14 @@ export class PlayerAnimation {
   private gait = 0;
   private time = 0;
   private readonly ik: [number, number] = [0, 0];
+  // Inertialization state (see inertialize()).
+  private readonly tArr = new Float64Array(CHANNELS);
+  private readonly pArr = new Float64Array(CHANNELS);
+  private readonly cArr = new Float64Array(CHANNELS);
+  private readonly cPrev = new Float64Array(CHANNELS);
+  private readonly off = new Float64Array(CHANNELS);
+  private readonly offV = new Float64Array(CHANNELS);
+  private lastKey = '';
   private _state: AnimationState = 'idle';
   private initialised = false;
 
@@ -175,6 +228,10 @@ export class PlayerAnimation {
         this.dribbleTouch(input, dt);
         sharpness = 28;
         break;
+      case 'skill':
+        this.skill(input);
+        sharpness = 30;
+        break;
       case 'soleHold':
         this.soleHold(input);
         sharpness = 14;
@@ -199,10 +256,141 @@ export class PlayerAnimation {
         this.locomotion(input);
     }
 
-    const k = this.initialised ? dampFactor(sharpness, dt) : 1;
-    this.initialised = true;
-    this.blend(k);
+    // Lean into turns and with acceleration (centripetal / effort lean).
+    const s = this._state;
+    if (s === 'jog' || s === 'sprint' || s === 'walk' || s === 'dribble' || s === 'idle') {
+      t.roll += clamp(input.turnRate * input.speed * 0.03, -0.28, 0.28);
+      t.lean += clamp(input.accel * 0.02, -0.1, 0.12);
+    }
+
+    this.inertialize(input, dt, (1.5 * Math.LN2) / sharpness);
     this.apply();
+  }
+
+  /**
+   * Inertialization (as used by motion-matching systems): the new target pose plays at
+   * full fidelity, and only the jump between the old and new poses is carried over as an
+   * offset that decays with a critically damped spring. Unlike blending toward the
+   * target, nothing lags the motion itself — a kick's swing stays crisp — yet state
+   * changes and sudden target jumps never pop.
+   */
+  private inertialize(input: AnimationInput, dt: number, halflife: number): void {
+    const tgt = this.tArr;
+    packPose(this.target, tgt);
+    const key = `${this._state}|${input.phase}|${input.skillMove ?? ''}`;
+    const cur = this.cArr;
+    if (!this.initialised) {
+      cur.set(tgt);
+      this.cPrev.set(tgt);
+      this.off.fill(0);
+      this.offV.fill(0);
+      this.initialised = true;
+    } else {
+      const transition = key !== this.lastKey;
+      const jump = 0.25 + 15 * dt;
+      const y = (2 * Math.LN2) / (halflife + 1e-5);
+      const e = Math.exp(-y * dt);
+      for (let i = 0; i < CHANNELS; i++) {
+        if (transition || Math.abs(tgt[i]! - this.pArr[i]!) > jump) {
+          // Carry the current pose into the new motion: on a state change also half of
+          // its velocity (the new motion's own velocity is unknown); on a mere target jump
+          // only the position, so nothing overshoots.
+          const vel = dt > 0 ? (cur[i]! - this.cPrev[i]!) / dt : 0;
+          this.offV[i] = transition ? vel * 0.5 : 0;
+          this.off[i] = cur[i]! - tgt[i]!;
+        }
+        const x = this.off[i]!;
+        const v = this.offV[i]!;
+        const j1 = v + x * y;
+        this.off[i] = e * (x + j1 * dt);
+        this.offV[i] = e * (v - j1 * y * dt);
+        this.cPrev[i] = cur[i]!;
+        cur[i] = tgt[i]! + this.off[i]!;
+      }
+    }
+    this.pArr.set(tgt);
+    this.lastKey = key;
+    unpackPose(cur, this.current);
+  }
+
+  /**
+   * Skill moves. The legs only move fore and aft, so side-to-side feints are sold with
+   * the hips' roll and the arms.
+   */
+  private skill(input: AnimationInput): void {
+    const t = this.target;
+    const k = this.kickingLeg;
+    const sup = k === 1 ? 0 : 1;
+    const p = input.progress;
+    const side = input.actionSide >= 0 ? 1 : -1;
+    switch (input.skillMove) {
+      case 'stepOver': {
+        // The leg sweeps up and over the ball while the hips dip to the feint side.
+        const a = Math.sin(Math.PI * clamp(p, 0, 1));
+        t.thigh[k] = 0.2 + 0.95 * a;
+        t.knee[k] = -0.3 - 1.35 * a;
+        t.ankle[k] = 0.3 * a;
+        t.thigh[sup] = -0.08;
+        t.knee[sup] = -0.45 * a - 0.2;
+        t.roll = 0.42 * a * (k === 1 ? -1 : 1);
+        t.lean = 0.12;
+        t.raise[0] = t.raise[1] = 0.55 * a + 0.15;
+        t.swing[sup] = 0.3 * a;
+        t.elbow[0] = t.elbow[1] = 0.5;
+        break;
+      }
+      case 'dragBack': {
+        if (p < 0.45 && input.ballDistance < 1.0) {
+          // Sole on the ball, rolling it back under the body.
+          this.legTo(input.ballForward - 0.04, input.ballHeight + BALL_RADIUS - 0.01);
+          t.thigh[k] = this.ik[0];
+          t.knee[k] = this.ik[1];
+          t.ankle[k] = -(this.ik[0] + this.ik[1]) - 0.08;
+          t.knee[sup] = -0.3;
+          t.lean = -0.12;
+          t.raise[0] = t.raise[1] = 0.35;
+          t.swing[0] = t.swing[1] = 0.2;
+        } else {
+          this.locomotion(input);
+          t.roll = 0.18 * side;
+          t.lean = 0.15;
+        }
+        break;
+      }
+      case 'sideStep': {
+        // Outside of the foot across the body, hips leaning into the new direction.
+        const a = Math.sin(Math.PI * clamp(p * 1.4, 0, 1));
+        this.locomotion(input);
+        t.thigh[k] = 0.35 * a + t.thigh[k]! * (1 - a);
+        t.knee[k] = -0.35 * a + t.knee[k]! * (1 - a);
+        t.roll = 0.3 * side * Math.min(1, p * 2);
+        t.raise[0] = t.raise[1] = 0.3;
+        break;
+      }
+      case 'fakeShot': {
+        if (input.phase === 'windup') {
+          // The shot's back-swing, which then never comes through.
+          const e = smoothstep(0, 1, p);
+          t.thigh[k] = -0.55 * e;
+          t.knee[k] = -1.4 * e;
+          t.ankle[k] = 0.3 * e;
+          t.thigh[sup] = 0.18;
+          t.knee[sup] = -0.32;
+          t.raise[0] = t.raise[1] = 0.45 * e;
+          t.swing[sup] = 0.55 * e;
+          t.lean = 0.02;
+        } else {
+          this.locomotion(input);
+          t.roll = 0.26 * side * (1 - p);
+          t.lean = 0.18;
+        }
+        break;
+      }
+      default:
+        // Burst: an explosive, low sprint after the knock-on.
+        this.locomotion(input);
+        t.lean += 0.12;
+    }
   }
 
   private chooseState(input: AnimationInput): AnimationState {
@@ -219,6 +407,8 @@ export class PlayerAnimation {
         return 'stumble';
       case 'celebrate':
         return 'celebrate';
+      case 'skill':
+        return 'skill';
       default:
         break;
     }
@@ -233,7 +423,7 @@ export class PlayerAnimation {
   private locomotion(input: AnimationInput): void {
     const t = this.target;
     const s01 = clamp(input.speed / 7.2, 0, 1);
-    const stride = 1.15 + 1.6 * s01; // metres per full gait cycle
+    const stride = strideLength(input.speed); // metres per full gait cycle (shared with the dribble rhythm)
     this.gait = (this.gait + input.distance / stride) % 1;
     if (input.speed < 0.25) {
       // Idle: weight shift and breathing.
@@ -269,8 +459,7 @@ export class PlayerAnimation {
    */
   private dribbleTouch(input: AnimationInput, dt: number): void {
     const k = this.kickingLeg;
-    const s01 = clamp(input.speed / 7.2, 0, 1);
-    const stride = 1.15 + 1.6 * s01;
+    const stride = strideLength(input.speed);
     if (input.touchIn > 0 && input.touchIn < 0.6) {
       // Phase lock: leg k swings fully forward at gait 0.25 (left) or 0.75 (right).
       const want = k === 0 ? 0.25 : 0.75;
@@ -278,7 +467,9 @@ export class PlayerAnimation {
       let err = want - (predicted - Math.floor(predicted));
       if (err > 0.5) err -= 1;
       if (err < -0.5) err += 1;
-      this.gait = (this.gait + err * Math.min(1, dt / Math.max(input.touchIn, 0.06)) * 0.6 + 1) % 1;
+      // Nudge the cycle gently (at most ~0.8 of a cycle per second) so the legs never jump.
+      const nudge = clamp(err * Math.min(1, dt / Math.max(input.touchIn, 0.06)) * 0.6, -0.8 * dt, 0.8 * dt);
+      this.gait = (this.gait + nudge + 1) % 1;
     }
     // Signed time from the touch: negative before it, positive after.
     const x = input.touchIn > 0 && input.touchIn < input.sinceTouch ? -input.touchIn : input.sinceTouch;
@@ -304,7 +495,9 @@ export class PlayerAnimation {
   /** IK for the preferred leg: ankle `forward` m ahead of the hips, sole `soleHeight` m up. */
   private legTo(forward: number, soleHeight: number): void {
     const d = this.rig.dims;
-    const hip = this.rig.hips.position.y || d.hipHeight;
+    // Aim from the standing hip height: using last frame's hips (which are solved from
+    // the legs) would feed back into itself and sink the body into a crouch.
+    const hip = d.hipHeight * 0.97;
     solveLeg(forward, Math.max(0.05, hip - (soleHeight + d.foot)), d.thigh, d.shin, this.ik);
   }
 
@@ -482,25 +675,6 @@ export class PlayerAnimation {
       t.swing[i] = 0;
       t.raise[i] = 0;
       t.elbow[i] = 0;
-    }
-  }
-
-  private blend(k: number): void {
-    const c = this.current;
-    const t = this.target;
-    c.lean += (t.lean - c.lean) * k;
-    c.roll += (t.roll - c.roll) * k;
-    c.lift += (t.lift - c.lift) * k;
-    c.height += (t.height - c.height) * k;
-    c.heightWeight += (t.heightWeight - c.heightWeight) * k;
-    c.head += (t.head - c.head) * k;
-    for (let i = 0; i < 2; i++) {
-      c.thigh[i]! += (t.thigh[i]! - c.thigh[i]!) * k;
-      c.knee[i]! += (t.knee[i]! - c.knee[i]!) * k;
-      c.ankle[i]! += (t.ankle[i]! - c.ankle[i]!) * k;
-      c.swing[i]! += (t.swing[i]! - c.swing[i]!) * k;
-      c.raise[i]! += (t.raise[i]! - c.raise[i]!) * k;
-      c.elbow[i]! += (t.elbow[i]! - c.elbow[i]!) * k;
     }
   }
 
