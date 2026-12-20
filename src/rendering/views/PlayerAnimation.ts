@@ -473,7 +473,8 @@ export class PlayerAnimation {
     }
     // Signed time from the touch: negative before it, positive after.
     const x = input.touchIn > 0 && input.touchIn < input.sinceTouch ? -input.touchIn : input.sinceTouch;
-    const w = Math.exp(-((x / 0.085) ** 2));
+    // The foot arrives quickly and follows through a little longer.
+    const w = Math.exp(-((x / (x < 0 ? 0.07 : 0.11)) ** 2));
     if (w < 0.01) return;
     const t = this.target;
     // The instep meets the ball where it actually is (IK), or a generic reach if it is far.

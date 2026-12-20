@@ -323,7 +323,9 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
   private carryBall(owner: Player, c: Carry, at: number, dt: number): void {
     const ball = this.world.ball;
     const u = clamp((at - c.t0) / c.period, 0, 1);
-    const e = smoothstep(0, 1, u);
+    // A touch launches the ball at contact and lets it settle (ease-out); settling, holding
+    // and skill paths ease in and out.
+    const e = c.mode === 'run' ? 1 - (1 - u) * (1 - u) : smoothstep(0, 1, u);
     const bump = c.mode === 'run' ? 4 * u * (1 - u) * c.push : 0;
     const tx = owner.position.x + c.sx + (c.ex - c.sx) * e + c.dx * bump;
     const tz = owner.position.z + c.sz + (c.ez - c.sz) * e + c.dz * bump;

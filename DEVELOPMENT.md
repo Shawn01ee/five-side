@@ -228,6 +228,17 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
   새 포메이션 각각을 3-1과 6경기씩: 2-2 37-34 득점, 4-0 11-16(블록이 낮아 약함), 1-3 40-37. 표본이 작아 방향만 참고하세요.
 - 시도했다가 뺀 것(측정으로 해로움 확인): 역습 판정을 "상대 2명 이하 남음"으로 넓힘(득점 과다), 피보를 수비 라인 바로 앞까지 고정(골 과다), 잃은 직후 전원 전력 질주·타이트 마킹.
 
+### 엔진 기반 3단계 — 공간 분석 (`SpaceControl`, `arrivalTime`)
+- **도착 시간 모델** (`SpatialQueries`): "거리 ÷ 최고 속도" 대신 가속을 반영합니다(`reachDistance`, `runTime`, `arrivalTime`).
+  서 있는 선수는 짧은 거리에서 최고 속도에 못 미치고, 이미 달리는 선수는 빠르며, 반대로 달리던 선수는 멈추는 시간이 듭니다.
+  `findInterception`(공 가로채기 지점)이 이 모델을 씁니다.
+- **영향 지도** (`SpaceControl`): 경기장을 1.5 m 격자로 나눠, 칸마다 각 팀의 가장 빠른 선수가 도착하는 시간을 구하고
+  차이를 로지스틱으로 점유율(0~1)로 바꿉니다. 선수 옆은 그 선수 것, 둘 사이는 나눠 갖고, 달리는 선수는 앞쪽을 더 차지합니다.
+  `TeamTactics`가 10 Hz로 갱신하며 지원 위치 고르기("받을 공간이 있는가")와 침투자 선택에 씁니다.
+- 측정(24경기, 2단계 main 대비): 골 129 → 128, 슈팅 388 → 445, 패스 성공률 54~57% → 52~54%, 태클 240 → 221. 득점 균형은 그대로, 공격이 더 자주 슈팅까지 갑니다.
+- **볼 터치 손질**: 터치 구간의 공 경로가 부드럽게 시작(smoothstep)하던 것을 접촉 순간에 속도가 붙는 ease-out으로 바꿨습니다(차는 순간 공이 나가고 가라앉음).
+  발 포즈 구간도 비대칭(접근 0.07초, 팔로스루 0.11초)으로 바꿨습니다. 슛·패스·스프린트 확인에서 공 유지율은 그대로입니다.
+
 ### 참고한 오픈소스 (코드 복사 없음, 아이디어만)
 
 | 프로젝트 | 라이선스 | 가져온 아이디어 |
@@ -283,7 +294,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 ## 5. 테스트 결과
 
-`npm run test` — **18개 파일, 127개 테스트 모두 통과**.
+`npm run test` — **19개 파일, 134개 테스트 모두 통과**.
 
 | 파일 | 다루는 내용 |
 |---|---|
@@ -297,6 +308,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 | Audio | 슛 세기에 따른 소리 크기, 패스·로빙 구분, 풋살 호루라기 패턴, 스냅샷에서 바운드·드리블 터치 감지, 관중 긴장도, 카메라 흔들림의 상한·감쇠·세기 비례 |
 | Foundations | 스케줄러 순서·중복 방지, 경기 파이프라인 순서, 14개 능력치, 민첩성이 높을수록 빠른 방향 전환, 퍼스트 터치 99는 19 m/s 패스를 받고 15는 튕김, 압박 속 침착성, 약발 판정과 약발 슛의 오차·속도, 볼 컨트롤 단계 전환, 인지 기록·지연 시야, 반응이 느린 수비수는 방향 전환 뒤에도 예전 경로를 따라감, 예전 팀 데이터의 새 능력치 복구 |
 | Tactics | 포메이션 등록·역할별 슬롯·앵커가 경기장 안, 없는 포메이션 id 복구, 팀 단계(빌드업·전진·파이널 서드와 히스테리시스, 역습·역습 아님, 역습 압박→조직된 수비, 리커버리, 세트피스·정지·루즈볼), 피보가 마지막 라인에 서되 박스 밖, 알라 폭 유지와 먼 포스트 침투, 역습 침투 2명, 낮은 블록은 기다리고 높은 블록은 압박, 1-3의 두 번째 압박수, 위험한 상대 먼저 마킹과 마크 유지, 4개 포메이션 각각 경기가 멈추지 않고 선수가 경기장을 벗어나지 않음, 같은 시드는 같은 결과 |
+| Space | 가속 반영 도착 시간(달리는 선수가 더 빠름, 반대로 달리면 더 늦음, 서 있는 선수는 짧은 거리에서도 가속 필요), 영향 지도(선수 옆은 그 선수 것, 둘 사이는 반반, 합이 1, 달리는 선수는 앞쪽을 더 차지, 범위 밖 좌표) |
 | Rosters | 저장/불러오기, 손상 JSON·버전 불일치 복구, 필드별 수리, 저장소 예외, 포지션·등번호·이름 검증, 유니폼 경고 |
 
 ### 브라우저 검증 (Chrome 헤드리스, DevTools 프로토콜로 실제 키 입력)
@@ -316,8 +328,8 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 ## 7. 다음 작업 (권장 순서)
 
-1. ELITE FUTSAL 계획 3단계: 공간 분석(영향 지도, 도달 시간 가로채기).
-   이어서 4 패턴(2대1, 피보 내주기, 반대 포스트, 오버랩, 3자 패스, 전환) → 5 수비·전환 → 6 기술 → 7 프리셋·난이도·플라잉 골키퍼·파울·세트피스 → 8 디버그 오버레이·분석.
+1. ELITE FUTSAL 계획 4단계부터:
+   4 패턴(2대1, 피보 내주기, 반대 포스트, 오버랩, 3자 패스, 전환) → 5 수비·전환 → 6 기술 → 7 프리셋·난이도·플라잉 골키퍼·파울·세트피스 → 8 디버그 오버레이·분석.
 2. 직접 플레이(PC·휴대폰)하며 튜닝: 능력치 기준(새 능력치 포함), 압박 강도, 터치 간격, 골키퍼 1대1(`goalkeeper.closeDown*`), 감아차기 선방률.
 3. 소리 밸런스(실제 스피커로 들어 보며).
 4. 모션: 슬라이딩·태클·다이브·스킬 무브에도 IK, 키프레임 클립(Pixel Tennis 방식), 약발로 차는 모션, 모션 문서(`docs/motion/`).
@@ -331,7 +343,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 | `src/simulation/actions` | `DribblingSystem`(터치 드리블), `BallControlSystem`, `PassingSystem`, `ShootingSystem`, `TacklingSystem`, `GoalkeeperSaveSystem`, `ActionResolver`, `PossessionManager` |
 | `src/simulation/controllers` | `HumanController`(골키퍼 손 배급 포함), `AIController`, `GoalkeeperAIController`, `PlayerSwitcher` |
 | `src/simulation` | `SystemScheduler`(스텝 파이프라인), `SnapshotWriter` |
-| `src/simulation/ai` | `TeamTactics`(팀 단계 상태 기계·역할 행동·마킹), `FormationSystem`, `UtilityAI`, `GoalkeeperPrediction`, `Perception`(인지 지연) |
+| `src/simulation/ai` | `TeamTactics`(팀 단계 상태 기계·역할 행동·마킹), `SpaceControl`(영향 지도), `FormationSystem`, `UtilityAI`, `GoalkeeperPrediction`, `Perception`(인지 지연) |
 | `src/rendering` | `GameRenderer`, `PixelRenderPipeline`, `BroadcastCamera`, `DioramaCamera`, `Lighting`, `views/`(`PlayerAnimation`의 터치·발바닥 포즈, `ControlRing`) |
 | `src/presentation` | `Screens`(타이틀·메뉴·세팅·설정·도움말·일시정지·결과), `TeamEditor`, `MatchHUD`, `Minimap`, `Portrait` |
 | `src/infrastructure` | `InputManager`, `LocalRosterRepository` |
