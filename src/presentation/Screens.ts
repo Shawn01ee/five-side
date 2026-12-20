@@ -5,7 +5,6 @@ import type { TeamSetup } from '../domain/models/TeamSetup';
 import type { TeamSide } from '../domain/models/Types';
 import { ROLE_NAMES } from '../domain/rules/RosterRules';
 import type { SideStats } from '../application/MatchStats';
-import { TUTORIAL_STEPS } from '../application/Tutorial';
 import { el, hex } from './dom';
 import { portraitImg } from './Portrait';
 
@@ -145,7 +144,7 @@ export class TitleScreen extends Screen {
 // Main menu
 // ---------------------------------------------------------------------------
 
-export type MenuItemId = 'prologue' | 'play' | 'teams' | 'settings' | 'howto';
+export type MenuItemId = 'play' | 'teams' | 'settings' | 'howto';
 
 export interface MainMenuContext {
   readonly teams: () => Readonly<Record<TeamSide, TeamSetup>>;
@@ -155,7 +154,6 @@ export interface MainMenuContext {
 }
 
 const MENU_ITEMS: ReadonlyArray<readonly [MenuItemId, string, string]> = [
-  ['prologue', 'PROLOGUE', '처음이라면 여기서. 이야기와 함께 이동·드리블·패스·슛을 직접 해 보며 배웁니다.'],
   ['play', 'QUICK MATCH', '친구들과 CPU를 상대로 한 판. 전후반, 하프타임, 결과까지.'],
   ['teams', 'EDIT TEAMS', '친구 이름, 등번호, 포지션, 외모와 능력치를 넣고 저장합니다.'],
   ['settings', 'SETTINGS', '픽셀 렌더링, 카메라, 그래픽 품질.'],
@@ -232,12 +230,7 @@ export class MainMenu extends Screen {
     void side.offsetWidth;
     side.style.animation = '';
     const teams = this.ctx.teams();
-    if (id === 'prologue') {
-      side.append(el('h3', '', 'LESSONS'));
-      const ol = el('ol', 'ms-lessons');
-      for (const s of TUTORIAL_STEPS.slice(0, -1)) ol.append(el('li', '', s.title));
-      side.append(ol, el('p', 'ms-note', '언제든 ESC로 멈추고, ENTER로 건너뛸 수 있습니다.'));
-    } else if (id === 'play') {
+    if (id === 'play') {
       side.append(el('h3', '', 'TONIGHT'));
       const vs = el('div', 'ms-teams');
       for (const s of ['home', 'away'] as const) {
@@ -486,18 +479,26 @@ export class SettingsScreen extends Screen {
 }
 
 export class HowToPlayScreen extends Screen {
-  constructor(parent: HTMLElement, private readonly onBack: () => void) {
+  constructor(
+    parent: HTMLElement,
+    private readonly onBack: () => void,
+    private readonly onPrologue: () => void,
+  ) {
     super(parent, 'fe');
     const box = el('div', 's-body panel');
     box.style.width = 'min(760px, 100%)';
     box.style.padding = '18px 22px';
     box.append(controlsList());
-    this.root.append(el('div', 'fe-shade'), header('HOW TO PLAY', onBack), box);
+    const replay = el('button', 'ms-replay', 'P  프롤로그 다시 보기 (처음 배우는 사람용 안내)');
+    replay.type = 'button';
+    replay.addEventListener('click', () => this.onPrologue());
+    this.root.append(el('div', 'fe-shade'), header('HOW TO PLAY', onBack), box, replay);
   }
 
   override key(code: string): boolean {
-    if (code !== 'Escape' && code !== 'Enter') return false;
-    this.onBack();
+    if (code === 'KeyP') this.onPrologue();
+    else if (code === 'Escape' || code === 'Enter') this.onBack();
+    else return false;
     return true;
   }
 }

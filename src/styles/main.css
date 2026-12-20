@@ -1679,3 +1679,17 @@ details.howto summary {
   font: 400 14px var(--hangul);
   color: var(--mute);
 }
+
+.ms-replay {
+  margin-top: 14px;
+  padding: 8px 16px 7px;
+  font: 700 14px var(--hangul);
+  color: var(--sky);
+  background: var(--ink);
+  border: 2px solid var(--deep);
+  cursor: pointer;
+}
+
+.ms-replay:hover {
+  border-color: var(--sky);
+}

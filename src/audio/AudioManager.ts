@@ -8,7 +8,7 @@ export interface IGameAudio {
   setCrowd(tension: number): void;
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;
-  /** Background music loudness 0–1 (it plays continuously; screens only change its level). */
+  /** Background music loudness 0–1 (the prologue plays it; 0 fades it out and stops it). */
   setMusicLevel(level: number): void;
   readonly muted: boolean;
 }
@@ -36,7 +36,8 @@ export class AudioManager implements IGameAudio {
   private crowdLevel = 0.15;
   private roarUntil = 0;
   private music: MusicPlayer | null = null;
-  private musicLevel = 1;
+  private musicLevel = 0;
+  private stopTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly win: Window) {
     win.addEventListener('keydown', this.unlock, { capture: true });
@@ -65,7 +66,23 @@ export class AudioManager implements IGameAudio {
 
   setMusicLevel(level: number): void {
     this.musicLevel = Math.min(1, Math.max(0, level));
-    this.music?.setLevel(this.musicLevel);
+    if (this.stopTimer !== null) {
+      clearTimeout(this.stopTimer);
+      this.stopTimer = null;
+    }
+    const music = this.music;
+    if (!music) return;
+    if (this.musicLevel > 0.001) {
+      if (!music.running) music.start(); // always from the top of the loop
+      music.setLevel(this.musicLevel);
+    } else if (music.running) {
+      // Fade out, then stop the clock (the notes already scheduled are inaudible by then).
+      music.setLevel(0);
+      this.stopTimer = setTimeout(() => {
+        music.stop();
+        this.stopTimer = null;
+      }, 1800);
+    }
   }
 
   setCrowd(tension: number): void {
@@ -196,10 +213,10 @@ export class AudioManager implements IGameAudio {
     src.connect(this.crowdFilter).connect(this.crowdGain).connect(this.master);
     src.start();
 
-    // Music: starts with the first key press or touch and then never stops.
+    // Music: only the prologue has it. Game sets the level; it starts when the level goes up.
     this.music = new MusicPlayer(ctx, this.master, buffer);
     this.music.setLevel(this.musicLevel);
-    this.music.start();
+    if (this.musicLevel > 0.001) this.music.start();
   }
 
   private applyMaster(): void {

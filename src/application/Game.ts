@@ -32,8 +32,8 @@ import { createMatch, type MatchRuntime } from './MatchFactory';
 
 type Mode = 'title' | 'menu' | 'setup' | 'teams' | 'settings' | 'howto' | 'prologue' | 'playing' | 'paused' | 'results';
 
-/** Music loudness per situation: full on the menus, lower under play (it never stops). */
-const MUSIC_LEVEL = { front: 1, tutorial: 0.6, match: 0.38 } as const;
+/** Music loudness: only the prologue has music, loud for the story and lower under the lessons. */
+const MUSIC_LEVEL = { off: 0, story: 1, lesson: 0.6 } as const;
 
 export interface GameDependencies {
   readonly window: Window;
@@ -123,7 +123,8 @@ export class Game {
     const ui = deps.uiRoot;
     this.hud = this.createHud();
     this.debug = new DebugOverlay(ui);
-    this.title = new TitleScreen(ui, () => this.go('menu'));
+    // Only a first-time player gets the prologue by itself; everyone else goes to the menu.
+    this.title = new TitleScreen(ui, () => this.go(this.prologueSeen() ? 'menu' : 'prologue'));
     this.menu = new MainMenu(ui, {
       teams: () => this.teams,
       settingsSummary: () => this.settingsSummary(),
@@ -143,7 +144,7 @@ export class Game {
       onBack: () => this.go('menu'),
     });
     this.settingsScreen = new SettingsScreen(ui, screenSettings, () => this.go('menu'));
-    this.howto = new HowToPlayScreen(ui, () => this.go('menu'));
+    this.howto = new HowToPlayScreen(ui, () => this.go('menu'), () => this.go('prologue'));
     this.prologue = new PrologueScreen(ui, () => this.startTutorial(), () => this.go('menu'));
     this.tutorialHud = new TutorialHUD(ui);
     this.pauseMenu = new PauseMenu(ui, { onResume: () => this.resume(), onRestart: () => this.restart(), onQuit: () => this.toMenu() }, pauseSettings);
@@ -211,7 +212,8 @@ export class Game {
     for (const s of [this.title, this.menu, this.setup, this.editor, this.settingsScreen, this.howto, this.prologue]) s.close();
     this.endTutorial();
     this.mode = mode;
-    this.deps.audio?.setMusicLevel(MUSIC_LEVEL.front);
+    if (mode === 'prologue') this.markPrologueSeen();
+    this.deps.audio?.setMusicLevel(mode === 'prologue' ? MUSIC_LEVEL.story : MUSIC_LEVEL.off);
     if (mode === 'settings') this.syncSettings();
     this.screenFor(mode)?.open();
     this.deps.renderer.setView('diorama');
@@ -219,8 +221,27 @@ export class Game {
     this.loop.simulating = true;
   }
 
+  private static readonly PROLOGUE_KEY = 'five-side.prologue-seen';
+
+  /** Has this browser shown the prologue before? (Storage may be unavailable: then it shows every time.) */
+  private prologueSeen(): boolean {
+    try {
+      return this.deps.window.localStorage.getItem(Game.PROLOGUE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  private markPrologueSeen(): void {
+    try {
+      this.deps.window.localStorage.setItem(Game.PROLOGUE_KEY, '1');
+    } catch {
+      /* private mode: nothing to remember */
+    }
+  }
+
   private chooseMenu(id: MenuItemId): void {
-    this.go(id === 'prologue' ? 'prologue' : id === 'play' ? 'setup' : id === 'teams' ? 'teams' : id === 'settings' ? 'settings' : 'howto');
+    this.go(id === 'play' ? 'setup' : id === 'teams' ? 'teams' : id === 'settings' ? 'settings' : 'howto');
   }
 
   private readonly onMenuKey = (e: KeyboardEvent): void => {
@@ -378,7 +399,7 @@ export class Game {
     this.hud.covered = mode === 'paused' || mode === 'results';
     this.tutorialHud.covered = mode !== 'playing';
     if (mode === 'playing' || mode === 'paused' || mode === 'results') {
-      this.deps.audio?.setMusicLevel(this.tutorial ? MUSIC_LEVEL.tutorial : MUSIC_LEVEL.match);
+      this.deps.audio?.setMusicLevel(this.tutorial ? MUSIC_LEVEL.lesson : MUSIC_LEVEL.off);
     }
     if (this.deps.touch) this.deps.touch.visible = mode === 'playing';
   }
