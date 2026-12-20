@@ -102,6 +102,13 @@ export class GoalkeeperAIController implements IPlayerController {
     const crossing = predictPlaneCrossing(ball, planeX, 1.8);
     const gw = this.params.pitch.goalHalfWidth;
     if (!crossing || Math.abs(crossing.z) > gw + 1.0 || crossing.y > this.params.pitch.goalHeight + 0.5) return false;
+    // A ball heading outside the post is left alone (keepers read the line, not the
+    // spin) — so a curler that bends back in has to be read again, late.
+    if (Math.abs(crossing.z) > gw + this.cfg.leaveMargin) {
+      this.shotSeenAt = -1;
+      this.position(s, self, goalX, goalSign, cmd);
+      return true;
+    }
 
     if (this.shotSeenAt < 0) {
       this.shotSeenAt = time;

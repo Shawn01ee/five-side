@@ -30,7 +30,9 @@ export class GoalkeeperSaveSystem {
     const diving = gk.action.kind === 'dive' && gk.action.phase !== 'recover';
     let ax: number, ay: number, az: number, bx: number, by: number, bz: number, radius: number;
     if (diving) {
-      const reach = this.cfg.handReach;
+      // Stretching high to the side reaches less far: the top corners are the hardest.
+      const high = clamp((gk.action.height - this.cfg.highReachFrom) / 0.8, 0, 1);
+      const reach = this.cfg.handReach * (1 - this.cfg.highReachLoss * high);
       ax = gk.position.x;
       ay = 0.35;
       az = gk.position.z;

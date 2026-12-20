@@ -34,6 +34,8 @@ export class HumanController implements IPlayerController {
   private bufferedUntil = 0;
   private heldSince = -1;
   private previewId: PlayerId | null = null;
+  /** How well the highlighted teammate lines up with the stick (1 = straight ahead). */
+  private previewAlign = 0;
   private readonly facingAim = new Vec2();
 
   constructor(
@@ -221,12 +223,24 @@ export class HumanController implements IPlayerController {
       preferId: this.previewId,
     });
     this.previewId = plan?.receiverId ?? null;
+    const mate = this.previewId !== null ? s.players[this.previewId] : undefined;
+    if (mate) {
+      const dir = aim ?? this.facingAim;
+      const dx = mate.x - self.x;
+      const dz = mate.z - self.z;
+      this.previewAlign = (dx * dir.x + dz * dir.z) / (Math.hypot(dx, dz) || 1);
+    }
   }
 
   /** Short passes go to exactly the highlighted teammate (what you see is what you get). */
   private pass(style: PassStyle, aim: Vec2 | null, andRun = false): ActionIntent {
     if (aim) this.aim.copy(aim);
-    const targetId = style === 'ground' || style === 'driven' ? this.previewId : null;
+    // Through balls also go to the highlighted runner when he is in the aimed direction;
+    // otherwise they look for the best run that way.
+    const targetId =
+      style === 'ground' || style === 'driven' || ((style === 'through' || style === 'loftedThrough') && this.previewAlign >= 0.3)
+        ? this.previewId
+        : null;
     return { kind: 'pass', style, aim: aim ? Vec2.from(this.aim) : null, targetId, andRun };
   }
 }
