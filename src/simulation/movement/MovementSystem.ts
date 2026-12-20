@@ -2,7 +2,8 @@ import { GameplayConfig } from '../../config/GameplayConfig';
 import { PhysicsConfig } from '../../config/PhysicsConfig';
 import type { MovementParams } from '../../domain/components/PlayerMovement';
 import type { Player } from '../../domain/entities/Player';
-import { Vec2, clamp, headingOf, lerp } from '../../domain/math/Vec';
+import { Vec2, clamp, headingOf, lerp, wrapAngle } from '../../domain/math/Vec';
+import { bodyHeading, bodyTurnRate, directionalSpeedFactor } from '../../domain/rules/Locomotion';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import type { PlayerAttributes } from '../../domain/models/PlayerAttributes';
 import type { PlayerCommand } from '../../domain/models/PlayerCommand';
@@ -61,7 +62,9 @@ export class MovementSystem {
   private movePlayer(player: Player, cmd: PlayerCommand, hasBall: boolean, dt: number): void {
     const action = player.action;
     const attrs = player.attributes;
-    const turnRate = this.cfg.turnRateBase + this.cfg.turnRateAgility * attrs.agility01;
+    // Quick on the spot, slower the faster he runs (a sprinter cannot pivot).
+    const standingRate = this.cfg.turnRateBase + this.cfg.turnRateAgility * attrs.agility01;
+    const turnRate = bodyTurnRate(standingRate, player.speed, speedProfile(attrs, this.cfg).sprint, this.cfg);
 
     switch (action.kind) {
       case 'tackle': {
@@ -116,6 +119,15 @@ export class MovementSystem {
     if (hasBall && !cmd.precise) speed *= cmd.speedTier === 'sprint' ? this.cfg.sprintDribbleFactor : this.cfg.dribbleSpeedFactor;
     if (action.kind === 'kick') speed *= this.cfg.kickMoveFactor;
 
+    // He runs fastest the way he is facing: sideways and backward are slower, so a sharp
+    // change of direction costs speed until the body has turned (a jockeying defender and
+    // a keeper move to their own rules; a dribbler is allowed to turn with the ball).
+    if (magnitude > 1e-4 && !cmd.precise && !player.isGoalkeeper) {
+      const off = wrapAngle(headingOf(cmd.move.x, cmd.move.z) - player.facing);
+      const factor = directionalSpeedFactor(off, this.cfg);
+      speed *= hasBall ? Math.max(factor, 0.8) : factor;
+    }
+
     if (magnitude > 1e-4) this.desired.copy(cmd.move).scale(speed / Math.max(magnitude, 1));
     else this.desired.set(0, 0);
 
@@ -143,7 +155,14 @@ export class MovementSystem {
     } else if (cmd.hasFaceTarget) {
       const fx = cmd.faceTarget.x - player.position.x;
       const fz = cmd.faceTarget.z - player.position.z;
-      if (fx * fx + fz * fz > 0.01) player.turnToward(headingOf(fx, fz), turnRate, dt);
+      if (fx * fx + fz * fz > 0.01) {
+        // Looking at something is for walking pace; at a run the body faces where it is going
+        // (a jockeying defender and a keeper keep their eyes on the ball).
+        const look = headingOf(fx, fz);
+        const free = cmd.precise || player.isGoalkeeper || player.speed < 0.35;
+        const heading = free ? look : bodyHeading(look, headingOf(player.velocity.x, player.velocity.z), player.speed, this.cfg);
+        player.turnToward(heading, turnRate, dt);
+      }
     } else {
       player.faceMovement(turnRate, dt);
     }
