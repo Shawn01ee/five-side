@@ -27,7 +27,7 @@ const player = (
     hairStyle: look.hair,
     hairColor: look.hairColor,
     preferredFoot: look.foot ?? 'right',
-    attributes: { pac: a.pac, sho: a.sho, pas: a.pas, dri: a.dri, def: a.def, sta: a.sta, ref: a.ref, han: a.han, pos: a.pos },
+    attributes: a.toValues(),
   };
 };
 

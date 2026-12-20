@@ -34,7 +34,11 @@ export const GameplayConfig = {
     accelerationPace: 5,
     braking: 20,
     turnRateBase: 8,
+    /** Turn rate added at agility 99. */
     turnRateAgility: 5,
+    /** Braking (which is what a cut is) scales with agility: this factor at 1 → at 99. */
+    brakingAgilityMin: 0.75,
+    brakingAgilityMax: 1.1,
     /** Speed multiplier while winding up or following through a kick. */
     kickMoveFactor: 0.45,
   },
@@ -56,6 +60,10 @@ export const GameplayConfig = {
    * lands it there, so it rolls, spins and collides like any other ball.
    */
   dribble: {
+    /** After the first touch the ball is still being settled for this long (receiving). */
+    receiveWindow: 0.3,
+    /** An opponent this close makes the ball contested. */
+    contestRadius: 1.1,
     loseDistance: 2.2,
     maxControlHeight: 0.6,
     /** Where the foot meets the ball, ahead of the body centre; slightly to the foot's side. */
@@ -114,9 +122,9 @@ export const GameplayConfig = {
 
   reception: {
     radiusBase: 0.72,
-    radiusDribbling: 0.18,
+    radiusFirstTouch: 0.18,
     controllableSpeedBase: 12,
-    controllableSpeedDribbling: 10,
+    controllableSpeedFirstTouch: 10,
     heavyTouchKeep: 0.38,
     kickerIgnoreTime: 0.3,
     /** Prevents rapid ownership oscillation between nearby players. */
@@ -138,6 +146,10 @@ export const GameplayConfig = {
     errorDegBest: 0.4,
     pressureErrorMultiplier: 1.35,
     orientationErrorDeg: 2.5,
+    /** Passes open up more easily than shots: only a pass this far (deg) to the strong side needs the weak foot. */
+    weakFootAngleDeg: 75,
+    /** Extra error at weak foot 1 (none at 99); see Footedness. */
+    weakFootErrorDeg: 6,
     loftedLaunchDeg: 30,
     throughLeadDistance: 3.5,
     /** Utility weights (normalised inputs 0–1). */
@@ -180,6 +192,10 @@ export const GameplayConfig = {
     finesseErrorFactor: 1.0,
     pressureErrorDeg: 2,
     orientationErrorDeg: 3,
+    /** Weak foot: a strike sharply to the strong-foot side past this angle (deg). */
+    weakFootAngleDeg: 40,
+    weakFootErrorDeg: 10,
+    weakFootPaceLoss: 0.15,
     insidePostMargin: 0.28,
     lowShotHeight: 0.22,
     highShotHeight: 1.5,
@@ -199,6 +215,9 @@ export const GameplayConfig = {
     baseChance: 0.32,
     momentumProtection: 0.14,
     tightProtection: 0.1,
+    /** A ball still being settled is easier to win; a shielded one harder. */
+    receivingBonus: 0.1,
+    shieldingProtection: 0.08,
   },
 
   goalkeeper: {
@@ -253,6 +272,9 @@ export const GameplayConfig = {
     slidesPerSecond: 0.6,
     supportSampleRadius: 3.2,
     switchHysteresis: 0.15,
+    /** Off the ball the AI sees the ball and opponents this long ago (reaction 1 → 99). */
+    perceptionDelayMax: 0.26,
+    perceptionDelayMin: 0.08,
   },
 
   match: {

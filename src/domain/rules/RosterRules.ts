@@ -22,7 +22,11 @@ export const PLAY_STYLE_NAMES: Readonly<Record<AttributePresetId, string>> = {
   speedster: '스피드',
   goalkeeper: '골키퍼',
 };
-export const ATTRIBUTE_KEYS = ['pac', 'sho', 'pas', 'dri', 'def', 'sta', 'ref', 'han', 'pos'] as const satisfies readonly (keyof AttributeValues)[];
+export const ATTRIBUTE_KEYS = ['pac', 'sho', 'pas', 'dri', 'def', 'sta', 'agi', 'cmp', 'ftc', 'wkf', 'rea', 'ref', 'han', 'pos'] as const satisfies readonly (keyof AttributeValues)[];
+/** The ratings an outfield player's editor shows (everything but the goalkeeper three). */
+export const OUTFIELD_ATTRIBUTE_KEYS = ATTRIBUTE_KEYS.slice(0, 11);
+/** Ratings added after the first release; saved rosters may lack them. */
+const LATER_KEYS = ['agi', 'cmp', 'ftc', 'wkf', 'rea'] as const;
 
 export interface RosterIssue {
   readonly level: 'error' | 'warning';
@@ -86,10 +90,33 @@ const repairKit = (raw: unknown, fallback: TeamKit): TeamKit => {
   };
 };
 
-const repairAttributes = (raw: unknown, fallback: AttributeValues): AttributeValues => {
+/**
+ * Ratings a roster saved before they existed get from the player's own style, or, for
+ * a custom player, from the ratings they already have (not from the example player).
+ */
+const laterRatings = (base: Record<keyof AttributeValues, number>, style: AttributePresetId | 'custom' | undefined): Pick<AttributeValues, (typeof LATER_KEYS)[number]> => {
+  if (style && style !== 'custom') {
+    const p = PlayerAttributes.presetValues(style);
+    return { agi: p.agi, cmp: p.cmp, ftc: p.ftc, wkf: p.wkf, rea: p.rea };
+  }
+  const avg = (a: number, b: number): number => Math.round((a + b) / 2);
+  return {
+    agi: avg(base.pac, base.dri),
+    cmp: avg(base.sho, base.pas),
+    ftc: avg(base.dri, base.pas),
+    wkf: Math.round(base.pas * 0.85),
+    rea: avg(base.def, base.pac),
+  };
+};
+
+const repairAttributes = (raw: unknown, fallback: AttributeValues, style: AttributePresetId | 'custom' | undefined): AttributeValues => {
   const r = isRecord(raw) ? raw : {};
   const out = { ...fallback } as Record<keyof AttributeValues, number>;
   for (const k of ATTRIBUTE_KEYS) out[k] = num(r[k], fallback[k], 1, 99);
+  if (isRecord(raw)) {
+    const later = laterRatings(out, style);
+    for (const k of LATER_KEYS) if (typeof r[k] !== 'number') out[k] = num(later[k], fallback[k], 1, 99);
+  }
   return out;
 };
 
@@ -107,7 +134,7 @@ const repairPlayer = (raw: unknown, fallback: PlayerSetup): PlayerSetup => {
     hairStyle: num(r.hairStyle, fallback.hairStyle, 0, 3),
     hairColor: num(r.hairColor, fallback.hairColor, 0, 4),
     preferredFoot: r.preferredFoot === 'left' || r.preferredFoot === 'right' ? r.preferredFoot : fallback.preferredFoot,
-    attributes: repairAttributes(r.attributes, fallback.attributes),
+    attributes: repairAttributes(r.attributes, fallback.attributes, style),
     ...(style ? { playStyle: style } : {}),
   };
 };
@@ -140,6 +167,5 @@ const canonical = (v: unknown): string =>
 
 /** Ratings for a play style (keeps the goalkeeper ratings sensible for keepers). */
 export const presetAttributes = (style: AttributePresetId): AttributeValues => {
-  const a = PlayerAttributes.preset(style);
-  return { pac: a.pac, sho: a.sho, pas: a.pas, dri: a.dri, def: a.def, sta: a.sta, ref: a.ref, han: a.han, pos: a.pos };
+  return PlayerAttributes.preset(style).toValues();
 };

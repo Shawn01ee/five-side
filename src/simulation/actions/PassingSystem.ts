@@ -4,6 +4,7 @@ import { Vec2, Vec3, clamp, type ReadonlyVec2 } from '../../domain/math/Vec';
 import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import type { PassStyle } from '../../domain/models/PlayerCommand';
 import type { AttackDirection, PlayerId } from '../../domain/models/Types';
+import { usesWeakFoot, weakFootPenalty } from '../../domain/rules/Footedness';
 import { nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
 import { groundSpeedForDistance, solveLofted } from '../physics/TrajectorySolver';
 import type { SimulationWorld } from '../SimulationWorld';
@@ -175,10 +176,13 @@ export class PassingSystem {
     // Execution error: skill, pressure and body orientation.
     const pas = passer.attributes.passing01;
     let errorDeg = this.cfg.errorDegWorst + (this.cfg.errorDegBest - this.cfg.errorDegWorst) * pas;
-    if (this.isPressured(passer)) errorDeg *= this.cfg.pressureErrorMultiplier;
+    if (this.isPressured(passer)) errorDeg *= 1 + (this.cfg.pressureErrorMultiplier - 1) * passer.attributes.pressureFactor;
     if (style === 'driven') errorDeg *= this.cfg.drivenErrorMultiplier;
     const misalign = 1 - (Math.cos(passer.facing) * Math.cos(heading) + Math.sin(passer.facing) * Math.sin(heading));
     errorDeg += this.cfg.orientationErrorDeg * misalign * 0.5;
+    if (usesWeakFoot(passer.facing, dx, dz, passer.identity.preferredFoot, (this.cfg.weakFootAngleDeg * Math.PI) / 180)) {
+      errorDeg += this.cfg.weakFootErrorDeg * weakFootPenalty(passer.attributes.weakFoot01);
+    }
     heading += ((errorDeg * Math.PI) / 180) * rng.gaussian() * 0.6;
 
     const lofted = style === 'lofted' || style === 'loftedThrough';

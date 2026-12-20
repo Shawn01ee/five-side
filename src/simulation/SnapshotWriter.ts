@@ -2,7 +2,7 @@ import type { Match } from '../domain/entities/Match';
 import type { MatchSnapshotState } from '../domain/models/MatchSnapshot';
 import { createPlayerSnapshot } from '../domain/models/MatchSnapshot';
 import type { PlayerId, TeamSide } from '../domain/models/Types';
-import type { TouchTimeline } from './actions/DribblingSystem';
+import type { ControlPhaseSource, TouchTimeline } from './actions/DribblingSystem';
 import type { SimulationWorld } from './SimulationWorld';
 
 export interface SnapshotExtras {
@@ -16,6 +16,8 @@ export interface SnapshotExtras {
   readonly passPreviewId?: PlayerId | null;
   /** Dribble touch timing, so the foot can be animated onto the ball. */
   readonly touches?: TouchTimeline;
+  /** The owner's control phase. */
+  readonly control?: ControlPhaseSource;
 }
 
 /**
@@ -77,6 +79,7 @@ export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, m
   ps.lastTouchSide = possession.lastTouchSide;
   ps.intendedReceiverId = possession.intendedReceiverId;
   ps.teamInPossession = possession.teamInPossession;
+  ps.phase = ps.ownerId !== null && extras.control ? extras.control.controlPhase(ps.ownerId, extras.time) : null;
 
   out.attackDirection.home = world.home.attackDirection;
   out.attackDirection.away = world.away.attackDirection;

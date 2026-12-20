@@ -2,6 +2,7 @@ import { GameplayConfig } from '../../config/GameplayConfig';
 import type { Player } from '../../domain/entities/Player';
 import { Vec3, clamp } from '../../domain/math/Vec';
 import type { SimulationWorld } from '../SimulationWorld';
+import type { ControlPhaseSource } from './DribblingSystem';
 
 /**
  * Standing and sliding tackles. Success depends on proximity of the tackling foot to
@@ -15,6 +16,7 @@ export class TacklingSystem {
   constructor(
     private readonly world: SimulationWorld,
     private readonly cfg = GameplayConfig.tackle,
+    private readonly phases: ControlPhaseSource | null = null,
   ) {
     this.resolved = new Uint8Array(world.players.length);
   }
@@ -50,8 +52,10 @@ export class TacklingSystem {
       // A dribbler at full tilt, or with the ball tight at his feet, is harder to stop.
       const momentum = clamp(owner.speed / 6.5, 0, 1) * this.cfg.momentumProtection;
       const tight = Math.hypot(ball.position.x - owner.position.x, ball.position.z - owner.position.z) < 0.45 ? this.cfg.tightProtection : 0;
+      const phase = this.phases?.controlPhase(owner.id, time) ?? null;
+      const phaseMod = phase === 'receiving' ? this.cfg.receivingBonus : phase === 'shielding' ? -this.cfg.shieldingProtection : 0;
       const chance = clamp(
-        this.cfg.baseChance + 0.5 * tackler.attributes.defending01 - 0.35 * owner.attributes.dribbling01 + (slide ? 0.08 : 0) - (behind ? 0.25 : 0) - momentum - tight,
+        this.cfg.baseChance + 0.5 * tackler.attributes.defending01 - 0.35 * owner.attributes.dribbling01 + (slide ? 0.08 : 0) - (behind ? 0.25 : 0) - momentum - tight + phaseMod,
         0.1,
         0.85,
       );

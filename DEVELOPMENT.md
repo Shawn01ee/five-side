@@ -34,7 +34,9 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 - 고정 120 Hz 스텝 + 누적기, 보간 렌더링(`GameLoop`). 프레임 정지 후 따라잡기는 12스텝으로 제한.
 - AI 결정 10 Hz(선수별 위상 분산), 팀 전술 10 Hz, 애니메이션은 매 렌더 프레임.
-- 한 스텝의 순서(`MatchCoordinator.step`): 팀 전술 → 컨트롤러 명령 → 사용자 요청(전환·압박·침투) → 페이즈 제한 → 액션 의도 → 액션 타이머(킥 임팩트 순간에 공 방출) → 이동 → 소유권·공 물리 → 규칙 → 경기 시계 → 세트피스 → 자동 전환 → 통계 → 스냅샷 → 이벤트 전달.
+- 한 스텝은 `SystemScheduler`가 이름 붙은 시스템을 등록 순서대로 실행합니다(ECS식 "시스템", `MatchCoordinator.systemOrder`로 확인):
+  팀 전술(`tactics`) → 컨트롤러 명령(`controllers`) → 사용자 요청(전환·압박·침투) → 페이즈 제한 → 액션 의도 → 액션 타이머(킥 임팩트 순간에 공 방출) → 이동 → 소유권·공 물리(`ball`) → 규칙 → 경기 시계 → 세트피스 → 자동 전환 → 통계 → 스냅샷 → 인지 기록(`perception`) → 이벤트 전달(`events`).
+  새 기능(전술 단계, 분석 등)은 `add`/`addAfter`로 정해진 자리에 끼워 넣습니다.
 - 이벤트는 스텝 끝에서만 전달되는 알림이고, 시뮬레이션의 정확성은 리스너 순서에 의존하지 않습니다.
 - 모든 난수는 시드 기반(`SeededRandom`). 렌더 프레임레이트와 무관하게 결과가 같습니다(테스트로 검증).
 - 탭이 숨겨지면 일시정지, 창 포커스를 잃으면 눌린 키를 모두 해제합니다.
@@ -120,7 +122,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 - 패스는 더 빠르고(도착 속도 7.4 m/s) 정확해졌습니다(최대 오차 7° → 4°).
 
 ### 능력치 기준
-- 사용자 요청으로 "능력치를 최고로 올렸을 때"를 기본으로 삼았습니다. 플레이 스타일 프리셋은 주특기 99, 나머지 82~97.
+- 사용자 요청으로 "능력치를 최고로 올렸을 때"를 기본으로 삼았습니다. 플레이 스타일 프리셋은 주특기 99, 나머지 82~97(약발은 70~88).
   골키퍼 프리셋은 반응·핸들링·위치선정 96~97. 직접 테스트하며 위아래로 조정할 예정입니다.
 - 기본 팀은 유명 선수 패러디 이름(호날듀·메쉬·네이마류·반다잌·노이얼 / 홀란두·손흥밍·음바뻬·라모쓰·쿠르뚜아)입니다.
   이미 저장한 팀이 있으면 그 팀이 쓰이고, 팀 에디터의 "기본값으로"로 바꿀 수 있습니다.
@@ -187,6 +189,28 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
   골대 0.2~0.5, 골망 강타·골·다이빙 선방에도 약간. 화면에만 적용되고 시뮬레이션은 건드리지 않습니다.
   설정 SHAKE로 끌 수 있고, OS의 "동작 줄이기"가 켜져 있으면 기본으로 꺼집니다.
 
+### 엔진 기반 1단계 — 스케줄러·새 능력치·볼 컨트롤 단계·인지 지연
+"ELITE FUTSAL" 계획의 1단계입니다. 플레이 느낌은 거의 그대로 두고, 이후 전술 엔진이 올라갈 바탕을 만들었습니다.
+- **시스템 스케줄러** (`SystemScheduler`): 위 "시뮬레이션 루프"의 순서를 코드로 명시. 시스템은 이름과 `update(ctx)`만 가집니다.
+- **새 능력치 5개** (모두 1~99, 팀 에디터에 AGI·CMP·FTC·WKF·REA 슬라이더, 마우스를 올리면 한국어 설명):
+
+  | 능력치 | 효과 |
+  |---|---|
+  | 민첩성 AGI | 몸 회전 속도와 방향 전환 때의 감속(컷이 날카로움). 드리블 능력치 대신 사용 |
+  | 침착성 CMP | 압박 속 패스·슛·첫 터치 오차 배율: 1이면 1.6배, 99면 0.8배(예전 고정값은 50 근처) |
+  | 퍼스트 터치 FTC | 리시브 반경, 받아낼 수 있는 공 속도(12 + 10 m/s), 첫 터치 정확도 |
+  | 약발 WKF | 주발 쪽으로 크게 꺾어 차는 슛(40° 초과)·패스(75° 초과)는 약발: 오차 증가, 슛은 속도 감소. 오른발잡이가 왼쪽 측면에서 슛하려면 안으로 접어야 합니다 (`Footedness`) |
+  | 반응 REA | AI가 공과 상대를 보는 지연: 1이면 0.26초, 99면 0.08초 |
+
+  예전에 저장한 팀은 플레이 스타일 프리셋 값으로, 커스텀 선수는 자기 능력치에서 계산한 값으로 채웁니다.
+- **볼 컨트롤 단계** (`ControlPhase`, 스냅샷 `possession.phase`): 받는 중(첫 터치 후 0.3초) / 드리블 / 홀딩(발바닥) / 실딩(C) / 경합(상대 1.1 m 이내).
+  받는 중인 공은 태클 성공 +0.1, 실딩 중인 공은 −0.08.
+- **인지 지연** (`PerceptionMemory`, `perceivedView`): 0.4초 분량의 스냅샷 기록. 공을 갖지 않은 AI는 공과 상대를
+  "반응 시간 전 위치 + 그때 속도로 연장"으로 봅니다. 꾸준한 달리기는 정확히 읽지만, 방향 전환·페인트·빠른 패스에는 그만큼 늦게 반응합니다.
+  같은 편과 자기 자신, 팀 전술, 골키퍼는 실제 상태를 봅니다.
+- 측정(CPU 대 CPU 6경기, 하프 90초, main 대비): 패스 성공률 54% → 54%, 태클 47 → 53, 슈팅 95 → 115, 골 26 → 31, 슬라이딩 성공 1 → 1.
+  1대1 득점 57%(이전 58%), 감아차기 30/36(동일), 리시브 프로브 main과 동일.
+
 ### 참고한 오픈소스 (코드 복사 없음, 아이디어만)
 
 | 프로젝트 | 라이선스 | 가져온 아이디어 |
@@ -242,7 +266,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 ## 5. 테스트 결과
 
-`npm run test` — **16개 파일, 91개 테스트 모두 통과**.
+`npm run test` — **17개 파일, 105개 테스트 모두 통과**.
 
 | 파일 | 다루는 내용 |
 |---|---|
@@ -254,6 +278,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 | Skills | 스텝오버, 치고 달리기, 드래그백, 사이드스텝, 페이크 슛, 드리븐, 패스 앤 런, 로빙 스루, 골키퍼 러시 |
 | Animation | 다리 IK: 완전히 뻗은 목표는 곧은 다리, 닿는 목표는 발목이 정확히 위치(무릎은 뒤로), 먼 목표는 그 방향으로 뻗음 |
 | Audio | 슛 세기에 따른 소리 크기, 패스·로빙 구분, 풋살 호루라기 패턴, 스냅샷에서 바운드·드리블 터치 감지, 관중 긴장도, 카메라 흔들림의 상한·감쇠·세기 비례 |
+| Foundations | 스케줄러 순서·중복 방지, 경기 파이프라인 순서, 14개 능력치, 민첩성이 높을수록 빠른 방향 전환, 퍼스트 터치 99는 19 m/s 패스를 받고 15는 튕김, 압박 속 침착성, 약발 판정과 약발 슛의 오차·속도, 볼 컨트롤 단계 전환, 인지 기록·지연 시야, 반응이 느린 수비수는 방향 전환 뒤에도 예전 경로를 따라감, 예전 팀 데이터의 새 능력치 복구 |
 | Rosters | 저장/불러오기, 손상 JSON·버전 불일치 복구, 필드별 수리, 저장소 예외, 포지션·등번호·이름 검증, 유니폼 경고 |
 
 ### 브라우저 검증 (Chrome 헤드리스, DevTools 프로토콜로 실제 키 입력)
@@ -273,20 +298,22 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 ## 7. 다음 작업 (권장 순서)
 
-1. 직접 플레이(PC·휴대폰)하며 튜닝: 능력치 기준, 압박 강도, 터치 간격, 골키퍼 1대1(`goalkeeper.closeDown*`).
-2. 슛·패스 손맛 다음 단계: 강슛 공 잔상, 소리 밸런스(실제 스피커로 들어 보며), 난이도 설정.
-3. 모션: 슬라이딩·태클·다이브·스킬 무브에도 IK, 키프레임 클립(Pixel Tennis 방식), 모션 문서(`docs/motion/`).
-4. Web Audio 효과음, 파울.
+1. ELITE FUTSAL 계획 2단계: 전술 단계 상태 기계(공격 정착·전환·수비 블록), 포메이션 3-1·2-2·4-0·1-3, 역할별 행동.
+   이어서 3 공간 분석(영향 지도, 도달 시간 가로채기) → 4 패턴(2대1, 피보 내주기, 반대 포스트, 오버랩, 3자 패스, 전환) → 5 수비·전환 → 6 기술 → 7 프리셋·난이도·플라잉 골키퍼·파울·세트피스 → 8 디버그 오버레이·분석.
+2. 직접 플레이(PC·휴대폰)하며 튜닝: 능력치 기준(새 능력치 포함), 압박 강도, 터치 간격, 골키퍼 1대1(`goalkeeper.closeDown*`), 감아차기 선방률.
+3. 소리 밸런스(실제 스피커로 들어 보며).
+4. 모션: 슬라이딩·태클·다이브·스킬 무브에도 IK, 키프레임 클립(Pixel Tennis 방식), 약발로 차는 모션, 모션 문서(`docs/motion/`).
 
 ## 8. 파일 안내
 
 | 위치 | 주요 클래스 |
 |---|---|
 | `src/application` | `Game`, `GameLoop`, `MatchCoordinator`, `MatchFactory`, `MatchStats`, `CompositionRoot`, `DefaultRosters` |
-| `src/domain` | 엔티티(`Player`, `Ball`, `Team`, `Match`), `RosterRules`, `PitchGeometry`, `TeamSetup`, 이벤트 |
+| `src/domain` | 엔티티(`Player`, `Ball`, `Team`, `Match`), `RosterRules`, `Footedness`(약발 판정), `PitchGeometry`, `TeamSetup`, 이벤트 |
 | `src/simulation/actions` | `DribblingSystem`(터치 드리블), `BallControlSystem`, `PassingSystem`, `ShootingSystem`, `TacklingSystem`, `GoalkeeperSaveSystem`, `ActionResolver`, `PossessionManager` |
 | `src/simulation/controllers` | `HumanController`(골키퍼 손 배급 포함), `AIController`, `GoalkeeperAIController`, `PlayerSwitcher` |
-| `src/simulation/ai` | `TeamTactics`, `FormationSystem`, `UtilityAI`, `GoalkeeperPrediction` |
+| `src/simulation` | `SystemScheduler`(스텝 파이프라인), `SnapshotWriter` |
+| `src/simulation/ai` | `TeamTactics`, `FormationSystem`, `UtilityAI`, `GoalkeeperPrediction`, `Perception`(인지 지연) |
 | `src/rendering` | `GameRenderer`, `PixelRenderPipeline`, `BroadcastCamera`, `DioramaCamera`, `Lighting`, `views/`(`PlayerAnimation`의 터치·발바닥 포즈, `ControlRing`) |
 | `src/presentation` | `Screens`(타이틀·메뉴·세팅·설정·도움말·일시정지·결과), `TeamEditor`, `MatchHUD`, `Minimap`, `Portrait` |
 | `src/infrastructure` | `InputManager`, `LocalRosterRepository` |
