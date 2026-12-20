@@ -2,6 +2,7 @@ import { defaultGraphicsSettings } from '../config/GraphicsConfig';
 import { PitchGeometry } from '../domain/models/PitchGeometry';
 import { InputManager } from '../infrastructure/InputManager';
 import { LocalRosterRepository, browserStore } from '../infrastructure/LocalRosterRepository';
+import { AudioManager, SilentAudio } from '../audio/AudioManager';
 import { TouchControls } from '../presentation/TouchControls';
 import { GameRenderer } from '../rendering/GameRenderer';
 import { DefaultAwayTeam, DefaultHomeTeam } from './DefaultRosters';
@@ -19,6 +20,8 @@ export const bootstrap = (win: Window, doc: Document): Game => {
   }
   const teams = { home: DefaultHomeTeam, away: DefaultAwayTeam };
   const settings = defaultGraphicsSettings();
+  // Respect the OS "reduce motion" preference for camera shake.
+  if (win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) settings.screenShake = false;
   const renderer = new GameRenderer(canvas, new PitchGeometry(), teams, settings);
   const input = new InputManager(win);
   const rosters = new LocalRosterRepository(browserStore(), teams);
@@ -26,7 +29,9 @@ export const bootstrap = (win: Window, doc: Document): Game => {
   const mobile = TouchControls.supported(win);
   if (mobile) doc.documentElement.classList.add('touch-device');
   const touch = mobile ? new TouchControls(uiRoot, input) : null;
-  const game = new Game({ window: win, document: doc, uiRoot, renderer, input, rosters, settings, touch });
+  const audio = AudioManager.supported(win) ? new AudioManager(win) : new SilentAudio();
+  audio.setVolume(settings.volume);
+  const game = new Game({ window: win, document: doc, uiRoot, renderer, input, rosters, settings, touch, audio });
   game.start();
   return game;
 };

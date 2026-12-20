@@ -16,6 +16,10 @@ export interface GraphicsSettings {
   dithering: boolean;
   lightnessWeight: number;
   quality: QualityPresetId;
+  /** Sound effects volume, 0–1. */
+  volume: number;
+  /** Camera shake on hard shots, posts and goals. */
+  screenShake: boolean;
 }
 
 export const RenderModes: Record<RenderModeId, { label: string; style: PixelStyle | null }> = {
@@ -41,6 +45,8 @@ export const defaultGraphicsSettings = (): GraphicsSettings => ({
   dithering: false,
   lightnessWeight: 1.6,
   quality: 'high',
+  volume: 0.7,
+  screenShake: true,
 });
 
 export const GraphicsLimits = {
