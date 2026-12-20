@@ -1255,6 +1255,14 @@ details.howto summary {
   color: var(--chalk);
 }
 
+/* A menu is open over the match: nothing may float over its panel. (display, not
+   visibility: the tag sets its own visibility every frame.) */
+.hud.covered .ptag,
+.hud.covered .banner,
+.hud.covered .keybar {
+  display: none;
+}
+
 .debug {
   position: absolute;
   top: 16px;
