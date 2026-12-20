@@ -1,0 +1,428 @@
+import type { Player } from '../domain/entities/Player';
+import type { IHumanInput } from '../domain/interfaces/IHumanInput';
+import type { IPlayerController } from '../domain/interfaces/IPlayerController';
+import type { KickKind, MatchSnapshot, PlayerSnapshot } from '../domain/models/MatchSnapshot';
+import { PlayerCommand } from '../domain/models/PlayerCommand';
+import type { PlayerId } from '../domain/models/Types';
+import type { MatchRuntime } from './MatchFactory';
+
+/** A player who stands where he is put: the tutorial's opponents and teammates. */
+export class IdleController implements IPlayerController {
+  readonly kind = 'ai' as const;
+  private readonly cmd = new PlayerCommand();
+  decide(): PlayerCommand {
+    return this.cmd.reset();
+  }
+  onAttach(): void {}
+  onDetach(): void {}
+}
+
+/** What the on-screen panel shows. */
+export interface TutorialInfo {
+  readonly index: number;
+  readonly total: number;
+  readonly title: string;
+  readonly body: string;
+  readonly keys: readonly string[];
+  /** 0..1 progress through the step. */
+  readonly progress: number;
+  /** The step is complete (shows the check mark before moving on). */
+  readonly done: boolean;
+  /** A short notice, e.g. "the ball went out: again". */
+  readonly notice: string | null;
+  readonly last: boolean;
+}
+
+export interface TutorialView {
+  show(info: TutorialInfo): void;
+  hide(): void;
+}
+
+/** Everything a step needs to see or place. */
+interface Scene {
+  readonly me: Player;
+  readonly mates: readonly Player[];
+  readonly foes: readonly Player[];
+  readonly halfLength: number;
+  readonly halfWidth: number;
+  place(p: Player, x: number, z: number, facing?: number): void;
+  ball(x: number, z: number, owner: Player | null): void;
+}
+
+interface Tick {
+  readonly dt: number;
+  readonly snapshot: MatchSnapshot;
+  readonly me: PlayerSnapshot;
+  readonly input: IHumanInput;
+  readonly log: StepLog;
+  readonly mem: Record<string, number>;
+}
+
+/** What happened since the step was set up. */
+interface StepLog {
+  kicks: { id: PlayerId; kind: KickKind; at: number }[];
+  passesCompleted: number;
+  kickOffTaken: boolean;
+  time: number;
+}
+
+interface StepDef {
+  readonly title: string;
+  readonly body: string;
+  readonly keys: readonly string[];
+  /** Puts players and ball where the step needs them (not for the first, kick-off step). */
+  setup?(s: Scene): void;
+  /** 0..1; reaching 1 completes the step. */
+  progress(t: Tick): number;
+  /** Set up again if the ball stops somewhere useless (a missed pass). */
+  readonly restage?: boolean;
+}
+
+const FACE_GOAL = 0;
+
+/** Seconds of the check mark before the next step. */
+const DONE_PAUSE = 1.3;
+/** Seconds a ball may lie dead before the step is staged again. */
+const STALL_SECONDS = 2.2;
+
+export const TUTORIAL_STEPS: readonly StepDef[] = [
+  {
+    title: '킥오프',
+    body: '휘슬이 울리면 S로 패스해서 경기를 시작하세요. 공을 가진 쪽이 먼저 시작합니다.',
+    keys: ['S'],
+    progress: (t) => (t.log.kickOffTaken ? 1 : 0),
+  },
+  {
+    title: '움직이기',
+    body: '방향키로 필드를 걸어 보세요. 우리 팀은 화면 오른쪽 골대를 향해 공격합니다.',
+    keys: ['← ↑ → ↓'],
+    setup(s) {
+      s.place(s.me, -s.halfLength * 0.5, 0, FACE_GOAL);
+      s.ball(s.halfLength * 0.6, s.halfWidth * 0.7, null);
+    },
+    progress: (t) => {
+      t.mem.dist = (t.mem.dist ?? 0) + t.me.speed * t.dt;
+      return Math.min(1, t.mem.dist / 8);
+    },
+  },
+  {
+    title: '대시',
+    body: '달리는 중에 E를 누르고 있으면 대시. 체력이 닳으니 필요할 때만 쓰세요.',
+    keys: ['E', '+ 방향키'],
+    setup(s) {
+      s.place(s.me, -s.halfLength * 0.8, 0, FACE_GOAL);
+      s.ball(s.halfLength * 0.6, s.halfWidth * 0.7, null);
+    },
+    progress: (t) => {
+      if (t.input.isHeld('sprint') && t.me.speed > 5.2) t.mem.run = (t.mem.run ?? 0) + t.dt;
+      return Math.min(1, (t.mem.run ?? 0) / 1.5);
+    },
+  },
+  {
+    title: '드리블',
+    body: '공을 몰고 반대편까지 가 보세요. 방향키를 놓으면 발바닥으로 공을 멈춥니다. C를 누르면 몸으로 공을 감춥니다.',
+    keys: ['← ↑ → ↓', 'C'],
+    setup(s) {
+      s.place(s.me, -s.halfLength * 0.85, 0, FACE_GOAL);
+      s.ball(s.me.position.x + 0.4, 0, s.me);
+    },
+    progress: (t) => {
+      if (t.me.hasBall) t.mem.carried = (t.mem.carried ?? 0) + t.me.speed * t.dt;
+      return Math.min(1, (t.mem.carried ?? 0) / 16);
+    },
+    restage: true,
+  },
+  {
+    title: '패스',
+    body: '동료 발밑에 노란 링이 보입니다. S를 누르면 그 선수에게 정확히 갑니다. 방향키를 누르면 그쪽 동료를 고릅니다.',
+    keys: ['S'],
+    setup(s) {
+      s.place(s.me, -s.halfLength * 0.4, 0, FACE_GOAL);
+      s.ball(s.me.position.x + 0.4, 0, s.me);
+      if (s.mates[0]) s.place(s.mates[0], s.halfLength * 0.1, s.halfWidth * 0.3, Math.PI);
+    },
+    progress: (t) => Math.min(1, t.log.passesCompleted),
+    restage: true,
+  },
+  {
+    title: '스루 패스',
+    body: '동료가 뛰어들 공간으로 W. 방향키로 가리킨 쪽으로 공이 앞서 나가서 달리는 동료가 받습니다.',
+    keys: ['W'],
+    setup(s) {
+      s.place(s.me, -s.halfLength * 0.4, 0, FACE_GOAL);
+      s.ball(s.me.position.x + 0.4, 0, s.me);
+      if (s.mates[0]) s.place(s.mates[0], s.halfLength * 0.05, -s.halfWidth * 0.55, FACE_GOAL);
+    },
+    progress: (t) => {
+      if (t.input.wasPressed('throughPass') && t.me.hasBall) t.mem.pressed = t.log.time;
+      return t.mem.pressed !== undefined && t.log.kicks.some((k) => k.kind === 'pass' && k.at >= t.mem.pressed! - 0.05) ? 1 : 0;
+    },
+    restage: true,
+  },
+  {
+    title: '로빙 패스',
+    body: 'A는 공을 띄워 수비 머리 위로 넘기는 패스. 멀리 있는 동료에게 쓰세요.',
+    keys: ['A'],
+    setup(s) {
+      s.place(s.me, -s.halfLength * 0.5, 0, FACE_GOAL);
+      s.ball(s.me.position.x + 0.4, 0, s.me);
+      if (s.mates[0]) s.place(s.mates[0], s.halfLength * 0.35, -s.halfWidth * 0.3, Math.PI);
+    },
+    progress: (t) => (t.log.kicks.some((k) => k.kind === 'lofted') ? 1 : 0),
+    restage: true,
+  },
+  {
+    title: '슛',
+    body: 'D를 누른 만큼 파워가 쌓입니다. 골대 쪽을 보고 놓으세요. 너무 세게 차면 빗나갑니다.',
+    keys: ['D'],
+    setup(s) {
+      s.place(s.me, s.halfLength - 9, 1, FACE_GOAL);
+      s.ball(s.me.position.x + 0.4, 1, s.me);
+    },
+    progress: (t) => (t.log.kicks.some((k) => k.kind === 'shot') ? 1 : 0),
+    restage: true,
+  },
+  {
+    title: '감아차기',
+    body: '측면에서 Z를 누른 채 D. 골문 먼 쪽 안쪽으로 감겨 들어갑니다. 수비를 제치고 감아 넣는 맛!',
+    keys: ['Z', '+ D'],
+    setup(s) {
+      s.place(s.me, s.halfLength - 8, s.halfWidth * 0.55, FACE_GOAL);
+      s.ball(s.me.position.x + 0.4, s.me.position.z, s.me);
+    },
+    progress: (t) => {
+      if (t.input.isHeld('modifier') && (t.input.wasPressed('shoot') || t.input.wasReleased('shoot') || t.input.isHeld('shoot'))) t.mem.curl = 1;
+      return t.mem.curl === 1 && t.log.kicks.some((k) => k.kind === 'shot') ? 1 : 0;
+    },
+    restage: true,
+  },
+  {
+    title: '스킬 무브',
+    body: 'SHIFT로 스텝오버. SHIFT와 방향키를 같이 누르면 앞(치고 달리기), 뒤(드래그백), 옆(사이드스텝).',
+    keys: ['SHIFT', '+ 방향키'],
+    setup(s) {
+      s.place(s.me, -2, 0, FACE_GOAL);
+      s.ball(s.me.position.x + 0.4, 0, s.me);
+      if (s.foes[0]) s.place(s.foes[0], 2.5, 0, Math.PI);
+    },
+    progress: (t) => {
+      if (t.input.wasPressed('skill') && t.me.hasBall) t.mem.skills = (t.mem.skills ?? 0) + 1;
+      return Math.min(1, (t.mem.skills ?? 0) / 2);
+    },
+    restage: true,
+  },
+  {
+    title: '수비',
+    body: '공을 가진 상대에게 다가가서 D로 태클. 슬라이딩(A)은 마지막 수단입니다. 뺏을 때까지 몇 번이든.',
+    keys: ['D', 'A'],
+    setup(s) {
+      const foe = s.foes[0];
+      if (!foe) return;
+      s.place(foe, 2, 0, Math.PI);
+      s.place(s.me, -4, 0, FACE_GOAL);
+      s.ball(foe.position.x - 0.35, 0, foe);
+    },
+    progress: (t) => (t.snapshot.possession.ownerSide === 'home' && t.snapshot.possession.state === 'controlled' ? 1 : 0),
+  },
+  {
+    title: '프롤로그 끝',
+    body: '준비 끝! 이제 진짜 한 판입니다. ENTER로 퀵 매치를 시작하고, ESC로 언제든 메뉴로 돌아갈 수 있어요.',
+    keys: ['ENTER'],
+    setup(s) {
+      s.place(s.me, 0, 0, FACE_GOAL);
+      s.ball(1, 0, s.me);
+    },
+    progress: () => 0,
+  },
+];
+
+/**
+ * Runs the prologue's lessons on a live match: opponents and teammates stand still, the
+ * ball is put wherever the lesson needs it, and each step is judged from the input and
+ * the match events. Call `afterStep` once after every simulation step (so one-step input
+ * edges are seen); Enter skips a lesson.
+ */
+export class TutorialDirector {
+  private readonly idle = new IdleController();
+  private index = 0;
+  private doneFor = -1;
+  private stalled = 0;
+  private notice: string | null = null;
+  private noticeUntil = 0;
+  private log: StepLog = { kicks: [], passesCompleted: 0, kickOffTaken: false, time: 0 };
+  private mem: Record<string, number> = {};
+  private finished = false;
+  private doneUntil = 0;
+  private lastProgress = 0;
+  private readonly off: Array<() => void> = [];
+
+  constructor(
+    private readonly runtime: MatchRuntime,
+    private readonly input: IHumanInput,
+    private readonly view: TutorialView,
+    private readonly onFinish: () => void,
+    private readonly steps: readonly StepDef[] = TUTORIAL_STEPS,
+  ) {
+    const events = runtime.coordinator.events;
+    this.off.push(
+      events.on('BallKicked', (e) => this.log.kicks.push({ id: e.playerId, kind: e.kind, at: this.log.time })),
+      events.on('PassCompleted', (e) => {
+        if (runtime.world.player(e.fromId).side === 'home') this.log.passesCompleted++;
+      }),
+      events.on('KickOffTaken', () => (this.log.kickOffTaken = true)),
+    );
+    this.publish();
+  }
+
+  get stepIndex(): number {
+    return this.index;
+  }
+
+  get stepCount(): number {
+    return this.steps.length;
+  }
+
+  get isFinished(): boolean {
+    return this.finished;
+  }
+
+  dispose(): void {
+    for (const f of this.off) f();
+    this.off.length = 0;
+    this.view.hide();
+  }
+
+  /** Enter: skip the lesson (or, on the last page, start the match). */
+  skip(): void {
+    if (this.finished) return;
+    if (this.index >= this.steps.length - 1) {
+      this.finished = true;
+      this.onFinish();
+    } else {
+      this.next();
+    }
+  }
+
+  afterStep(dt: number): void {
+    if (this.finished) return;
+    const { coordinator, world } = this.runtime;
+    this.log.time = coordinator.simulationTime;
+    // Nobody but the player's own man moves on his own.
+    for (const p of world.players) if (!p.isHumanControlled) p.assignController(this.idle);
+
+    const snapshot = coordinator.snapshot;
+    const step = this.steps[this.index]!;
+    const first = this.index === 0;
+
+    // The ball went out, or a goal: put the lesson back (the first lesson is the kick-off itself).
+    if (!first && coordinator.match.phase !== 'inPlay') {
+      if (coordinator.match.phase !== 'goal') this.setNotice('공이 나갔어요. 다시!');
+      if (coordinator.match.phase !== 'goal') this.stage();
+      this.publish();
+      return;
+    }
+
+    const meId = snapshot.controlledPlayerId;
+    const me = meId !== null ? snapshot.players[meId] : undefined;
+    if (!me) return;
+
+    if (this.doneFor === this.index) {
+      this.doneUntil -= dt;
+      if (this.doneUntil <= 0) this.next();
+      return;
+    }
+
+    const value = step.progress({ dt, snapshot, me, input: this.input, log: this.log, mem: this.mem });
+    // A missed pass, a ball that rolled away: try the lesson again.
+    if (step.restage && snapshot.possession.state !== 'controlled' && Math.hypot(snapshot.ball.vx, snapshot.ball.vz) < 0.5) {
+      this.stalled += dt;
+      if (this.stalled > STALL_SECONDS && value < 1) {
+        this.setNotice('다시 해 볼까요?');
+        this.stage();
+      }
+    } else {
+      this.stalled = 0;
+    }
+    if (this.noticeUntil > 0 && this.log.time > this.noticeUntil) {
+      this.notice = null;
+      this.noticeUntil = 0;
+    }
+    this.lastProgress = value;
+    if (value >= 1 && this.index < this.steps.length - 1) {
+      this.doneFor = this.index;
+      this.doneUntil = DONE_PAUSE;
+    }
+    this.publish();
+  }
+
+  // ---------------------------------------------------------------------------
+
+  private next(): void {
+    if (this.index >= this.steps.length - 1) return;
+    this.index++;
+    this.doneFor = -1;
+    this.lastProgress = 0;
+    this.notice = null;
+    this.noticeUntil = 0;
+    this.stage();
+    this.publish();
+  }
+
+  private setNotice(text: string): void {
+    this.notice = text;
+    this.noticeUntil = this.log.time + 2.5;
+  }
+
+  /** Resets the step's bookkeeping and puts everybody where it wants them. */
+  private stage(): void {
+    this.mem = {};
+    this.stalled = 0;
+    this.log.kicks.length = 0;
+    this.log.passesCompleted = 0;
+    const step = this.steps[this.index]!;
+    const { coordinator, world, pitch } = this.runtime;
+    const snapshot = coordinator.snapshot;
+    const meId = snapshot.controlledPlayerId ?? world.team('home').getOutfieldPlayers()[0]!.id;
+    const me = world.player(meId);
+    const outfield = (side: 'home' | 'away'): Player[] => world.team(side).getOutfieldPlayers();
+    const mates = outfield('home').filter((p) => p !== me);
+    const foes = outfield('away');
+    const L = pitch.halfLength;
+    const W = pitch.halfWidth;
+
+    // Everybody else parks out of the way first; the step then moves the ones it needs.
+    mates.forEach((p, i) => p.placeAt(-L * 0.9, -W * 0.8 + i * 1.2 * W * 0.7, 0));
+    foes.forEach((p, i) => p.placeAt(L * 0.9, -W * 0.8 + i * 0.5 * W, Math.PI));
+    const homeKeeper = world.team('home').getGoalkeeper();
+    const awayKeeper = world.team('away').getGoalkeeper();
+    homeKeeper?.placeAt(-L + 1, 0, 0);
+    awayKeeper?.placeAt(L - 1, 0, Math.PI);
+
+    const scene: Scene = {
+      me,
+      mates,
+      foes,
+      halfLength: L,
+      halfWidth: W,
+      place: (p, x, z, facing = 0) => p.placeAt(x, z, facing),
+      ball: (x, z, owner) => coordinator.stageBall(x, z, owner ? owner.id : null),
+    };
+    if (step.setup) step.setup(scene);
+    else coordinator.stageBall(0, 0, null);
+  }
+
+  private publish(): void {
+    const step = this.steps[this.index]!;
+    this.view.show({
+      index: this.index,
+      total: this.steps.length,
+      title: step.title,
+      body: step.body,
+      keys: step.keys,
+      progress: this.doneFor === this.index ? 1 : this.lastProgress,
+      done: this.doneFor === this.index,
+      notice: this.notice,
+      last: this.index === this.steps.length - 1,
+    });
+  }
+}
