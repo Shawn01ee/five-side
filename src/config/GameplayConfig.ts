@@ -65,7 +65,12 @@ export const GameplayConfig = {
     /** An opponent this close makes the ball contested. */
     contestRadius: 1.1,
     loseDistance: 2.2,
+    /** A knocked-on ball counts as his up to this far away, and he is "on it" again within catchRadius. */
+    knockMaxDistance: 6,
+    catchRadius: 0.9,
     maxControlHeight: 0.6,
+    /** A ball cushioned out of the air stays his while it drops, up to this height. */
+    maxOwnedHeight: 2.2,
     /** Where the foot meets the ball, ahead of the body centre; slightly to the foot's side. */
     contactAhead: 0.3,
     footSide: 0.07,
@@ -96,7 +101,6 @@ export const GameplayConfig = {
     /** Fastest the carry may move the ball toward its foot point (m/s). */
     maxCarrySpeed: 15,
     /** Pause before the next touch after a burst knock-on. */
-    knockOnInterval: 0.3,
     /** Opponents this close make the C key shield the ball on the far side. */
     shieldRadius: 1.8,
     /** Extra turn-rate multiplier when the owner steers with the ball. */
@@ -107,13 +111,16 @@ export const GameplayConfig = {
     stepOver: { windup: 0, active: 0.42, recover: 0.08 },
     dragBack: { windup: 0, active: 0.34, recover: 0.1 },
     sideStep: { windup: 0, active: 0.3, recover: 0.08 },
-    burst: { windup: 0, active: 0.55, recover: 0.05 },
+    // Lasts until he catches the knocked-on ball (DribblingSystem cancels it then).
+    burst: { windup: 0, active: 1.6, recover: 0.05 },
     fakeShot: { windup: 0.15, active: 0, recover: 0.3 },
     sideStepSpeed: 4.6,
     fakeCutSpeed: 3.4,
     burstSpeedFactor: 1.12,
-    burstKnock: 2.6,
-    burstRelease: 0.42,
+    /** The knocked-on ball leaves at this multiple of his top burst speed… */
+    burstBallFactor: 1.3,
+    /** …and runs free at most this long before dribbling resumes (he normally catches it sooner). */
+    burstFree: 1.8,
     burstStamina: 0.05,
     /** Defenders within this distance may bite on a step-over or fake shot. */
     feintRadius: 2.8,
@@ -130,6 +137,10 @@ export const GameplayConfig = {
     /** Prevents rapid ownership oscillation between nearby players. */
     possessionImmunity: 0.4,
     maxReceiveHeight: 0.75,
+    /** Chest and head control: a ball in the air up to this height is cushioned down; harder than the ground. */
+    maxAerialHeight: 1.9,
+    aerialRadiusFactor: 0.8,
+    aerialControllableFactor: 0.8,
   },
 
   passing: {

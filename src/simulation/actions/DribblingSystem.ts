@@ -5,7 +5,6 @@ import { strideLength } from '../../domain/models/Gait';
 import type { PlayerCommand } from '../../domain/models/PlayerCommand';
 import type { ControlPhase, PlayerId } from '../../domain/models/Types';
 import { speedProfile } from '../movement/MovementSystem';
-import { groundSpeedForTime } from '../physics/TrajectorySolver';
 import type { SimulationWorld } from '../SimulationWorld';
 
 type DribbleTuning = typeof GameplayConfig.dribble;
@@ -116,22 +115,21 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
     this.carries[id]!.mode = 'none';
   }
 
-  /** Pushes the ball well ahead and lets it run free for `release` seconds (burst skill). */
-  knockOn(owner: Player, dirX: number, dirZ: number, distance: number, release: number, time: number): void {
+  /**
+   * The burst's knock-on: the ball is struck ahead at `speed` (faster than he can run) and
+   * runs free while he sprints after it. He keeps possession until he is on it again (or
+   * `maxFree` seconds pass), and dribbling resumes from wherever the ball is: nothing
+   * pulls it back to him.
+   */
+  knockOn(owner: Player, dirX: number, dirZ: number, speed: number, maxFree: number, time: number): void {
     const ball = this.world.ball;
     const len = Math.hypot(dirX, dirZ) || 1;
-    const tx = owner.position.x + (dirX / len) * distance;
-    const tz = owner.position.z + (dirZ / len) * distance;
-    const dx = tx - ball.position.x;
-    const dz = tz - ball.position.z;
-    const d = Math.hypot(dx, dz);
-    const speed = clamp(groundSpeedForTime(d, release + 0.25), 0, 14);
-    this.velocity.set(d > 1e-4 ? (dx / d) * speed : 0, 0, d > 1e-4 ? (dz / d) * speed : 0);
+    this.velocity.set((dirX / len) * speed, 0, (dirZ / len) * speed);
     ball.kick(this.velocity);
     this.world.possession.recordTouch(owner.id, owner.side);
-    this.releaseUntil[owner.id] = time + release;
+    this.releaseUntil[owner.id] = time + maxFree;
     this.lastTouch[owner.id] = time;
-    this.nextTouch[owner.id] = time + release + this.cfg.knockOnInterval;
+    this.nextTouch[owner.id] = time + maxFree;
     this.carries[owner.id]!.mode = 'none';
   }
 
@@ -140,9 +138,17 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
     const cfg = this.cfg;
     const rx = ball.position.x - owner.position.x;
     const rz = ball.position.z - owner.position.z;
-    if (Math.hypot(rx, rz) > cfg.loseDistance || ball.position.y > cfg.maxControlHeight + 0.6) {
+    const dist = Math.hypot(rx, rz);
+    const knocked = time < (this.releaseUntil[owner.id] ?? 0);
+    // A knocked-on ball may run a long way ahead; he is on it again once it is within reach.
+    if (knocked && time - (this.lastTouch[owner.id] ?? 0) > 0.12 && dist < cfg.catchRadius) {
+      this.releaseUntil[owner.id] = 0;
+      // The chase is over: back to ordinary running with the ball.
+      if (owner.action.kind === 'skill' && owner.action.skillMove === 'burst') owner.cancelAction();
+    } else if (dist > (knocked ? cfg.knockMaxDistance : cfg.loseDistance) || ball.position.y > cfg.maxOwnedHeight) {
       possession.loseControl();
       this.carries[owner.id]!.mode = 'none';
+      this.releaseUntil[owner.id] = 0;
       return;
     }
     const kind = owner.action.kind;

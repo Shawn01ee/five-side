@@ -43,8 +43,9 @@ export class BallControlSystem {
       // A ball already travelling away from a player is past him: a defender beside the
       // passer cannot pluck a pass (or shot) off the kicker's foot.
       if (d > 0.05 && this.movingAway(p, dx, dz, d)) continue;
-      if (by <= this.cfg.maxReceiveHeight) {
-        const radius = this.receiveRadius(p) + (intended ? 0.15 : 0);
+      const aerial = by > this.cfg.maxReceiveHeight;
+      if (!aerial || by <= this.cfg.maxAerialHeight) {
+        const radius = this.receiveRadius(p) * (aerial ? this.cfg.aerialRadiusFactor : 1) + (intended ? 0.15 : 0);
         if (d < radius) {
           this.contenders.push(p);
           const score = d - (intended ? 0.25 : 0);
@@ -63,7 +64,48 @@ export class BallControlSystem {
     // Opponents both at the ball: a contest decided by proximity and skill.
     const rival = this.contenders.find((c) => c.side !== best!.side);
     if (rival) best = this.resolveContest(best, rival);
-    this.receive(best, commands[best.id], time);
+    if (by > this.cfg.maxReceiveHeight) this.receiveAerial(best, commands[best.id], time);
+    else this.receive(best, commands[best.id], time);
+  }
+
+  /**
+   * Chest or head control of a ball in the air (a lob, a looping cross): cushioned so that
+   * it drops in front of him and he keeps it, if it is not too hot to handle.
+   */
+  private receiveAerial(p: Player, cmd: PlayerCommand | undefined, time: number): void {
+    const { ball, possession, rng } = this.world;
+    const rel = Math.hypot(ball.velocity.x - p.velocity.x, ball.velocity.z - p.velocity.z) + Math.abs(ball.velocity.y) * 0.4;
+    const skill = p.attributes.firstTouch01;
+    const controllable = (this.cfg.controllableSpeedBase + this.cfg.controllableSpeedFirstTouch * skill) * this.cfg.aerialControllableFactor;
+    if (rel > controllable) {
+      this.deflect(p, 0.5, time);
+      return;
+    }
+    let dirX = Math.cos(p.facing);
+    let dirZ = Math.sin(p.facing);
+    const wish = cmd && cmd.touchDir.length() > 0.1 ? cmd.touchDir : cmd?.move;
+    const len = wish ? wish.length() : 0;
+    if (wish && len > 0.1) {
+      dirX = wish.x / len;
+      dirZ = wish.z / len;
+    }
+    const pressure = this.underPressure(p) ? 0.2 * p.attributes.pressureFactor : 0;
+    const quality = clamp(skill - pressure - rel / (controllable * 4), 0, 1);
+    const error = (1 - quality) * 0.5 * rng.gaussian();
+    const ex = dirX * Math.cos(error) - dirZ * Math.sin(error);
+    const ez = dirX * Math.sin(error) + dirZ * Math.cos(error);
+    // It drops onto a spot just in front of his feet (a poor touch lets it run on), timed
+    // from its height, instead of drifting wherever it was heading.
+    const ahead = 0.4 + (1 - quality) * rel * 0.1;
+    const fall = (0.4 + Math.sqrt(0.16 + 2 * 9.81 * Math.max(0.05, ball.position.y - ball.radius))) / 9.81;
+    const tx = p.position.x + p.velocity.x * fall * 0.6 + ex * ahead;
+    const tz = p.position.z + p.velocity.z * fall * 0.6 + ez * ahead;
+    this.v.set((tx - ball.position.x) / fall, -0.4, (tz - ball.position.z) / fall);
+    const hv = Math.hypot(this.v.x, this.v.z);
+    if (hv > 4) this.v.set((this.v.x * 4) / hv, -0.4, (this.v.z * 4) / hv);
+    ball.kick(this.v);
+    possession.gainControl(p.id, p.side, time);
+    this.dribbling.onGainedControl(p.id, time);
   }
 
   /** A dribbled ball that drifts closer to an opponent than to its owner can be taken. */

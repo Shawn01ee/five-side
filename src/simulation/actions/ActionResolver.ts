@@ -4,6 +4,7 @@ import { clamp, headingOf } from '../../domain/math/Vec';
 import type { KickKind, MatchSnapshot } from '../../domain/models/MatchSnapshot';
 import type { ActionIntent, PlayerCommand } from '../../domain/models/PlayerCommand';
 import type { PlayerId } from '../../domain/models/Types';
+import { speedProfile } from '../movement/MovementSystem';
 import type { SimulationWorld } from '../SimulationWorld';
 import type { DribblingSystem } from './DribblingSystem';
 import type { PassingSystem } from './PassingSystem';
@@ -146,7 +147,11 @@ export class ActionResolver {
     }
     if (!player.startSkill(intent.move, dx, dz, skills[intent.move])) return;
     if (intent.move === 'burst') {
-      this.dribbling.knockOn(player, dx, dz, skills.burstKnock, skills.burstRelease, time);
+      // Struck faster than he can run, so it leads him all the way and he chases it down.
+      const len = Math.hypot(dx, dz) || 1;
+      const along = Math.max(0, (player.velocity.x * dx + player.velocity.z * dz) / len);
+      const top = speedProfile(player.attributes, this.tuning.movement).sprint * skills.burstSpeedFactor;
+      this.dribbling.knockOn(player, dx, dz, Math.max(top * skills.burstBallFactor, along + 3.5), skills.burstFree, time);
       player.consumeStamina(skills.burstStamina);
     }
     this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.move });
