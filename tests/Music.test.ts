@@ -1,22 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { BARS, BPM, LOOP_STEPS, MusicSequencer, SCALE, STEPS_PER_BAR, STEP_SECONDS, allEvents, eventsAt } from '../src/audio/Music';
 
-const PITCHED = new Set(['bass', 'pad', 'stab', 'arp', 'lead']);
+const PITCHED = new Set(['bass', 'pad', 'choir', 'pluck', 'lead', 'cowbell']);
+
+const voicesInBars = (from: number, to: number, voice: string): number =>
+  allEvents().slice(from * STEPS_PER_BAR, to * STEPS_PER_BAR).flat().filter((e) => e.voice === voice).length;
 
 describe('Music score', () => {
-  it('is a 16-bar loop at 124 BPM of about half a minute', () => {
-    expect(BPM).toBe(124);
+  it('is a 32-bar loop at 148 BPM of about 52 seconds', () => {
+    expect(BPM).toBe(148);
     expect(LOOP_STEPS).toBe(BARS * STEPS_PER_BAR);
-    expect(LOOP_STEPS * STEP_SECONDS).toBeGreaterThan(30);
-    expect(LOOP_STEPS * STEP_SECONDS).toBeLessThan(36);
+    expect(LOOP_STEPS * STEP_SECONDS).toBeGreaterThan(50);
+    expect(LOOP_STEPS * STEP_SECONDS).toBeLessThan(56);
   });
 
-  it('every pitched note is in A natural minor', () => {
+  it('every pitched note is in E natural minor (including the bass slides)', () => {
     for (const events of allEvents()) {
       for (const e of events) {
         if (!PITCHED.has(e.voice)) continue;
         expect(e.midi).toBeDefined();
         expect(SCALE.has(e.midi! % 12)).toBe(true);
+        if (e.glideTo !== undefined) expect(SCALE.has(e.glideTo % 12)).toBe(true);
       }
     }
   });
@@ -31,21 +35,41 @@ describe('Music score', () => {
     }
   });
 
-  it('builds: a sparse intro, then four on the floor, and the hook only in the second half', () => {
-    const kicks = (bar: number): number => allEvents().slice(bar * 16, bar * 16 + 16).flat().filter((e) => e.voice === 'kick').length;
-    expect(kicks(0)).toBe(2);
-    expect(kicks(2)).toBe(4);
-    expect(kicks(12)).toBe(4);
-    const leadBars = new Set<number>();
-    allEvents().forEach((events, i) => {
-      if (events.some((e) => e.voice === 'lead')) leadBars.add(Math.floor(i / 16));
-    });
-    expect([...leadBars].sort((a, b) => a - b)).toEqual([8, 9, 10, 11, 12, 13, 14, 15]);
+  it('is built like a highlight edit: quiet intro, build, drop, break, final drop', () => {
+    expect(voicesInBars(0, 4, 'kick')).toBe(0); // intro: no drums
+    expect(voicesInBars(4, 8, 'kick')).toBeGreaterThan(0); // build: half-time kick
+    expect(voicesInBars(4, 8, 'cowbell')).toBe(0);
+    expect(voicesInBars(8, 16, 'cowbell')).toBeGreaterThan(20); // the hook of the first drop
+    expect(voicesInBars(8, 16, 'bass')).toBeGreaterThan(20);
+    expect(voicesInBars(16, 20, 'kick')).toBe(0); // break: drums out…
+    expect(voicesInBars(16, 20, 'pluck')).toBeGreaterThan(20); // …plucked arpeggio
+    expect(voicesInBars(20, 32, 'kick')).toBeGreaterThan(voicesInBars(8, 16, 'kick')); // final drop is longer
   });
 
-  it('the bass follows the chords Am, F, C, G', () => {
-    const rootAt = (bar: number): number => eventsAt(bar * 16).find((e) => e.voice === 'bass')!.midi! % 12;
-    expect([1, 2, 3, 4].map(rootAt)).toEqual([5, 0, 7, 9]); // F, C, G, A
+  it('the brass hook is only in the break (quietly) and the final drop', () => {
+    expect(voicesInBars(0, 16, 'lead')).toBe(0);
+    expect(voicesInBars(16, 20, 'lead')).toBeGreaterThan(0);
+    expect(voicesInBars(20, 32, 'lead')).toBeGreaterThan(voicesInBars(16, 20, 'lead'));
+  });
+
+  it('has a riser and an impact leading into each part', () => {
+    const bars = (voice: string): number[] => {
+      const found: number[] = [];
+      allEvents().forEach((events, i) => {
+        if (events.some((e) => e.voice === voice)) found.push(Math.floor(i / STEPS_PER_BAR));
+      });
+      return found;
+    };
+    expect(bars('riser')).toEqual([3, 7, 19]);
+    expect(bars('impact')).toEqual([0, 8, 16, 20]);
+  });
+
+  it('the 808 follows the chords Em, C, G, D and slides toward the next root', () => {
+    const bassAt = (bar: number): number => eventsAt(bar * STEPS_PER_BAR).find((e) => e.voice === 'bass')!.midi! % 12;
+    expect([8, 9, 10, 11].map(bassAt)).toEqual([4, 0, 7, 2]);
+    const slide = eventsAt(8 * STEPS_PER_BAR + 10).find((e) => e.voice === 'bass')!;
+    expect(slide.glideTo).toBeDefined();
+    expect(Math.abs(slide.glideTo! - slide.midi!)).toBeLessThanOrEqual(7);
   });
 
   it('wraps around the loop and accepts any step number', () => {
@@ -84,9 +108,9 @@ describe('Music sequencer (no gaps)', () => {
   };
 
   it('schedules every step exactly once, on a steady grid, round and round the loop', () => {
-    const seen = run(100, 0.2);
-    expect(Math.max(...seen)).toBeGreaterThan(LOOP_STEPS * 2); // went round the loop more than twice
-    expectComplete(seen, 100);
+    const seen = run(120, 0.2);
+    expect(Math.max(...seen)).toBeGreaterThan(LOOP_STEPS * 2 - 1); // went round the loop twice
+    expectComplete(seen, 120);
   });
 
   it('stays continuous with a slow timer (a tick only every second)', () => {
