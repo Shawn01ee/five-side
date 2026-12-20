@@ -3,6 +3,7 @@ import type { Player } from '../../domain/entities/Player';
 import { Vec3, clamp, lerp, type ReadonlyVec2 } from '../../domain/math/Vec';
 import type { MatchSnapshot } from '../../domain/models/MatchSnapshot';
 import type { ShotStyle } from '../../domain/models/PlayerCommand';
+import type { AerialKind } from '../../domain/models/Types';
 import { usesWeakFoot, weakFootPenalty } from '../../domain/rules/Footedness';
 import { solveStrike } from '../physics/TrajectorySolver';
 import type { SimulationWorld } from '../SimulationWorld';
@@ -25,11 +26,14 @@ export class ShootingSystem {
     private readonly cfg: ShootingTuning = GameplayConfig.shooting,
   ) {}
 
-  execute(shooter: Player, style: ShotStyle, rawPower: number, aim: ReadonlyVec2 | null, snapshot: MatchSnapshot, time: number): void {
+  execute(shooter: Player, style: ShotStyle, rawPower: number, aim: ReadonlyVec2 | null, snapshot: MatchSnapshot, time: number, aerial: AerialKind | null = null): void {
     const { ball, pitch, possession, rng, events } = this.world;
     const cfg = this.cfg;
     const goalSign = this.world.attackDirection(shooter.side);
     const goalX = goalSign * (pitch.halfLength + 0.25);
+    const air = GameplayConfig.aerial;
+    // A header cannot be curled; a volley or header is struck on the move and goes less true.
+    if (aerial === 'header' && style === 'finesse') style = 'normal';
     const power = clamp(rawPower, cfg.minPower, 1);
     const skill = shooter.attributes.shooting01;
 
@@ -87,6 +91,8 @@ export class ShootingSystem {
       speed *= 1 - cfg.weakFootPaceLoss * penalty;
     }
     if (style === 'finesse') errorDeg *= cfg.finesseErrorFactor;
+    if (aerial) errorDeg *= aerial === 'volley' ? air.volleyErrorFactor : air.headerErrorFactor;
+    if (aerial === 'header') speed *= air.headerShotSpeedFactor;
     const errorRad = (errorDeg * Math.PI) / 180;
 
     this.from.copy(ball.position);

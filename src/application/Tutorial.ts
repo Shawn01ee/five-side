@@ -47,6 +47,8 @@ interface Scene {
   readonly halfWidth: number;
   place(p: Player, x: number, z: number, facing?: number): void;
   ball(x: number, z: number, owner: Player | null): void;
+  /** Tosses the ball straight up from (x, z). */
+  toss(x: number, z: number): void;
 }
 
 interface Tick {
@@ -62,6 +64,7 @@ interface Tick {
 interface StepLog {
   kicks: { id: PlayerId; kind: KickKind; at: number }[];
   passesCompleted: number;
+  techniques: string[];
   kickOffTaken: boolean;
   time: number;
 }
@@ -197,6 +200,17 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     restage: true,
   },
   {
+    title: '발리와 헤더',
+    body: '공이 떠 있을 때는 D를 누르는 즉시 슛! 무릎 높이면 발리, 머리 높이면 헤더입니다. S는 패스, A는 로빙, Q+D는 칩. 충전 없이 타이밍이 전부예요.',
+    keys: ['D', 'S', 'A'],
+    setup(s) {
+      s.place(s.me, s.halfLength - 9, 0, FACE_GOAL);
+      s.toss(s.me.position.x + 0.95, 0);
+    },
+    progress: (t) => (t.log.techniques.some((k) => k === 'volley' || k === 'header') ? 1 : 0),
+    restage: true,
+  },
+  {
     title: '스킬 무브',
     body: 'SHIFT로 스텝오버. SHIFT와 방향키를 같이 누르면 앞(치고 달리기), 뒤(드래그백), 옆(사이드스텝).',
     keys: ['SHIFT', '+ 방향키'],
@@ -249,11 +263,12 @@ export class TutorialDirector {
   private stalled = 0;
   private notice: string | null = null;
   private noticeUntil = 0;
-  private log: StepLog = { kicks: [], passesCompleted: 0, kickOffTaken: false, time: 0 };
+  private log: StepLog = { kicks: [], passesCompleted: 0, techniques: [], kickOffTaken: false, time: 0 };
   private mem: Record<string, number> = {};
   private finished = false;
   private doneUntil = 0;
   private lastProgress = 0;
+  private wasInPlay = false;
   private readonly off: Array<() => void> = [];
 
   constructor(
@@ -270,6 +285,9 @@ export class TutorialDirector {
         if (runtime.world.player(e.fromId).side === 'home') this.log.passesCompleted++;
       }),
       events.on('KickOffTaken', () => (this.log.kickOffTaken = true)),
+      events.on('TechniqueUsed', (e) => {
+        if (runtime.world.player(e.playerId).side === 'home') this.log.techniques.push(e.technique);
+      }),
     );
     this.publish();
   }
@@ -314,23 +332,27 @@ export class TutorialDirector {
     const step = this.steps[this.index]!;
     const first = this.index === 0;
 
-    // The ball went out, or a goal: put the lesson back (the first lesson is the kick-off itself).
-    if (!first && coordinator.match.phase !== 'inPlay') {
-      if (coordinator.match.phase !== 'goal') this.setNotice('공이 나갔어요. 다시!');
-      if (coordinator.match.phase !== 'goal') this.stage();
-      this.publish();
-      return;
-    }
-
-    const meId = snapshot.controlledPlayerId;
-    const me = meId !== null ? snapshot.players[meId] : undefined;
-    if (!me) return;
-
+    // A finished lesson moves on after its pause, even through a goal celebration.
     if (this.doneFor === this.index) {
       this.doneUntil -= dt;
       if (this.doneUntil <= 0) this.next();
       return;
     }
+
+    // The ball went out, or a goal: put the lesson back (the first lesson is the kick-off itself).
+    const phase = coordinator.match.phase;
+    if (!first && phase !== 'inPlay') {
+      if (this.wasInPlay && phase !== 'goal') this.setNotice('공이 나갔어요. 다시!');
+      if (phase !== 'goal') this.stage();
+      this.wasInPlay = false;
+      this.publish();
+      return;
+    }
+    this.wasInPlay = phase === 'inPlay';
+
+    const meId = snapshot.controlledPlayerId;
+    const me = meId !== null ? snapshot.players[meId] : undefined;
+    if (!me) return;
 
     const value = step.progress({ dt, snapshot, me, input: this.input, log: this.log, mem: this.mem });
     // A missed pass, a ball that rolled away: try the lesson again.
@@ -378,6 +400,7 @@ export class TutorialDirector {
     this.mem = {};
     this.stalled = 0;
     this.log.kicks.length = 0;
+    this.log.techniques.length = 0;
     this.log.passesCompleted = 0;
     const step = this.steps[this.index]!;
     const { coordinator, world, pitch } = this.runtime;
@@ -406,6 +429,7 @@ export class TutorialDirector {
       halfWidth: W,
       place: (p, x, z, facing = 0) => p.placeAt(x, z, facing),
       ball: (x, z, owner) => coordinator.stageBall(x, z, owner ? owner.id : null),
+      toss: (x, z) => coordinator.stageBall(x, z, null, { vy: 5.6 }),
     };
     if (step.setup) step.setup(scene);
     else coordinator.stageBall(0, 0, null);

@@ -44,6 +44,8 @@ const TECHNIQUE_NAMES: Readonly<Record<Technique, string>> = {
   sideStep: '사이드스텝',
   burst: '치고 달리기',
   fakeShot: '페이크 슛',
+  volley: '발리 슛',
+  header: '헤더',
   keeperRush: '골키퍼 전진',
 };
 

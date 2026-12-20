@@ -159,7 +159,7 @@ export class MatchCoordinator {
    * Scenario setup for the tutorial and tests: ends any restart so the ball is live, and
    * puts it at (x, z), optionally already under a player's control.
    */
-  stageBall(x: number, z: number, ownerId: PlayerId | null): void {
+  stageBall(x: number, z: number, ownerId: PlayerId | null, toss: { readonly vy: number } | null = null): void {
     const { world, match, restarts, dribbling } = this.sys;
     if (match.phase !== 'inPlay') {
       match.startPlay();
@@ -168,6 +168,8 @@ export class MatchCoordinator {
     world.ball.placeAt(x, z);
     if (ownerId === null) {
       world.possession.loseControl();
+      // Tossed straight up (the volley and header lesson): it hangs in the air for a second.
+      if (toss) world.ball.kick({ x: 0, y: toss.vy, z: 0 } as never);
       return;
     }
     const owner = world.player(ownerId);

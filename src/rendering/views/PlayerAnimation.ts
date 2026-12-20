@@ -542,6 +542,24 @@ export class PlayerAnimation {
       t.knee[0] = t.knee[1] = -0.2;
       return;
     }
+    if (kick === 'header') {
+      // Lean back, then snap the head forward through the ball; knees spring, arms out for balance.
+      const p = input.progress;
+      const windup = input.phase === 'windup';
+      const back = windup ? smoothstep(0, 1, p) : 0;
+      const spring = windup ? smoothstep(0.4, 1, p) : 1 - smoothstep(0, 0.6, p);
+      t.lean = windup ? -0.3 * back : 0.4 * (1 - p);
+      t.head = windup ? -0.4 * back : 0.55 * (1 - p);
+      for (const leg of [0, 1] as const) {
+        t.thigh[leg] = 0.12 + 0.1 * spring;
+        t.knee[leg] = -0.45 * (1 - spring) - 0.1;
+        t.ankle[leg] = 0.2 * spring;
+      }
+      t.raise[0] = t.raise[1] = 0.55;
+      t.swing[0] = t.swing[1] = 0.25 * (windup ? back : 1 - p);
+      t.elbow[0] = t.elbow[1] = 0.6;
+      return;
+    }
     const power = kick === 'shot' ? 1 : kick === 'lofted' ? 0.9 : kick === 'chip' ? 0.8 : 0.7;
     const k = this.kickingLeg;
     const sup = k === 1 ? 0 : 1;

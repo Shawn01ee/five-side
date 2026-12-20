@@ -3,7 +3,7 @@ import type { Player } from '../../domain/entities/Player';
 import { Vec2, Vec3, clamp, type ReadonlyVec2 } from '../../domain/math/Vec';
 import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import type { PassStyle } from '../../domain/models/PlayerCommand';
-import type { AttackDirection, PlayerId } from '../../domain/models/Types';
+import type { AerialKind, AttackDirection, PlayerId } from '../../domain/models/Types';
 import { usesWeakFoot, weakFootPenalty } from '../../domain/rules/Footedness';
 import { nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
 import { groundSpeedForDistance, solveLofted } from '../physics/TrajectorySolver';
@@ -152,7 +152,7 @@ export class PassingSystem {
     );
   }
 
-  execute(passer: Player, style: PassStyle, aim: ReadonlyVec2 | null, targetId: PlayerId | null, snapshot: MatchSnapshot, time: number): PassPlan {
+  execute(passer: Player, style: PassStyle, aim: ReadonlyVec2 | null, targetId: PlayerId | null, snapshot: MatchSnapshot, time: number, aerial: AerialKind | null = null): PassPlan {
     const { ball, possession, rng, events } = this.world;
     let plan: PassPlan | null = null;
     if (targetId !== null) {
@@ -180,6 +180,7 @@ export class PassingSystem {
     if (style === 'driven') errorDeg *= this.cfg.drivenErrorMultiplier;
     const misalign = 1 - (Math.cos(passer.facing) * Math.cos(heading) + Math.sin(passer.facing) * Math.sin(heading));
     errorDeg += this.cfg.orientationErrorDeg * misalign * 0.5;
+    if (aerial) errorDeg *= aerial === 'volley' ? GameplayConfig.aerial.volleyErrorFactor : GameplayConfig.aerial.headerErrorFactor;
     if (usesWeakFoot(passer.facing, dx, dz, passer.identity.preferredFoot, (this.cfg.weakFootAngleDeg * Math.PI) / 180)) {
       errorDeg += this.cfg.weakFootErrorDeg * weakFootPenalty(passer.attributes.weakFoot01);
     }
@@ -194,7 +195,9 @@ export class PassingSystem {
     } else {
       const arrival =
         style === 'through' ? this.cfg.throughArrivalSpeed : style === 'driven' ? this.cfg.drivenArrivalSpeed : this.cfg.groundArrivalSpeed;
-      const speed = clamp(groundSpeedForDistance(distance, arrival) * (0.97 + 0.06 * rng.next()), this.cfg.minSpeed, this.cfg.maxSpeed);
+      // A header is nodded on rather than driven.
+      const soft = aerial === 'header' ? GameplayConfig.aerial.headerPassSpeedFactor : 1;
+      const speed = clamp(groundSpeedForDistance(distance, arrival) * (0.97 + 0.06 * rng.next()) * soft, this.cfg.minSpeed * soft, this.cfg.maxSpeed);
       this.velocity.set(Math.cos(heading) * speed, 0, Math.sin(heading) * speed);
       this.spin.set(0, 0, 0);
     }

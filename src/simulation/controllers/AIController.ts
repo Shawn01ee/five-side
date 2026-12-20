@@ -209,7 +209,8 @@ export class AIController implements IPlayerController {
 
   private tryFirstTimeShot(s: MatchSnapshot, self: PlayerSnapshot, cmd: PlayerCommand): void {
     const ballDist = Math.hypot(s.ball.x - self.x, s.ball.z - self.z);
-    if (ballDist > 1.1 || s.ball.y > 0.8 || s.possession.state === 'controlled') return;
+    // A loose ball in front of goal, on the ground or in the air (volley or header).
+    if (ballDist > 1.1 + (s.ball.y > GameplayConfig.aerial.minHeight ? 0.1 : 0) || s.ball.y > GameplayConfig.aerial.headerMaxHeight || s.possession.state === 'controlled') return;
     const dir = s.attackDirection[self.side];
     const shot = evaluateShot(s, self, dir, this.params.pitch, this.params.attributes, 9);
     if (shot.utility > 1.0 && this.params.rng.chance(0.5)) this.shoot(s, self, shot.distance, cmd);

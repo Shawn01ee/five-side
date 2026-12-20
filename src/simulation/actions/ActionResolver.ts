@@ -3,7 +3,7 @@ import type { Player } from '../../domain/entities/Player';
 import { clamp, headingOf } from '../../domain/math/Vec';
 import type { KickKind, MatchSnapshot } from '../../domain/models/MatchSnapshot';
 import type { ActionIntent, PlayerCommand } from '../../domain/models/PlayerCommand';
-import type { PlayerId } from '../../domain/models/Types';
+import type { AerialKind, PlayerId } from '../../domain/models/Types';
 import { speedProfile } from '../movement/MovementSystem';
 import type { SimulationWorld } from '../SimulationWorld';
 import type { DribblingSystem } from './DribblingSystem';
@@ -13,6 +13,9 @@ import type { ShootingSystem } from './ShootingSystem';
 /** Reach from the player's centre within which a strike connects with the ball. */
 const KICK_REACH = 1.15;
 const KICK_MAX_HEIGHT = 0.95;
+
+/** A volley or a header, from the ball's height (null: an ordinary ground kick). */
+export const aerialKindAt = (y: number, cfg = GameplayConfig.aerial): AerialKind | null => (y <= cfg.minHeight ? null : y <= cfg.volleyMaxHeight ? 'volley' : y <= cfg.headerMaxHeight ? 'header' : null);
 
 /**
  * Turns validated intents into actions and releases the ball at the strike event.
@@ -69,6 +72,10 @@ export class ActionResolver {
         const near = Math.hypot(ball.position.x - player.position.x, ball.position.z - player.position.z) < KICK_REACH + 0.2;
         // First-time kicks are allowed on a loose ball within reach.
         if (!owns && !(loose && near && possession.canTouch(player.id, time))) return;
+        // A ball in the air is struck at once (volley or header); one out of reach is not worth a swing.
+        const air = this.tuning.aerial;
+        const aerial = owns ? null : aerialKindAt(ball.position.y, air);
+        if (!owns && ball.position.y > air.headerMaxHeight) return;
         let dirX: number;
         let dirZ: number;
         let kickKind: KickKind;
@@ -78,16 +85,18 @@ export class ActionResolver {
           const goalX = this.world.attackDirection(player.side) * this.world.pitch.halfLength;
           dirX = goalX - ball.position.x;
           dirZ = (intent.aim ? Math.sign(intent.aim.z) * 1.0 : 0) - ball.position.z;
-          kickKind = intent.style === 'chip' ? 'chip' : 'shot';
-          if (player.startKick(intent, kickKind, dirX, dirZ, s.windup, s.followThrough) && intent.style !== 'normal') {
+          kickKind = aerial === 'header' ? 'header' : intent.style === 'chip' ? 'chip' : 'shot';
+          const windup = aerial ? air.windup : s.windup;
+          const follow = aerial ? air.followThrough : s.followThrough;
+          if (player.startKick(intent, kickKind, dirX, dirZ, windup, follow) && intent.style !== 'normal') {
             this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.style });
           }
         } else {
           dirX = intent.aim ? intent.aim.x : Math.cos(player.facing);
           dirZ = intent.aim ? intent.aim.z : Math.sin(player.facing);
           const lofted = intent.style === 'lofted' || intent.style === 'loftedThrough';
-          kickKind = possession.state === 'gkHeld' ? 'throw' : lofted ? 'lofted' : 'pass';
-          if (player.startKick(intent, kickKind, dirX, dirZ, p.windup, p.followThrough)) {
+          kickKind = possession.state === 'gkHeld' ? 'throw' : aerial === 'header' ? 'header' : lofted ? 'lofted' : 'pass';
+          if (player.startKick(intent, kickKind, dirX, dirZ, aerial ? air.windup : p.windup, aerial ? air.followThrough : p.followThrough)) {
             const events = this.world.events;
             if (intent.andRun) events.publish('TechniqueUsed', { playerId: player.id, technique: 'passAndRun' });
             else if (intent.style === 'driven' || intent.style === 'loftedThrough') {
@@ -169,14 +178,18 @@ export class ActionResolver {
     const dist = Math.hypot(ball.position.x - player.position.x, ball.position.z - player.position.z);
     const owns = possession.isOwner(player.id);
     const loose = possession.state === 'free' || possession.state === 'pass' || possession.state === 'shot';
-    if (dist > KICK_REACH || ball.position.y > KICK_MAX_HEIGHT) return false; // whiff
+    const air = this.tuning.aerial;
+    const aerial = owns ? null : aerialKindAt(ball.position.y, air);
+    const reach = aerial === 'header' ? air.headerReach : aerial === 'volley' ? air.volleyReach : KICK_REACH;
+    if (dist > reach || (aerial === null && ball.position.y > KICK_MAX_HEIGHT) || ball.position.y > air.headerMaxHeight) return false; // whiff
     if (!owns && !(loose && possession.canTouch(player.id, time))) return false;
 
     if (intent.kind === 'pass') {
-      this.passing.execute(player, intent.style, intent.aim, intent.targetId, snapshot, time);
+      this.passing.execute(player, intent.style, intent.aim, intent.targetId, snapshot, time, aerial);
     } else {
-      this.shooting.execute(player, intent.style, intent.power, intent.aim, snapshot, time);
+      this.shooting.execute(player, intent.style, intent.power, intent.aim, snapshot, time, aerial);
     }
+    if (aerial) this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: aerial });
     // Keep the body turned toward the kick for the follow-through.
     player.turnToward(headingOf(player.action.dirX, player.action.dirZ), 0, 0);
     return true;
