@@ -1,3 +1,4 @@
+import { MusicPlayer } from './Music';
 import type { SoundCue } from './SoundCues';
 
 /** What the game asks of its audio, so a silent stand-in works in tests and old browsers. */
@@ -7,6 +8,8 @@ export interface IGameAudio {
   setCrowd(tension: number): void;
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;
+  /** Background music loudness 0–1 (it plays continuously; screens only change its level). */
+  setMusicLevel(level: number): void;
   readonly muted: boolean;
 }
 
@@ -32,10 +35,14 @@ export class AudioManager implements IGameAudio {
   private _muted = false;
   private crowdLevel = 0.15;
   private roarUntil = 0;
+  private music: MusicPlayer | null = null;
+  private musicLevel = 1;
 
   constructor(private readonly win: Window) {
     win.addEventListener('keydown', this.unlock, { capture: true });
     win.addEventListener('pointerdown', this.unlock, { capture: true });
+    // A hidden tab is silent, and the music carries on from where it was when it returns.
+    win.document.addEventListener('visibilitychange', this.onVisibility);
   }
 
   static supported(win: Window): boolean {
@@ -54,6 +61,11 @@ export class AudioManager implements IGameAudio {
   setMuted(muted: boolean): void {
     this._muted = muted;
     this.applyMaster();
+  }
+
+  setMusicLevel(level: number): void {
+    this.musicLevel = Math.min(1, Math.max(0, level));
+    this.music?.setLevel(this.musicLevel);
   }
 
   setCrowd(tension: number): void {
@@ -143,6 +155,13 @@ export class AudioManager implements IGameAudio {
     if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
   };
 
+  private readonly onVisibility = (): void => {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.win.document.hidden) void ctx.suspend();
+    else void ctx.resume();
+  };
+
   private init(): void {
     const Ctor = (this.win as unknown as { AudioContext?: AudioContextCtor; webkitAudioContext?: AudioContextCtor }).AudioContext ??
       (this.win as unknown as { webkitAudioContext?: AudioContextCtor }).webkitAudioContext;
@@ -176,6 +195,11 @@ export class AudioManager implements IGameAudio {
     this.crowdGain.gain.value = 0.03;
     src.connect(this.crowdFilter).connect(this.crowdGain).connect(this.master);
     src.start();
+
+    // Music: starts with the first key press or touch and then never stops.
+    this.music = new MusicPlayer(ctx, this.master, buffer);
+    this.music.setLevel(this.musicLevel);
+    this.music.start();
   }
 
   private applyMaster(): void {
@@ -302,4 +326,5 @@ export class SilentAudio implements IGameAudio {
   setMuted(muted: boolean): void {
     this.muted = muted;
   }
+  setMusicLevel(): void {}
 }

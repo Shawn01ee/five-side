@@ -239,6 +239,23 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 - **볼 터치 손질**: 터치 구간의 공 경로가 부드럽게 시작(smoothstep)하던 것을 접촉 순간에 속도가 붙는 ease-out으로 바꿨습니다(차는 순간 공이 나가고 가라앉음).
   발 포즈 구간도 비대칭(접근 0.07초, 팔로스루 0.11초)으로 바꿨습니다. 슛·패스·스프린트 확인에서 공 유지율은 그대로입니다.
 
+### 프롤로그와 튜토리얼 (`Tutorial`, `PrologueScreen`, `TutorialHUD`)
+- 메인 메뉴 맨 위 **PROLOGUE**: 짧은 이야기 3장(ENTER로 넘김) → 12개 레슨. 레슨이 끝나면 ENTER로 퀵 매치가 시작됩니다.
+- 레슨: 킥오프 · 이동 · 대시 · 드리블 · 패스 · 스루 패스 · 로빙 · 슛 · 감아차기 · 스킬 무브 · 수비 · 끝. 각 레슨은 실제 입력과 경기 이벤트로 완료를 판정합니다
+  (걸은 거리, 대시 시간, 공을 가지고 간 거리, `PassCompleted`, `BallKicked`의 종류, 공을 되찾음 등).
+- 진행: `TutorialDirector`가 실제 경기를 그대로 돌리되 상대·동료는 `IdleController`로 제자리에 서 있고, 레슨마다 선수와 공을 필요한 자리에 놓습니다
+  (`MatchCoordinator.stageBall`). 공이 나가면 "공이 나갔어요. 다시!"와 함께 그 레슨을 다시 세팅하고, 놓친 패스처럼 공이 2.2초 이상 쓸모없이 멈춰 있으면 "다시 해 볼까요?"로 다시 놓습니다.
+  ENTER = 레슨 건너뛰기, ESC = 일시정지(메뉴로 나가기 가능). 패널은 메뉴가 열리면 숨겨집니다.
+
+### 배경음악 (`Music`, `MusicPlayer`)
+- 직접 만든 곡입니다(녹음·기존 곡을 쓰지 않음, 저작권 문제 없음). 124 BPM, A마이너, 16마디(약 33초) 루프. 아케이드 축구 메뉴 같은 밝고 달리는 느낌:
+  킥 4박, 오프비트 하이햇, 싱코페이션 베이스(Am–F–C–G), 킥에 맞춰 눌렸다 올라오는 코드 스탭(펌핑), 후반 8마디의 후크 멜로디, 점점 쌓이는 구성(인트로는 성김).
+- **끊기지 않게**: 악보는 데이터(`eventsAt`), 시계는 순수 시퀀서(`MusicSequencer`)입니다. 1.6초 앞까지 미리 예약하고 200 ms마다 이어 붙이므로 타이머가 느려져도(백그라운드 탭) 이어지고,
+  아주 오래 멈췄다 돌아오면 놓친 스텝을 몰아치지 않고 같은 박자 격자에 맞춰 건너뜁니다. 화면(타이틀·메뉴·이야기·레슨·일시정지)이 바뀌어도 음악은 멈추지 않고 크기만 부드럽게 바뀝니다
+  (메뉴 1.0 → 레슨 0.6 → 경기 0.38). 탭이 숨겨지면 오디오 컨텍스트를 잠시 멈췄다가 돌아오면 이어서 재생합니다.
+  브라우저 정책상 첫 키 입력·터치 뒤에 시작합니다. M은 효과음과 함께 음악도 끕니다. 소리 슬라이더가 전체 음량입니다.
+- 측정(헤드리스 Chrome, 마스터 출력 RMS 139회): 메뉴 → 이야기 → 레슨 → 일시정지를 지나는 동안 무음 구간 없음(첫 샘플만 음악 시작 직전).
+
 ### 참고한 오픈소스 (코드 복사 없음, 아이디어만)
 
 | 프로젝트 | 라이선스 | 가져온 아이디어 |
@@ -294,7 +311,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 ## 5. 테스트 결과
 
-`npm run test` — **19개 파일, 134개 테스트 모두 통과**.
+`npm run test` — **21개 파일, 155개 테스트 모두 통과**.
 
 | 파일 | 다루는 내용 |
 |---|---|
@@ -309,6 +326,8 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 | Foundations | 스케줄러 순서·중복 방지, 경기 파이프라인 순서, 14개 능력치, 민첩성이 높을수록 빠른 방향 전환, 퍼스트 터치 99는 19 m/s 패스를 받고 15는 튕김, 압박 속 침착성, 약발 판정과 약발 슛의 오차·속도, 볼 컨트롤 단계 전환, 인지 기록·지연 시야, 반응이 느린 수비수는 방향 전환 뒤에도 예전 경로를 따라감, 예전 팀 데이터의 새 능력치 복구 |
 | Tactics | 포메이션 등록·역할별 슬롯·앵커가 경기장 안, 없는 포메이션 id 복구, 팀 단계(빌드업·전진·파이널 서드와 히스테리시스, 역습·역습 아님, 역습 압박→조직된 수비, 리커버리, 세트피스·정지·루즈볼), 피보가 마지막 라인에 서되 박스 밖, 알라 폭 유지와 먼 포스트 침투, 역습 침투 2명, 낮은 블록은 기다리고 높은 블록은 압박, 1-3의 두 번째 압박수, 위험한 상대 먼저 마킹과 마크 유지, 4개 포메이션 각각 경기가 멈추지 않고 선수가 경기장을 벗어나지 않음, 같은 시드는 같은 결과 |
 | Space | 가속 반영 도착 시간(달리는 선수가 더 빠름, 반대로 달리면 더 늦음, 서 있는 선수는 짧은 거리에서도 가속 필요), 영향 지도(선수 옆은 그 선수 것, 둘 사이는 반반, 합이 1, 달리는 선수는 앞쪽을 더 차지, 범위 밖 좌표) |
+| Tutorial | 킥오프 후 다음 레슨, 이동 거리로 판정, 드리블 레슨은 공을 가진 채 시작하고 상대는 제자리, 공 가진 거리로 진행, 슛 레슨 완료, 공이 나가면 다시 세팅과 안내, 쓸모없이 멈춘 공 다시 놓기, 건너뛰기와 마지막 ENTER로 경기 시작(한 번만), 모든 레슨에 제목·설명·키 |
+| Music | 16마디 루프, 모든 음이 A마이너, 이벤트 길이·음량, 인트로→4박→후반 후크 구성, 베이스가 코드 진행을 따름, 시퀀서가 모든 스텝을 정확히 한 번씩 박자 격자에 예약(1초 타이머에서도), 긴 정지 뒤 같은 격자로 복귀, 시작 전에는 아무것도 안 함 |
 | Rosters | 저장/불러오기, 손상 JSON·버전 불일치 복구, 필드별 수리, 저장소 예외, 포지션·등번호·이름 검증, 유니폼 경고 |
 
 ### 브라우저 검증 (Chrome 헤드리스, DevTools 프로토콜로 실제 키 입력)
@@ -338,14 +357,15 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 | 위치 | 주요 클래스 |
 |---|---|
-| `src/application` | `Game`, `GameLoop`, `MatchCoordinator`, `MatchFactory`, `MatchStats`, `CompositionRoot`, `DefaultRosters` |
+| `src/application` | `Game`, `GameLoop`, `MatchCoordinator`, `MatchFactory`, `MatchStats`, `CompositionRoot`, `DefaultRosters`, `Tutorial`(프롤로그 레슨) |
 | `src/domain` | 엔티티(`Player`, `Ball`, `Team`, `Match`), `RosterRules`, `Footedness`(약발 판정), `PitchGeometry`, `TeamSetup`, 이벤트 |
 | `src/simulation/actions` | `DribblingSystem`(터치 드리블), `BallControlSystem`, `PassingSystem`, `ShootingSystem`, `TacklingSystem`, `GoalkeeperSaveSystem`, `ActionResolver`, `PossessionManager` |
 | `src/simulation/controllers` | `HumanController`(골키퍼 손 배급 포함), `AIController`, `GoalkeeperAIController`, `PlayerSwitcher` |
 | `src/simulation` | `SystemScheduler`(스텝 파이프라인), `SnapshotWriter` |
 | `src/simulation/ai` | `TeamTactics`(팀 단계 상태 기계·역할 행동·마킹), `SpaceControl`(영향 지도), `FormationSystem`, `UtilityAI`, `GoalkeeperPrediction`, `Perception`(인지 지연) |
 | `src/rendering` | `GameRenderer`, `PixelRenderPipeline`, `BroadcastCamera`, `DioramaCamera`, `Lighting`, `views/`(`PlayerAnimation`의 터치·발바닥 포즈, `ControlRing`) |
-| `src/presentation` | `Screens`(타이틀·메뉴·세팅·설정·도움말·일시정지·결과), `TeamEditor`, `MatchHUD`, `Minimap`, `Portrait` |
+| `src/audio` | `AudioManager`(효과음·크라우드), `Music`(배경음악 악보·시퀀서·합성), `SoundCues` |
+| `src/presentation` | `TutorialHUD`, `Screens`(프롤로그 이야기 포함, 타이틀·메뉴·세팅·설정·도움말·일시정지·결과), `TeamEditor`, `MatchHUD`, `Minimap`, `Portrait` |
 | `src/infrastructure` | `InputManager`, `LocalRosterRepository` |
 | `src/tools/motion-lab` | 모션 시트 캡처 도구(개발 서버 전용) |
 | `src/config` | 물리·게임플레이·카메라·그래픽 튜닝 값 |

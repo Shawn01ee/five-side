@@ -8,9 +8,12 @@ import { copyMatchSnapshot, createMatchSnapshot, type MatchSnapshot, type MatchS
 import type { InputManager, SystemCommand } from '../infrastructure/InputManager';
 import type { IRosterRepository, Rosters } from '../infrastructure/LocalRosterRepository';
 import { MatchHUD } from '../presentation/MatchHUD';
+import { TutorialHUD } from '../presentation/TutorialHUD';
+import { TutorialDirector } from './Tutorial';
 import {
   DebugOverlay,
   HowToPlayScreen,
+  PrologueScreen,
   MainMenu,
   PauseMenu,
   ResultsScreen,
@@ -27,7 +30,10 @@ import type { GameRenderer, ScreenPoint } from '../rendering/GameRenderer';
 import { GameLoop } from './GameLoop';
 import { createMatch, type MatchRuntime } from './MatchFactory';
 
-type Mode = 'title' | 'menu' | 'setup' | 'teams' | 'settings' | 'howto' | 'playing' | 'paused' | 'results';
+type Mode = 'title' | 'menu' | 'setup' | 'teams' | 'settings' | 'howto' | 'prologue' | 'playing' | 'paused' | 'results';
+
+/** Music loudness per situation: full on the menus, lower under play (it never stops). */
+const MUSIC_LEVEL = { front: 1, tutorial: 0.6, match: 0.38 } as const;
 
 export interface GameDependencies {
   readonly window: Window;
@@ -68,6 +74,9 @@ export class Game {
   private readonly editor: TeamEditor;
   private readonly settingsScreen: SettingsScreen;
   private readonly howto: HowToPlayScreen;
+  private readonly prologue: PrologueScreen;
+  private readonly tutorialHud: TutorialHUD;
+  private tutorial: TutorialDirector | null = null;
   private readonly pauseMenu: PauseMenu;
   private readonly results: ResultsScreen;
   private readonly debug: DebugOverlay;
@@ -135,6 +144,8 @@ export class Game {
     });
     this.settingsScreen = new SettingsScreen(ui, screenSettings, () => this.go('menu'));
     this.howto = new HowToPlayScreen(ui, () => this.go('menu'));
+    this.prologue = new PrologueScreen(ui, () => this.startTutorial(), () => this.go('menu'));
+    this.tutorialHud = new TutorialHUD(ui);
     this.pauseMenu = new PauseMenu(ui, { onResume: () => this.resume(), onRestart: () => this.restart(), onQuit: () => this.toMenu() }, pauseSettings);
     // A rematch is a fresh match (new seed) with the same choices.
     this.results = new ResultsScreen(ui, { onRematch: () => this.startMatch(this.choice), onMenu: () => this.toMenu() });
@@ -184,6 +195,8 @@ export class Game {
         return this.settingsScreen;
       case 'howto':
         return this.howto;
+      case 'prologue':
+        return this.prologue;
       case 'paused':
         return this.pauseMenu;
       case 'results':
@@ -195,8 +208,10 @@ export class Game {
 
   /** Front-end screens (everything outside a match). */
   private go(mode: Exclude<Mode, 'playing' | 'paused' | 'results'>): void {
-    for (const s of [this.title, this.menu, this.setup, this.editor, this.settingsScreen, this.howto]) s.close();
+    for (const s of [this.title, this.menu, this.setup, this.editor, this.settingsScreen, this.howto, this.prologue]) s.close();
+    this.endTutorial();
     this.mode = mode;
+    this.deps.audio?.setMusicLevel(MUSIC_LEVEL.front);
     if (mode === 'settings') this.syncSettings();
     this.screenFor(mode)?.open();
     this.deps.renderer.setView('diorama');
@@ -205,10 +220,16 @@ export class Game {
   }
 
   private chooseMenu(id: MenuItemId): void {
-    this.go(id === 'play' ? 'setup' : id === 'teams' ? 'teams' : id === 'settings' ? 'settings' : 'howto');
+    this.go(id === 'prologue' ? 'prologue' : id === 'play' ? 'setup' : id === 'teams' ? 'teams' : id === 'settings' ? 'settings' : 'howto');
   }
 
   private readonly onMenuKey = (e: KeyboardEvent): void => {
+    if (this.mode === 'playing' && this.tutorial && e.code === 'Enter' && !e.repeat) {
+      this.tutorial.skip();
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (this.mode === 'playing' || e.repeat) return;
     const t = e.target;
     const typing = t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement;
@@ -265,6 +286,7 @@ export class Game {
 
   private startMatch(choice: MatchChoice): void {
     this.choice = choice;
+    this.endTutorial();
     this.replaceRuntime(
       createMatch({
         home: this.teams.home,
@@ -275,12 +297,38 @@ export class Game {
       }),
     );
     this.deps.renderer.setSession(choice.session);
-    for (const s of [this.title, this.menu, this.setup, this.editor, this.settingsScreen, this.howto]) s.close();
+    for (const s of [this.title, this.menu, this.setup, this.editor, this.settingsScreen, this.howto, this.prologue]) s.close();
     this.results.close();
     this.pauseMenu.close();
     this.hud.visible = true;
     this.deps.renderer.setView('broadcast');
     this.setMode('playing');
+  }
+
+  /** The prologue's lessons: a live match with everybody standing still but you. */
+  private startTutorial(): void {
+    this.endTutorial();
+    const runtime = createMatch({
+      home: this.teams.home,
+      away: this.teams.away,
+      human: { side: 'home', input: this.deps.input, directionMapper: this.deps.renderer.broadcast },
+      seed: 2024,
+      halfDurationSeconds: 3600,
+    });
+    this.replaceRuntime(runtime);
+    this.deps.renderer.setSession('night');
+    for (const s of [this.title, this.menu, this.setup, this.editor, this.settingsScreen, this.howto, this.prologue]) s.close();
+    this.results.close();
+    this.pauseMenu.close();
+    this.hud.visible = true;
+    this.deps.renderer.setView('broadcast');
+    this.tutorial = new TutorialDirector(runtime, this.deps.input, this.tutorialHud, () => this.startMatch(this.choice));
+    this.setMode('playing');
+  }
+
+  private endTutorial(): void {
+    this.tutorial?.dispose();
+    this.tutorial = null;
   }
 
   private toMenu(): void {
@@ -292,6 +340,11 @@ export class Game {
   }
 
   private restart(): void {
+    if (this.tutorial) {
+      this.pauseMenu.close();
+      this.startTutorial();
+      return;
+    }
     this.runtime.coordinator.restartMatch();
     this.runtime.coordinator.resume();
     copyMatchSnapshot(this.runtime.coordinator.snapshot, this.previous);
@@ -323,6 +376,10 @@ export class Game {
     this.deps.input.enabled = mode === 'playing';
     this.loop.simulating = mode !== 'paused';
     this.hud.covered = mode === 'paused' || mode === 'results';
+    this.tutorialHud.covered = mode !== 'playing';
+    if (mode === 'playing' || mode === 'paused' || mode === 'results') {
+      this.deps.audio?.setMusicLevel(this.tutorial ? MUSIC_LEVEL.tutorial : MUSIC_LEVEL.match);
+    }
     if (this.deps.touch) this.deps.touch.visible = mode === 'playing';
   }
 
@@ -376,6 +433,7 @@ export class Game {
     if (this.mode === 'playing') this.deps.input.beginStep();
     copyMatchSnapshot(this.runtime.coordinator.snapshot, this.previous);
     this.runtime.coordinator.step(dt);
+    if (this.mode === 'playing') this.tutorial?.afterStep(dt);
     // The attract match behind the menus loops forever.
     const front = this.mode !== 'playing' && this.mode !== 'paused' && this.mode !== 'results';
     if (front && this.runtime.coordinator.match.phase === 'fullTime') this.runtime.coordinator.restartMatch();

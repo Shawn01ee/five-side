@@ -5,6 +5,7 @@ import type { TeamSetup } from '../domain/models/TeamSetup';
 import type { TeamSide } from '../domain/models/Types';
 import { ROLE_NAMES } from '../domain/rules/RosterRules';
 import type { SideStats } from '../application/MatchStats';
+import { TUTORIAL_STEPS } from '../application/Tutorial';
 import { el, hex } from './dom';
 import { portraitImg } from './Portrait';
 
@@ -144,7 +145,7 @@ export class TitleScreen extends Screen {
 // Main menu
 // ---------------------------------------------------------------------------
 
-export type MenuItemId = 'play' | 'teams' | 'settings' | 'howto';
+export type MenuItemId = 'prologue' | 'play' | 'teams' | 'settings' | 'howto';
 
 export interface MainMenuContext {
   readonly teams: () => Readonly<Record<TeamSide, TeamSetup>>;
@@ -154,6 +155,7 @@ export interface MainMenuContext {
 }
 
 const MENU_ITEMS: ReadonlyArray<readonly [MenuItemId, string, string]> = [
+  ['prologue', 'PROLOGUE', '처음이라면 여기서. 이야기와 함께 이동·드리블·패스·슛을 직접 해 보며 배웁니다.'],
   ['play', 'QUICK MATCH', '친구들과 CPU를 상대로 한 판. 전후반, 하프타임, 결과까지.'],
   ['teams', 'EDIT TEAMS', '친구 이름, 등번호, 포지션, 외모와 능력치를 넣고 저장합니다.'],
   ['settings', 'SETTINGS', '픽셀 렌더링, 카메라, 그래픽 품질.'],
@@ -230,7 +232,12 @@ export class MainMenu extends Screen {
     void side.offsetWidth;
     side.style.animation = '';
     const teams = this.ctx.teams();
-    if (id === 'play') {
+    if (id === 'prologue') {
+      side.append(el('h3', '', 'LESSONS'));
+      const ol = el('ol', 'ms-lessons');
+      for (const s of TUTORIAL_STEPS.slice(0, -1)) ol.append(el('li', '', s.title));
+      side.append(ol, el('p', 'ms-note', '언제든 ESC로 멈추고, ENTER로 건너뛸 수 있습니다.'));
+    } else if (id === 'play') {
       side.append(el('h3', '', 'TONIGHT'));
       const vs = el('div', 'ms-teams');
       for (const s of ['home', 'away'] as const) {
@@ -242,7 +249,7 @@ export class MainMenu extends Screen {
       }
       const ul = el('ul');
       for (const [b, text] of [
-        ['5 VS 5', '골키퍼 1 + 필드 4, 1-2-1 다이아몬드'],
+        ['5 VS 5', '골키퍼 1 + 필드 4, 포메이션은 팀 에디터에서'],
         ['40 × 20 M', '인조잔디 풋살장, 오프사이드 없음'],
         ['3분 × 2', '하프타임에 진영 교체 (준비 화면에서 변경)'],
       ] as const) {
@@ -613,3 +620,76 @@ export class DebugOverlay {
 
 /** Position labels used across screens. */
 export const roleLabel = (role: keyof typeof ROLE_NAMES): string => ROLE_NAMES[role];
+
+// ---------------------------------------------------------------------------
+// Prologue story
+// ---------------------------------------------------------------------------
+
+const PROLOGUE_PAGES: ReadonlyArray<readonly [string, string]> = [
+  ['금요일 밤, 비가 막 그친 동네 풋살장.', '젖은 인조잔디 위로 투광등이 하나둘 켜진다.'],
+  ['낡은 공 하나, 다섯 명이면 충분하다.', '오늘은 친구들과 한 판. 한판 FC의 유니폼을 입었다.'],
+  ['"몸부터 풀자. 하나씩 차근차근."', '코치가 휘슬을 목에 건다. 킥오프까지, 필요한 건 다 알려 줄게.'],
+];
+
+/** The story before the lessons: a few lines over the night pitch, ENTER to turn the page. */
+export class PrologueScreen extends Screen {
+  private page = 0;
+  private readonly line = el('h2', 'pr-line');
+  private readonly sub = el('p', 'pr-sub');
+  private readonly dots = el('div', 'pr-dots');
+
+  constructor(
+    parent: HTMLElement,
+    private readonly onDone: () => void,
+    private readonly onBack: () => void,
+  ) {
+    super(parent, 'fe prologue');
+    const box = el('div', 'pr-box');
+    const keys = el('div', 'fe-keys');
+    for (const [k, label] of [
+      ['ENTER', '다음'],
+      ['ESC', '메뉴로'],
+    ] as const) {
+      const s = el('span');
+      s.append(el('kbd', '', k), label);
+      keys.append(s);
+    }
+    box.append(el('span', 'pr-tag', 'PROLOGUE'), this.line, this.sub, this.dots);
+    this.root.append(el('div', 'fe-shade'), box, keys);
+    this.root.addEventListener('click', () => this.advance());
+  }
+
+  override open(): void {
+    super.open();
+    this.page = 0;
+    this.render();
+  }
+
+  override key(code: string): boolean {
+    if (code === 'Enter' || code === 'Space') this.advance();
+    else if (code === 'Escape') this.onBack();
+    else return false;
+    return true;
+  }
+
+  private advance(): void {
+    if (this.page >= PROLOGUE_PAGES.length - 1) {
+      this.onDone();
+      return;
+    }
+    this.page++;
+    this.render();
+  }
+
+  private render(): void {
+    const [line, sub] = PROLOGUE_PAGES[this.page]!;
+    this.line.textContent = line;
+    this.sub.textContent = sub;
+    for (const node of [this.line, this.sub]) {
+      node.style.animation = 'none';
+      void node.offsetWidth;
+      node.style.animation = '';
+    }
+    this.dots.replaceChildren(...PROLOGUE_PAGES.map((_, i) => el('i', i === this.page ? 'now' : i < this.page ? 'on' : '')));
+  }
+}

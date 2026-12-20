@@ -1476,3 +1476,206 @@ details.howto summary {
   letter-spacing: -0.06em;
   white-space: nowrap;
 }
+
+/* ---- Prologue lessons ------------------------------------------------------- */
+
+.tut {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(540px, calc(100vw - 340px), 92vw);
+  min-width: 300px;
+  padding: 10px 14px 12px;
+  background: #091013e6;
+  border: 2px solid var(--deep);
+  box-shadow: 0 4px 0 var(--ink);
+  pointer-events: none;
+  z-index: 25;
+}
+
+.tut.covered {
+  display: none;
+}
+
+.tut-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 700 11px var(--display);
+  letter-spacing: 0.12em;
+}
+
+.tut-tag {
+  color: var(--sky);
+}
+
+.tut-count {
+  color: var(--mute);
+}
+
+.tut-dots {
+  display: flex;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.tut-dots i {
+  width: 8px;
+  height: 8px;
+  background: var(--deep);
+}
+
+.tut-dots i.on {
+  background: var(--sky);
+}
+
+.tut-dots i.now {
+  background: var(--ball);
+}
+
+.tut-title {
+  display: block;
+  margin: 6px 0 2px;
+  font: 700 22px var(--hangul);
+  color: var(--ball);
+  text-shadow: 0 2px 0 var(--ink);
+}
+
+.tut-body {
+  margin: 0;
+  font: 400 16px/1.4 var(--hangul);
+  color: var(--chalk);
+}
+
+.tut-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 6px;
+}
+
+.tut-bar {
+  height: 6px;
+  background: var(--deep);
+}
+
+.tut-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--sky);
+  transition: width 0.12s;
+}
+
+.tut.done {
+  border-color: var(--sky);
+}
+
+.tut.done .tut-bar i {
+  background: var(--ball);
+}
+
+.tut-notice {
+  min-height: 0;
+  height: 0;
+  overflow: hidden;
+  font: 700 15px var(--hangul);
+  color: var(--sky);
+  opacity: 0;
+}
+
+.tut-notice.show {
+  height: auto;
+  min-height: 20px;
+  margin-top: 6px;
+  opacity: 1;
+  animation: fadeUp 0.2s;
+}
+
+.tut.last .tut-skip {
+  color: var(--ball);
+}
+
+.tut-skip {
+  display: block;
+  margin-top: 6px;
+  text-align: right;
+  font: 500 14px var(--data);
+  color: var(--mute);
+}
+
+/* ---- Prologue story --------------------------------------------------------- */
+
+.prologue {
+  justify-content: center;
+  cursor: pointer;
+}
+
+.pr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: min(760px, 90vw);
+  padding: 22px 34px 20px;
+  text-align: center;
+  background: #091013d9;
+  border: 2px solid var(--deep);
+  box-shadow: 0 5px 0 var(--ink);
+}
+
+.pr-tag {
+  font: 700 13px var(--display);
+  letter-spacing: 0.3em;
+  color: var(--sky);
+}
+
+.pr-line {
+  margin: 0;
+  font: 700 clamp(22px, 3.4vw, 38px) / 1.35 var(--hangul);
+  color: var(--chalk);
+  text-shadow: 0 3px 0 var(--ink);
+  animation: fadeUp 0.5s both;
+}
+
+.pr-sub {
+  margin: 0;
+  font: 400 clamp(15px, 2vw, 20px) / 1.5 var(--hangul);
+  color: #c4d2d2;
+  animation: fadeUp 0.5s 0.25s both;
+}
+
+.pr-dots {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pr-dots i {
+  width: 10px;
+  height: 10px;
+  background: var(--deep);
+}
+
+.pr-dots i.on {
+  background: var(--sky);
+}
+
+.pr-dots i.now {
+  background: var(--ball);
+}
+
+.ms-lessons {
+  margin: 0 0 10px;
+  padding-left: 22px;
+  columns: 2;
+  font: 400 15px/1.6 var(--hangul);
+  color: var(--chalk);
+}
+
+.ms-note {
+  margin: 0;
+  font: 400 14px var(--hangul);
+  color: var(--mute);
+}

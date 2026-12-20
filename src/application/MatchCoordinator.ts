@@ -155,6 +155,26 @@ export class MatchCoordinator {
   }
 
   /** The order in which the simulation systems run each step. */
+  /**
+   * Scenario setup for the tutorial and tests: ends any restart so the ball is live, and
+   * puts it at (x, z), optionally already under a player's control.
+   */
+  stageBall(x: number, z: number, ownerId: PlayerId | null): void {
+    const { world, match, restarts, dribbling } = this.sys;
+    if (match.phase !== 'inPlay') {
+      match.startPlay();
+      restarts.complete();
+    }
+    world.ball.placeAt(x, z);
+    if (ownerId === null) {
+      world.possession.loseControl();
+      return;
+    }
+    const owner = world.player(ownerId);
+    world.possession.gainControl(ownerId, owner.side, this.time);
+    dribbling.onGainedControl(ownerId, this.time);
+  }
+
   get systemOrder(): readonly string[] {
     return this.scheduler.order;
   }
