@@ -51,9 +51,15 @@ describe('Controller switching (polymorphism)', () => {
     run(0.02);
     input.release('shortPass');
     run(0.5);
+    // Hand the ball to a CPU player in midfield (no need to wait for a turnover).
+    const w = runtime.world;
+    const carrier = w.team('away').getOutfieldPlayers()[0]!;
+    carrier.placeAt(2, 3, Math.PI);
+    w.ball.placeAt(1.7, 3);
+    w.possession.gainControl(carrier.id, 'away', c.simulationTime);
     let switched = false;
     for (let i = 0; i < 40 && !switched; i++) {
-      run(0.25);
+      run(0.1);
       if (c.snapshot.possession.teamInPossession !== 'away') continue;
       const before = c.snapshot.controlledPlayerId;
       input.hold('shortPass');

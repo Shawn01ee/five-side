@@ -36,7 +36,7 @@ const steer = (m: HumanMatch, keys: ControlAction[], seconds: number, each: () =
   m.input.release(...keys);
 };
 
-describe('Close-control dribbling', () => {
+describe('Close-control dribbling (foot-driven carry)', () => {
   it('keeps the ball at the feet through a zig-zag without losing it', () => {
     const { m, owner } = setUp();
     let max = 0;
@@ -90,6 +90,22 @@ describe('Close-control dribbling', () => {
     });
     expect(sprint / sprintN).toBeGreaterThan((jog / jogN) * 1.3);
     expect(m.runtime.world.possession.ownerId).toBe(owner.id);
+  });
+
+  it('keeps the ball through a sharp turn at full sprint', () => {
+    const { m, owner } = setUp(35);
+    m.input.hold('right', 'sprint');
+    m.run(1.0);
+    m.input.release('right');
+    m.input.hold('left');
+    let max = 0;
+    for (let i = 0; i < 120; i++) {
+      m.run(DT);
+      max = Math.max(max, relBall(m, owner).d);
+    }
+    m.input.release('left', 'sprint');
+    expect(m.runtime.world.possession.ownerId).toBe(owner.id);
+    expect(max).toBeLessThan(0.9);
   });
 
   it('C shields the ball on the far side from a nearby opponent', () => {

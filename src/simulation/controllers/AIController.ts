@@ -229,19 +229,24 @@ export class AIController implements IPlayerController {
         cmd.precise = goalSide && pace < 2.2 && ballDist > 1.3;
       }
       const def = this.params.attributes.defending01;
-      const loose = Math.hypot(ball.x - carrier.x, ball.z - carrier.z) > 0.55;
+      // Only a touch that really runs away from the feet is worth diving in on.
+      const loose = Math.hypot(ball.x - carrier.x, ball.z - carrier.z) > 0.85;
       if (time >= this.nextTackleAt && ballDist < this.cfg.tackleRange + 0.1 && self.action === 'none') {
         this.nextTackleAt = time + this.cfg.tackleCooldown * (0.8 + 0.5 * this.params.rng.next());
-        if (this.params.rng.chance((loose ? 0.55 : 0.25) + 0.35 * def)) cmd.action = { kind: 'tackle', style: 'standing' };
+        if (this.params.rng.chance((loose ? 0.5 : 0.18) + 0.25 * def)) cmd.action = { kind: 'tackle', style: 'standing' };
       } else if (
+        // Futsal defends on its feet: a slide is a rare last resort, only when beaten
+        // (not goal-side) by a runner close to our goal, and never from behind.
         time >= this.nextTackleAt &&
-        carrier &&
-        ballDist > 1.3 &&
-        ballDist < 2.2 &&
-        Math.hypot(carrier.vx, carrier.vz) > 3 &&
-        this.params.rng.chance(0.04)
+        !goalSide &&
+        ballDist > 1.2 &&
+        ballDist < 2.0 &&
+        pace > 3 &&
+        Math.hypot(carrier.x - ownGoalX, carrier.z) < this.cfg.slideZone &&
+        (ball.x - self.x) * Math.cos(carrier.facing) + (ball.z - self.z) * Math.sin(carrier.facing) < 0.3 &&
+        this.params.rng.chance(this.cfg.slidesPerSecond / 120) // press() runs every 120 Hz step
       ) {
-        this.nextTackleAt = time + this.cfg.tackleCooldown * 2;
+        this.nextTackleAt = time + this.cfg.tackleCooldown * 3;
         cmd.action = { kind: 'tackle', style: 'slide' };
       }
       return;

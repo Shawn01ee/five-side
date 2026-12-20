@@ -71,12 +71,14 @@ export class BallControlSystem {
     const { ball, possession, players } = this.world;
     if (possession.isOwnerImmune(time) || ball.position.y > this.cfg.maxReceiveHeight) return;
     const ownerDist = Math.hypot(ball.position.x - owner.position.x, ball.position.z - owner.position.z);
+    // A carried ball (within the touch envelope) can only be won with a tackle, not by standing near it.
+    if (ownerDist < 0.8) return;
     for (const p of players) {
       if (p.side === owner.side || !possession.canTouch(p.id, time)) continue;
       const kind = p.action.kind;
       if (kind === 'dive' || kind === 'stumble' || kind === 'slide' || kind === 'tackle') continue;
       const d = Math.hypot(ball.position.x - p.position.x, ball.position.z - p.position.z);
-      if (d < this.receiveRadius(p) * 0.85 && d < ownerDist - 0.15) {
+      if (d < this.receiveRadius(p) * 0.85 && d < ownerDist - 0.3) {
         this.receive(p, commands[p.id], time);
         return;
       }

@@ -1,6 +1,7 @@
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { Player } from '../../domain/entities/Player';
-import { Vec3, clamp, lerp } from '../../domain/math/Vec';
+import { Vec3, clamp, lerp, smoothstep } from '../../domain/math/Vec';
+import { strideLength } from '../../domain/models/Gait';
 import type { PlayerCommand } from '../../domain/models/PlayerCommand';
 import type { PlayerId } from '../../domain/models/Types';
 import { speedProfile } from '../movement/MovementSystem';
@@ -9,14 +10,7 @@ import type { SimulationWorld } from '../SimulationWorld';
 
 type DribbleTuning = typeof GameplayConfig.dribble;
 type MovementTuning = typeof GameplayConfig.movement;
-
-/** Where a held ball should sit this step, and how firmly. */
-interface CarryTarget {
-  dirX: number;
-  dirZ: number;
-  lead: number;
-  grip: number;
-}
+type SkillTuning = typeof GameplayConfig.skills;
 
 /** Read-only touch timing, for animation (the foot swings to meet each touch). */
 export interface TouchTimeline {
@@ -24,69 +18,83 @@ export interface TouchTimeline {
   lastTouchAt(id: PlayerId): number;
 }
 
+type CarryMode = 'none' | 'run' | 'hold' | 'freeze' | 'skill';
+
 /**
- * Close control by touches (the stride rhythm of real dribbling).
+ * One foot-driven segment of the ball's path, relative to the body: from `start` to
+ * `end` over `period` seconds, with a forward push of `push` metres at mid-segment.
+ */
+interface Carry {
+  mode: CarryMode;
+  t0: number;
+  period: number;
+  sx: number;
+  sz: number;
+  ex: number;
+  ez: number;
+  dx: number;
+  dz: number;
+  push: number;
+}
+
+const newCarry = (): Carry => ({ mode: 'none', t0: 0, period: 1, sx: 0, sz: 0, ex: 0, ez: 0, dx: 1, dz: 0, push: 0 });
+
+/**
+ * Close control — the carry.
  *
- * The ball is never attached to the player. Each touch kicks it so that, rolling with
- * the normal ball friction, it arrives just in front of where the body will be when the
- * next touch is due: on a jog that is every ~0.4 s, sprinting every ~0.6 s with a longer
- * push. Between touches the ball rolls freely, so a defender who gets a foot to it can
- * take it. Turning re-touches the ball at once whenever it is within reach, so the ball
- * goes where the stick points without being dragged on a string.
+ * While a player has the ball, its path relative to his body is driven by his feet. A
+ * touch starts a segment: the foot pushes the ball ahead (it runs a little faster than
+ * the body), then the body catches it up so it is back at the foot for the next touch —
+ * one touch per stride at a jog, every second stride sprinting with a longer push. The
+ * ball therefore always stays at the feet, and every change in its motion is a visible
+ * touch: turning re-touches it at once in the new direction, letting go of the stick
+ * stops it under the sole, and the C key shields it on the far side of a challenger.
+ * Skill moves have their own foot paths (the drag-back rolls it back under the sole, the
+ * side-step pushes it with the outside of the foot).
  *
- * Standing still, the sole rests on the ball. The C key keeps touches short and, with an
- * opponent close, shields the ball on the far side of the body. A kick's backswing and
- * the skill moves hold the ball at a carry point instead.
- *
- * (Touch planning after the open-source GameplayFootball engine's ball-control vector,
- * reimplemented for this game's physics.)
+ * The ball is never teleported: each step its velocity is set so the ordinary physics
+ * step lands it on the foot path, so it rolls, spins and collides like any other ball,
+ * and a tackle or a pass simply takes over from there.
  */
 export class DribblingSystem implements TouchTimeline {
+  private readonly carries: Carry[];
   private readonly nextTouch: Float64Array;
   private readonly lastTouch: Float64Array;
-  private readonly lastDirX: Float64Array;
-  private readonly lastDirZ: Float64Array;
   private readonly releaseUntil: Float64Array;
-  /** 1 while the stick was released and the ball still needs a stopping touch. */
-  private readonly stopPending: Uint8Array;
   private readonly velocity = new Vec3();
-  private readonly target: CarryTarget = { dirX: 1, dirZ: 0, lead: 0.3, grip: 10 };
   private readonly cutCos: number;
 
   constructor(
     private readonly world: SimulationWorld,
     private readonly cfg: DribbleTuning = GameplayConfig.dribble,
     private readonly movement: MovementTuning = GameplayConfig.movement,
+    private readonly skills: SkillTuning = GameplayConfig.skills,
   ) {
     const n = world.players.length;
-    this.nextTouch = new Float64Array(n);
+    this.carries = Array.from({ length: n }, newCarry);
+    this.nextTouch = new Float64Array(n).fill(99);
     this.lastTouch = new Float64Array(n).fill(-1);
-    this.lastDirX = new Float64Array(n).fill(1);
-    this.lastDirZ = new Float64Array(n);
     this.releaseUntil = new Float64Array(n);
-    this.stopPending = new Uint8Array(n);
     this.cutCos = Math.cos((cfg.cutAngleDeg * Math.PI) / 180);
   }
 
   nextTouchAt(id: PlayerId): number {
-    return this.nextTouch[id] ?? 0;
+    return this.nextTouch[id] ?? 99;
   }
 
   lastTouchAt(id: PlayerId): number {
     return this.lastTouch[id] ?? -1;
   }
 
-  /** A player just took control (first touch): the next touch comes quickly. */
+  /** A player just took control (first touch): the next update starts a fresh touch. */
   onGainedControl(id: PlayerId, time: number): void {
-    const p = this.world.player(id);
     this.releaseUntil[id] = 0;
     this.lastTouch[id] = time;
-    this.nextTouch[id] = time + this.cfg.minTouchGap * 1.5;
-    this.lastDirX[id] = Math.cos(p.facing);
-    this.lastDirZ[id] = Math.sin(p.facing);
+    this.nextTouch[id] = time + this.cfg.minTouchGap;
+    this.carries[id]!.mode = 'none';
   }
 
-  /** Pushes the ball ahead and lets it run free for `release` seconds (burst skill). */
+  /** Pushes the ball well ahead and lets it run free for `release` seconds (burst skill). */
   knockOn(owner: Player, dirX: number, dirZ: number, distance: number, release: number, time: number): void {
     const ball = this.world.ball;
     const len = Math.hypot(dirX, dirZ) || 1;
@@ -102,143 +110,212 @@ export class DribblingSystem implements TouchTimeline {
     this.releaseUntil[owner.id] = time + release;
     this.lastTouch[owner.id] = time;
     this.nextTouch[owner.id] = time + release + this.cfg.knockOnInterval;
-    this.lastDirX[owner.id] = dirX / len;
-    this.lastDirZ[owner.id] = dirZ / len;
+    this.carries[owner.id]!.mode = 'none';
   }
 
   update(owner: Player, cmd: PlayerCommand | undefined, time: number, dt: number): void {
     const { ball, possession } = this.world;
     const cfg = this.cfg;
-    const dist = Math.hypot(ball.position.x - owner.position.x, ball.position.z - owner.position.z);
-    if (dist > cfg.loseDistance || ball.position.y > cfg.maxControlHeight + 0.6) {
+    const rx = ball.position.x - owner.position.x;
+    const rz = ball.position.z - owner.position.z;
+    if (Math.hypot(rx, rz) > cfg.loseDistance || ball.position.y > cfg.maxControlHeight + 0.6) {
       possession.loseControl();
+      this.carries[owner.id]!.mode = 'none';
       return;
     }
     const kind = owner.action.kind;
     if (kind === 'stumble' || kind === 'slide' || kind === 'dive' || kind === 'tackle') return;
-    if (time < (this.releaseUntil[owner.id] ?? 0)) return;
+    if (time < (this.releaseUntil[owner.id] ?? 0)) return; // knocked on: running free
     if (ball.position.y > cfg.maxControlHeight) return; // let a bouncing ball drop first
 
+    const c = this.carries[owner.id]!;
     if (kind === 'kick') {
-      // Hold the ball at the striking foot through the backswing.
-      const a = owner.action;
-      const t = this.target;
-      t.dirX = a.dirX;
-      t.dirZ = a.dirZ;
-      t.lead = 0.36;
-      t.grip = cfg.gripKick;
-      this.normalise(t);
-      this.steerBall(owner, t, dt);
-      this.markHeld(owner.id, time);
-      return;
+      // The foot comes to the ball (animation IK); the ball does not slide to the foot.
+      if (c.mode !== 'freeze') this.begin(c, 'freeze', time, rx, rz, rx, rz, 1, 0, 1e9, 0);
+    } else if (kind === 'skill') {
+      if (c.mode !== 'skill') this.begin(c, 'skill', time, rx, rz, rx, rz, 1, 0, 1, 0);
+      this.skillPath(owner, c, time + dt);
+    } else {
+      this.plan(owner, cmd, c, time, rx, rz);
     }
-    if (kind === 'skill') {
-      this.steerBall(owner, this.skillTarget(owner), dt);
-      this.markHeld(owner.id, time);
-      return;
-    }
+    this.carryBall(owner, c, time + dt, dt);
+  }
 
-    // Stick direction and the speed the player is trying to run at.
+  // ---------------------------------------------------------------------------
+
+  /** Decides whether the foot touches the ball now, and where the next segment goes. */
+  private plan(owner: Player, cmd: PlayerCommand | undefined, c: Carry, time: number, rx: number, rz: number): void {
+    const cfg = this.cfg;
+    const id = owner.id;
     const precise = cmd?.precise === true;
     const mx = cmd?.move.x ?? 0;
     const mz = cmd?.move.z ?? 0;
     const m = Math.hypot(mx, mz);
     const steering = m > 0.1;
-    let dirX = steering ? mx / m : Math.cos(owner.facing);
-    let dirZ = steering ? mz / m : Math.sin(owner.facing);
-    const wanted = steering && cmd ? this.intendedSpeed(owner, cmd, precise) : 0;
+    const fx = Math.cos(owner.facing);
+    const fz = Math.sin(owner.facing);
     const speed = owner.speed;
-    const id = owner.id;
-    if (steering) this.stopPending[id] = 0;
-    else if (this.lastTouch[id]! >= 0 && speed >= cfg.stillSpeed) this.stopPending[id] = 1;
 
     const threat = precise ? this.nearestOpponent(owner, cfg.shieldRadius) : null;
     if ((!steering && speed < cfg.stillSpeed) || (threat && speed < cfg.stillSpeed * 2)) {
-      // Sole control: the ball sits just in front, under the foot (or shielded).
-      const t = this.target;
-      t.dirX = Math.cos(owner.facing);
-      t.dirZ = Math.sin(owner.facing);
-      t.lead = cfg.leadStill;
-      t.grip = cfg.gripSole + cfg.gripDribbling * owner.attributes.dribbling01;
+      // Sole on the ball, or shielding it on the far side of the challenger.
+      let hx = fx;
+      let hz = fz;
+      let ahead: number = cfg.soleAhead;
       if (threat) {
-        const sx = owner.position.x - threat.position.x;
-        const sz = owner.position.z - threat.position.z;
-        const sl = Math.hypot(sx, sz) || 1;
-        t.dirX = sx / sl;
-        t.dirZ = sz / sl;
-        t.lead = cfg.leadShield;
+        hx = owner.position.x - threat.position.x;
+        hz = owner.position.z - threat.position.z;
+        const hl = Math.hypot(hx, hz) || 1;
+        hx /= hl;
+        hz /= hl;
+        ahead = cfg.shieldAhead;
       }
-      if (this.nearestOpponent(owner, 1.3)) t.grip *= cfg.gripPressureFactor;
-      this.steerBall(owner, t, dt);
-      this.markHeld(owner.id, time);
-      return;
-    }
-
-    // Stick released on the run: stop the ball with the sole as soon as it is in reach.
-    if (!steering && this.stopPending[id] === 1) {
-      const reachStop = cfg.touchReach + cfg.touchReachDribbling * owner.attributes.dribbling01;
-      if (dist <= reachStop && time - (this.lastTouch[id] ?? -1) >= cfg.minTouchGap) {
-        const lead = cfg.leadStill + 0.1;
-        this.touch(owner, owner.position.x + owner.velocity.x * 0.12 + Math.cos(owner.facing) * lead, owner.position.z + owner.velocity.z * 0.12 + Math.sin(owner.facing) * lead, 0.3, time);
-        this.stopPending[id] = 0;
+      const side = this.footSide(owner);
+      const ex = hx * ahead - hz * side;
+      const ez = hz * ahead + hx * side;
+      if (c.mode !== 'hold' || Math.hypot(ex - c.ex, ez - c.ez) > 0.12) {
+        this.begin(c, 'hold', time, rx, rz, ex, ez, hx, hz, cfg.settlePeriod, 0);
+        this.nextTouch[id] = 99;
       }
       return;
     }
 
-    // Touch rhythm: due on the stride, or at once when the stick turns away.
-    const reach = cfg.touchReach + cfg.touchReachDribbling * owner.attributes.dribbling01;
-    const sinceTouch = time - (this.lastTouch[id] ?? -1);
-    const turned = dirX * (this.lastDirX[id] ?? 1) + dirZ * (this.lastDirZ[id] ?? 0) < this.cutCos;
-    const due = time >= (this.nextTouch[id] ?? 0);
-    if (dist > reach || sinceTouch < cfg.minTouchGap || !(due || turned)) return;
+    let dx = steering ? mx / m : fx;
+    let dz = steering ? mz / m : fz;
+    const due = time >= c.t0 + c.period;
+    const turned = c.mode === 'run' && dx * c.dx + dz * c.dz < this.cutCos && time - c.t0 >= cfg.minTouchGap;
+    if (c.mode === 'run' && !due && !turned) return;
+    if (c.mode !== 'run' && c.mode !== 'none' && time - (this.lastTouch[id] ?? -1) < cfg.minTouchGap) return;
 
-    // Where will the body be? Momentum blended with the stick (more stick on a cut).
-    const bias = turned && !due ? cfg.cutDesiredBias : cfg.desiredBias;
-    const pvx = owner.velocity.x * (1 - bias) + dirX * wanted * bias;
-    const pvz = owner.velocity.z * (1 - bias) + dirZ * wanted * bias;
-    const planned = Math.hypot(pvx, pvz);
-    const v01 = clamp(planned / cfg.sprintRef, 0, 1);
-    let interval = precise ? cfg.touchIntervalPrecise : cfg.touchIntervalBase + cfg.touchIntervalSpeed * v01 * v01;
-    if (turned && !due) interval = Math.min(interval, cfg.cutInterval);
-    const lead = precise ? cfg.leadPrecise + 0.05 : lerp(cfg.touchLeadMin, cfg.touchLeadMax, v01 * v01);
-    // The ball goes the way of the stick, bent a little toward the line of the run.
-    if (planned > 0.3) {
-      const w = clamp(planned / 2, 0, 1) * 0.5;
-      const bx = dirX * (1 - w) + (pvx / planned) * w;
-      const bz = dirZ * (1 - w) + (pvz / planned) * w;
-      const bl = Math.hypot(bx, bz) || 1;
-      dirX = bx / bl;
-      dirZ = bz / bl;
+    // A new touch. Its rhythm follows the stride so the dribbling foot meets the ball.
+    const wanted = steering && cmd ? this.intendedSpeed(owner, cmd, precise) : speed * 0.5;
+    const v = Math.max(speed, wanted * 0.6, 0.5);
+    const v01 = clamp(v / 7.2, 0, 1);
+    const sprinting = cmd?.speedTier === 'sprint' && !precise && v > speedProfile(owner.attributes, this.movement).jog * 0.95;
+    let period: number;
+    let push: number;
+    let ahead: number = cfg.contactAhead;
+    if (precise) {
+      period = cfg.precisePeriod;
+      push = cfg.precisePush;
+      ahead = cfg.preciseAhead;
+    } else if (turned && !due) {
+      period = cfg.cutPeriod;
+      push = cfg.cutPush;
+    } else {
+      const strides = sprinting ? cfg.sprintStrides : 1;
+      period = clamp((strides * strideLength(v)) / v, cfg.touchMin, sprinting ? cfg.touchMax * 1.4 : cfg.touchMax);
+      push = sprinting ? lerp(cfg.pushJog, cfg.pushSprint, clamp((v01 - 0.5) / 0.4, 0, 1)) : lerp(cfg.pushWalk, cfg.pushJog, clamp(v01 / 0.55, 0, 1));
     }
-    this.touch(owner, owner.position.x + pvx * interval + dirX * lead, owner.position.z + pvz * interval + dirZ * lead, interval, time);
-    this.lastDirX[id] = steering ? mx / m : dirX;
-    this.lastDirZ[id] = steering ? mz / m : dirZ;
+    if (!steering) push = 0; // stick released: this touch is a stop
+    // Less skilful feet put the ball slightly off line, more so under pressure.
+    const pressure = this.nearestOpponent(owner, 1.3) ? 2 : 1;
+    const err = cfg.touchErrorRad * (1 - owner.attributes.dribbling01) * pressure * this.world.rng.gaussian() * 0.6;
+    if (err !== 0) {
+      const ce = Math.cos(err);
+      const se = Math.sin(err);
+      const nx = dx * ce - dz * se;
+      dz = dx * se + dz * ce;
+      dx = nx;
+    }
+    const side = this.footSide(owner);
+    this.begin(c, 'run', time, rx, rz, dx * ahead - dz * side, dz * ahead + dx * side, dx, dz, period, push);
+    this.world.possession.recordTouch(id, owner.side);
+    this.lastTouch[id] = time;
+    this.nextTouch[id] = time + period;
   }
 
-  // ---------------------------------------------------------------------------
+  /** The foot paths of the skill moves, relative to the body. */
+  private skillPath(owner: Player, c: Carry, at: number): void {
+    const a = owner.action;
+    const sk = this.skills;
+    const fx = Math.cos(owner.facing);
+    const fz = Math.sin(owner.facing);
+    switch (a.skillMove) {
+      case 'dragBack': {
+        // Sole roll: back under the body, then out the new way with the turn.
+        const back = sk.dragBack.active * 0.45;
+        if (at - c.t0 < back && c.push === 0) {
+          c.ex = -fx * 0.02;
+          c.ez = -fz * 0.02;
+          c.period = back;
+        } else if (c.push === 0) {
+          // Second phase: start from where the sole left it.
+          c.sx = c.ex;
+          c.sz = c.ez;
+          c.t0 = at;
+          c.ex = a.dirX * 0.34;
+          c.ez = a.dirZ * 0.34;
+          c.period = sk.dragBack.active * 0.55;
+          c.push = 1e-6; // marks the second phase
+        }
+        break;
+      }
+      case 'sideStep':
+        // Outside of the foot: across in front, then carried along with the sideways run.
+        c.ex = fx * 0.2 + a.dirX * 0.3;
+        c.ez = fz * 0.2 + a.dirZ * 0.3;
+        c.period = sk.sideStep.active * 0.45;
+        break;
+      case 'fakeShot':
+        if (a.phase === 'windup') {
+          c.period = 1e9; // the ball stays put while the shot is shaped
+        } else if (c.period > 10) {
+          c.sx = c.ex;
+          c.sz = c.ez;
+          c.t0 = at;
+          c.ex = a.dirX * 0.34;
+          c.ez = a.dirZ * 0.34;
+          c.period = 0.2;
+        }
+        break;
+      default:
+        // Step-over (and anything else): the ball stays where it is while the legs feint.
+        c.period = 1e9;
+    }
+    this.lastTouch[owner.id] = c.t0;
+    this.nextTouch[owner.id] = 99;
+  }
 
-  /** One touch: send the ball so it rolls to (tx, tz) in `interval` seconds. */
-  private touch(owner: Player, tx: number, tz: number, interval: number, time: number): void {
-    const { ball, rng, possession } = this.world;
-    const cfg = this.cfg;
-    const dx = tx - ball.position.x;
-    const dz = tz - ball.position.z;
-    const d = Math.hypot(dx, dz);
-    const clumsy = 1 - owner.attributes.dribbling01;
-    const pressure = this.nearestOpponent(owner, 1.3) ? 1.6 : 1;
-    let heading = Math.atan2(dz, dx) + cfg.touchErrorRad * clumsy * pressure * rng.gaussian() * 0.6;
-    if (d < 1e-3) heading = owner.facing;
-    const speed = clamp(groundSpeedForTime(d, interval) * (1 + cfg.touchPowerError * clumsy * pressure * rng.gaussian() * 0.6), 0, 13);
-    this.velocity.set(Math.cos(heading) * speed, 0, Math.sin(heading) * speed);
+  private begin(c: Carry, mode: CarryMode, t0: number, sx: number, sz: number, ex: number, ez: number, dx: number, dz: number, period: number, push: number): void {
+    c.mode = mode;
+    c.t0 = t0;
+    c.sx = sx;
+    c.sz = sz;
+    c.ex = ex;
+    c.ez = ez;
+    c.dx = dx;
+    c.dz = dz;
+    c.period = Math.max(1e-3, period);
+    c.push = push;
+  }
+
+  /**
+   * Sets the ball's ground velocity so this step's physics lands it on the foot path:
+   * the segment eased from start to end, plus the touch's push peaking mid-segment.
+   */
+  private carryBall(owner: Player, c: Carry, at: number, dt: number): void {
+    const ball = this.world.ball;
+    const u = clamp((at - c.t0) / c.period, 0, 1);
+    const e = smoothstep(0, 1, u);
+    const bump = c.mode === 'run' ? 4 * u * (1 - u) * c.push : 0;
+    const tx = owner.position.x + c.sx + (c.ex - c.sx) * e + c.dx * bump;
+    const tz = owner.position.z + c.sz + (c.ez - c.sz) * e + c.dz * bump;
+    let vx = (tx - ball.position.x) / dt;
+    let vz = (tz - ball.position.z) / dt;
+    const v = Math.hypot(vx, vz);
+    const max = this.cfg.maxCarrySpeed;
+    if (v > max) {
+      vx *= max / v;
+      vz *= max / v;
+    }
+    this.velocity.set(vx, Math.min(0, ball.velocity.y), vz);
     ball.kick(this.velocity);
-    possession.recordTouch(owner.id, owner.side);
-    this.lastTouch[owner.id] = time;
-    this.nextTouch[owner.id] = time + interval;
   }
 
-  /** The ball is being held (sole, shield, kick, skill): the next free touch comes soon. */
-  private markHeld(id: PlayerId, time: number): void {
-    this.nextTouch[id] = Math.min(this.nextTouch[id] ?? 0, time + this.cfg.minTouchGap);
+  /** The ball sits slightly toward the dribbling foot (left-footers carry it on the left). */
+  private footSide(owner: Player): number {
+    return owner.identity.preferredFoot === 'left' ? -this.cfg.footSide : this.cfg.footSide;
   }
 
   private intendedSpeed(owner: Player, cmd: PlayerCommand, precise: boolean): number {
@@ -246,77 +323,6 @@ export class DribblingSystem implements TouchTimeline {
     if (precise) return mv.controlledDribbleSpeed;
     const profile = speedProfile(owner.attributes, mv);
     return cmd.speedTier === 'sprint' ? profile.sprint * mv.sprintDribbleFactor : profile.jog * mv.dribbleSpeedFactor;
-  }
-
-  private skillTarget(owner: Player): CarryTarget {
-    const t = this.target;
-    const a = owner.action;
-    t.dirX = Math.cos(owner.facing);
-    t.dirZ = Math.sin(owner.facing);
-    t.grip = this.cfg.gripBase + this.cfg.gripDribbling * owner.attributes.dribbling01;
-    switch (a.skillMove) {
-      case 'stepOver':
-        // The ball stays put while the legs circle over it.
-        t.lead = 0.3;
-        t.grip = 24;
-        break;
-      case 'dragBack': {
-        // Sole roll: the ball comes back under the body, then out in the new direction.
-        t.dirX = a.dirX;
-        t.dirZ = a.dirZ;
-        const p = a.phase === 'active' ? a.progress : 1;
-        t.lead = lerp(0.05, 0.42, clamp((p - 0.35) / 0.65, 0, 1));
-        t.grip = 22;
-        break;
-      }
-      case 'sideStep':
-        // Shift the ball sideways across the front of the body.
-        t.dirX = t.dirX * 0.35 + a.dirX * 0.65;
-        t.dirZ = t.dirZ * 0.35 + a.dirZ * 0.65;
-        t.lead = 0.45;
-        t.grip = 24;
-        break;
-      case 'fakeShot':
-        if (a.phase === 'windup') {
-          t.lead = 0.36;
-          t.grip = this.cfg.gripKick;
-        } else {
-          t.dirX = a.dirX;
-          t.dirZ = a.dirZ;
-          t.lead = 0.42;
-          t.grip = 22;
-        }
-        break;
-      default:
-        t.lead = 0.7;
-        t.grip *= this.cfg.gripSprintFactor;
-    }
-    this.normalise(t);
-    return t;
-  }
-
-  private normalise(t: CarryTarget): void {
-    const len = Math.hypot(t.dirX, t.dirZ) || 1;
-    t.dirX /= len;
-    t.dirZ /= len;
-  }
-
-  /** Held ball: steer its ground velocity toward the carry point (sole, kick, skills). */
-  private steerBall(owner: Player, t: CarryTarget, dt: number): void {
-    const ball = this.world.ball;
-    const cfg = this.cfg;
-    const px = owner.position.x + owner.velocity.x * cfg.anticipation + t.dirX * t.lead;
-    const pz = owner.position.z + owner.velocity.z * cfg.anticipation + t.dirZ * t.lead;
-    let cx = (px - ball.position.x) * cfg.correctionGain;
-    let cz = (pz - ball.position.z) * cfg.correctionGain;
-    const cl = Math.hypot(cx, cz);
-    if (cl > cfg.maxCorrection) {
-      cx *= cfg.maxCorrection / cl;
-      cz *= cfg.maxCorrection / cl;
-    }
-    const f = 1 - Math.exp(-t.grip * dt);
-    this.velocity.set((owner.velocity.x + cx - ball.velocity.x) * f, 0, (owner.velocity.z + cz - ball.velocity.z) * f);
-    ball.applyImpulse(this.velocity);
   }
 
   private nearestOpponent(owner: Player, radius: number): Player | null {

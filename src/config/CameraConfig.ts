@@ -21,7 +21,7 @@ export const CameraConfig = {
   presets: {
     classic: {
       id: 'classic',
-      label: 'Classic Broadcast',
+      label: '중계 (기본)',
       elevationDeg: 34,
       yawDeg: 0,
       fovDeg: 38,
@@ -32,7 +32,7 @@ export const CameraConfig = {
     },
     retro: {
       id: 'retro',
-      label: 'Retro Angled Broadcast',
+      label: '레트로 사선',
       elevationDeg: 40,
       yawDeg: -27,
       fovDeg: 36,
@@ -43,7 +43,7 @@ export const CameraConfig = {
     },
     tactical: {
       id: 'tactical',
-      label: 'Tactical Wide',
+      label: '전술 와이드',
       elevationDeg: 56,
       yawDeg: 0,
       fovDeg: 40,

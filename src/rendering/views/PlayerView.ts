@@ -40,7 +40,12 @@ export class PlayerView {
     ballForward: 9,
     ballHeight: 0,
     ballDistance: 9,
+    turnRate: 0,
+    accel: 0,
+    skillMove: null,
   };
+  private lastFacing = Number.NaN;
+  private lastSpeed = 0;
 
   constructor(
     readonly playerId: number,
@@ -95,6 +100,18 @@ export class PlayerView {
     const late = (1 - t) * (curr.time - prev.time);
     i.touchIn = b.touchIn + late;
     i.sinceTouch = b.sinceTouch - late;
+    // Turning rate and acceleration (smoothed), so the body leans into turns.
+    const speed = i.speed;
+    if (dt > 0 && !Number.isNaN(this.lastFacing) && !jump) {
+      const turn = wrapAngle(r.facing - this.lastFacing) / dt;
+      const accel = (speed - this.lastSpeed) / dt;
+      const k = Math.min(1, dt * 10);
+      i.turnRate += (turn - i.turnRate) * k;
+      i.accel += (accel - i.accel) * k;
+    }
+    this.lastFacing = r.facing;
+    this.lastSpeed = speed;
+    i.skillMove = b.skillMove;
     if (ball) {
       // The rendered ball in this player's frame, so the feet can be placed on it.
       const dx = ball.x - r.x;
