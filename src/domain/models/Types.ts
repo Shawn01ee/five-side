@@ -8,6 +8,22 @@ export type AttackDirection = 1 | -1;
  * (dribbling), sole on it (holding), screening it from a challenger (shielding), or
  * with an opponent at his feet (contested).
  */
+/**
+ * A team's phase of play (TeamTactics). In possession: build-up, progression, final third
+ * or a counter-attack; out of it: counter-press, organised defence or recovery.
+ */
+export type TacticalPhase =
+  | 'buildUp'
+  | 'progression'
+  | 'finalThird'
+  | 'counterAttack'
+  | 'counterPress'
+  | 'organisedDefence'
+  | 'recovery'
+  | 'looseBall'
+  | 'setPiece'
+  | 'stoppage';
+
 export type ControlPhase = 'receiving' | 'dribbling' | 'holding' | 'shielding' | 'contested';
 
 export const otherSide = (side: TeamSide): TeamSide => (side === 'home' ? 'away' : 'home');

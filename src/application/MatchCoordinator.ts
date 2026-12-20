@@ -475,6 +475,7 @@ export class MatchCoordinator {
       shotCharge: human?.shotCharge ?? 0,
       touches: this.sys.dribbling,
       control: this.sys.dribbling,
+      tactics: this.sys.tactics,
       passPreviewId: human?.passPreviewId ?? null,
     });
   }

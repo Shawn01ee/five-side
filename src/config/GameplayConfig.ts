@@ -272,6 +272,10 @@ export const GameplayConfig = {
     slidesPerSecond: 0.6,
     supportSampleRadius: 3.2,
     switchHysteresis: 0.15,
+    /** After winning the ball, a counter-attack may start within this window (s)… */
+    counterWindow: 3,
+    /** …and after losing it the team hunts it for this long before settling into its block. */
+    counterPressTime: 2.5,
     /** Off the ball the AI sees the ball and opponents this long ago (reaction 1 → 99). */
     perceptionDelayMax: 0.26,
     perceptionDelayMin: 0.08,

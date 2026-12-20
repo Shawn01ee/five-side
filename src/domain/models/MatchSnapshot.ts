@@ -1,5 +1,5 @@
 import type { SkillMove } from './PlayerCommand';
-import type { AttackDirection, ControlPhase, PlayerRole, TeamSide } from './Types';
+import type { AttackDirection, ControlPhase, PlayerRole, TacticalPhase, TeamSide } from './Types';
 
 export type PossessionStateId = 'free' | 'controlled' | 'pass' | 'shot' | 'gkHeld' | 'dead';
 export type MatchPhase = 'kickOff' | 'inPlay' | 'goal' | 'kickIn' | 'corner' | 'goalClearance' | 'halfTime' | 'fullTime';
@@ -88,6 +88,8 @@ export interface MatchSnapshotState {
   shotCharge: number;
   /** The teammate the user's short pass would go to (highlighted), if any. */
   passPreviewId: number | null;
+  /** Each team's phase of play (TeamTactics). */
+  tactics: { home: TacticalPhase; away: TacticalPhase };
 }
 
 type DeepReadonly<T> = T extends (infer U)[]
@@ -153,6 +155,7 @@ export const createMatchSnapshot = (playerCount: number): MatchSnapshotState => 
   humanSide: null,
   shotCharge: 0,
   passPreviewId: null,
+  tactics: { home: 'stoppage', away: 'stoppage' },
 });
 
 /** Copies snapshot data without allocating (used for render double-buffering). */
@@ -178,4 +181,6 @@ export const copyMatchSnapshot = (src: MatchSnapshot, dst: MatchSnapshotState): 
   dst.humanSide = src.humanSide;
   dst.shotCharge = src.shotCharge;
   dst.passPreviewId = src.passPreviewId;
+  dst.tactics.home = src.tactics.home;
+  dst.tactics.away = src.tactics.away;
 };

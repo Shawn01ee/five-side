@@ -758,6 +758,12 @@ kbd {
   border-color: var(--sky);
 }
 
+.field-hint {
+  font: 400 13px var(--hangul);
+  color: var(--mute);
+  line-height: 1.35;
+}
+
 .colors {
   display: grid;
   grid-template-columns: repeat(5, 1fr);

@@ -1,3 +1,4 @@
+import { FormationList, formationById } from '../domain/models/Formation';
 import type { AttributePresetId, AttributeValues } from '../domain/models/PlayerAttributes';
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
 import type { PlayerRole, TeamSide } from '../domain/models/Types';
@@ -195,8 +196,12 @@ export class TeamEditor extends Screen {
     }
     const f = el('div', 'field');
     f.append(el('span', '', '유니폼'), colors);
-    const formation = el('div', 'field');
-    formation.append(el('span', '', '포메이션'), el('div', 'disp', '1-2-1 DIAMOND'));
+    const hint = el('small', 'field-hint', formationById(team.formationId).description);
+    const formation = this.select('포메이션', FormationList.map((x) => [x.id, x.label] as const), formationById(team.formationId).id, (v) => {
+      team.formationId = v;
+      hint.textContent = formationById(v).description;
+    });
+    formation.append(hint);
     p.append(f, formation);
     return p;
   }

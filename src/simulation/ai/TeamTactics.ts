@@ -3,7 +3,7 @@ import type { IRandom } from '../../domain/math/SeededRandom';
 import { clamp } from '../../domain/math/Vec';
 import type { MatchPhase, MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
-import { otherSide, type AttackDirection, type PlayerId, type TeamSide } from '../../domain/models/Types';
+import { otherSide, type AttackDirection, type PlayerId, type TacticalPhase, type TeamSide } from '../../domain/models/Types';
 import { findInterception, nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
 import type { FormationSystem, MutablePoint, ShapeMode } from './FormationSystem';
 
@@ -55,12 +55,25 @@ const SUPPORT_DIRECTIONS = 8;
  * support positions and forward runs. Individual controllers decide *how* to carry out
  * their assignment; this class only decides *what* each player is for.
  *
- * Stability comes from hysteresis on the presser and on support spots, so roles do not
- * flicker between players every update.
+ * A small state machine sets the team's phase of play first:
+ *
+ *   in possession      buildUp ─ progression ─ finalThird   (by where the ball is)
+ *                      counterAttack  (just won it, with their players caught upfield)
+ *   out of possession  counterPress   (just lost it: hunt it straight away)
+ *                      organisedDefence (wait in the formation's block, press from its line)
+ *                      recovery       (beaten: sprint back goal-side)
+ *
+ * Roles then play the phase: the fixo stays the last outlet, the alas hold the width
+ * and attack the far post, the pivot pins the last line.
+ *
+ * Stability comes from hysteresis on the presser, on support spots and on the phase
+ * boundaries, so roles do not flicker between players every update.
  */
 export class TeamTactics implements ITacticalBoard {
   private readonly assignments = new Map<PlayerId, MutableAssignment>();
   private readonly supportSpots = new Map<PlayerId, MutablePoint>();
+  /** Who each defender marked last update (marking hysteresis). */
+  private readonly markOf = new Map<PlayerId, PlayerId>();
   private readonly idle: MutableAssignment = { kind: 'hold', x: 0, z: 0, urgent: false, targetId: null };
   private readonly point: MutablePoint = { x: 0, z: 0 };
   private nextUpdate = 0;
@@ -73,6 +86,13 @@ export class TeamTactics implements ITacticalBoard {
   private keeperRush = false;
   private lastPossessionSide: TeamSide | null = null;
   private lastPhase: MatchPhase | null = null;
+  private _phase: TacticalPhase = 'stoppage';
+  /** Last side that had the ball in open play (a loose ball does not reset it). */
+  private lastOwnedSide: TeamSide | null = null;
+  private wonAt = -99;
+  private lostAt = -99;
+  /** A second runner, only on a counter-attack. */
+  private runner2Id: PlayerId | null = null;
 
   constructor(
     readonly side: TeamSide,
@@ -85,6 +105,11 @@ export class TeamTactics implements ITacticalBoard {
 
   assignment(playerId: PlayerId): TacticalAssignment {
     return this.assignments.get(playerId) ?? this.idle;
+  }
+
+  /** The team's current phase of play. */
+  get phase(): TacticalPhase {
+    return this._phase;
   }
 
   /** Q held while defending: send an extra AI teammate to press the ball carrier. */
@@ -114,6 +139,7 @@ export class TeamTactics implements ITacticalBoard {
   reset(): void {
     this.assignments.clear();
     this.supportSpots.clear();
+    this.markOf.clear();
     this.nextUpdate = 0;
     this.presserId = null;
     this.runnerId = null;
@@ -124,6 +150,11 @@ export class TeamTactics implements ITacticalBoard {
     this.keeperRush = false;
     this.lastPossessionSide = null;
     this.lastPhase = null;
+    this._phase = 'stoppage';
+    this.lastOwnedSide = null;
+    this.wonAt = -99;
+    this.lostAt = -99;
+    this.runner2Id = null;
   }
 
   update(snapshot: MatchSnapshot, time: number): void {
@@ -131,6 +162,7 @@ export class TeamTactics implements ITacticalBoard {
     const transition = possessionSide !== this.lastPossessionSide || snapshot.phase !== this.lastPhase;
     if (!transition && time < this.nextUpdate && !this.runRequested) return;
     this.nextUpdate = time + this.cfg.tacticsInterval;
+    this.trackPossession(snapshot, possessionSide, time);
     this.lastPossessionSide = possessionSide;
     this.lastPhase = snapshot.phase;
     // A requested run survives the transition from our pass to our teammate's control.
@@ -139,6 +171,8 @@ export class TeamTactics implements ITacticalBoard {
     const dir = snapshot.attackDirection[this.side];
     const mine = snapshot.players.filter((p) => p.side === this.side);
     const theirs = snapshot.players.filter((p) => p.side !== this.side);
+    this._phase = this.decidePhase(snapshot, possessionSide, dir, mine, theirs, time);
+    if (this._phase !== 'counterAttack') this.runner2Id = null;
     const rush = this.keeperRush && snapshot.phase === 'inPlay' && possessionSide !== this.side;
     for (const p of mine) if (p.isGoalkeeper) this.write(p.id, rush ? 'rush' : 'goalkeeper', p.x, p.z, rush, null);
 
@@ -165,6 +199,68 @@ export class TeamTactics implements ITacticalBoard {
   }
 
   // ---------------------------------------------------------------------------
+  // Phase of play
+  // ---------------------------------------------------------------------------
+
+  /** Notes when the ball changes hands in open play (restarts do not count). */
+  private trackPossession(s: MatchSnapshot, possessionSide: TeamSide | null, time: number): void {
+    if (s.phase !== 'inPlay') {
+      this.lastOwnedSide = null;
+      return;
+    }
+    if (possessionSide === null) return;
+    const before = this.lastOwnedSide;
+    this.lastOwnedSide = possessionSide;
+    if (before === null || before === possessionSide) return;
+    if (possessionSide === this.side) this.wonAt = time;
+    else this.lostAt = time;
+  }
+
+  private decidePhase(
+    s: MatchSnapshot,
+    possessionSide: TeamSide | null,
+    dir: AttackDirection,
+    mine: PlayerSnapshot[],
+    theirs: PlayerSnapshot[],
+    time: number,
+  ): TacticalPhase {
+    switch (s.phase) {
+      case 'inPlay':
+        break;
+      case 'kickOff':
+      case 'kickIn':
+      case 'corner':
+      case 'goalClearance':
+        return 'setPiece';
+      default:
+        return 'stoppage';
+    }
+    const L = this.pitch.halfLength;
+    const ballU = s.ball.x * dir;
+    const was = this._phase;
+    if (possessionSide === this.side) {
+      // Counter: just won it, with at most one of their outfield players goal-side of the ball.
+      if (time - this.wonAt < this.cfg.counterWindow && ballU < L - 4 && (was === 'counterAttack' || time - this.wonAt < 0.3)) {
+        let goalSide = 0;
+        for (const o of theirs) if (!o.isGoalkeeper && o.x * dir > ballU + 0.5) goalSide++;
+        if (goalSide <= 1) return 'counterAttack';
+      }
+      if (was === 'finalThird' ? ballU > L * 0.28 : ballU > L * 0.36) return 'finalThird';
+      if (was === 'buildUp' ? ballU < -L * 0.28 : ballU < -L * 0.36) return 'buildUp';
+      return 'progression';
+    }
+    if (possessionSide === otherSide(this.side)) {
+      // Beaten: fewer than two of ours are still goal-side of a ball in (or near) our half.
+      let goalSide = 0;
+      for (const p of mine) if (!p.isGoalkeeper && p.x * dir < ballU - 0.5) goalSide++;
+      if (goalSide < 2 && ballU < L * 0.15) return 'recovery';
+      if (time - this.lostAt < this.cfg.counterPressTime) return 'counterPress';
+      return 'organisedDefence';
+    }
+    return 'looseBall';
+  }
+
+  // ---------------------------------------------------------------------------
   // In possession
   // ---------------------------------------------------------------------------
 
@@ -176,8 +272,14 @@ export class TeamTactics implements ITacticalBoard {
     const fromX = carrier ? carrier.x : s.ball.x;
     const fromZ = carrier ? carrier.z : s.ball.z;
     const L = this.pitch.halfLength;
+    const W = this.pitch.halfWidth;
+    const phase = this._phase;
+    const style = this.shape.formation.style;
+    const lineU = this.defensiveLineU(theirs, dir);
+    const ballV = s.ball.z * dir;
 
-    this.updateRunner(mine, theirs, dir, carrier, time);
+    this.updateRunner(mine, theirs, dir, carrier, time, style.runEvery);
+    if (phase === 'counterAttack') this.counterRunners(mine, theirs, dir, carrier, time);
 
     for (const p of mine) {
       if (p.isGoalkeeper) continue;
@@ -186,17 +288,67 @@ export class TeamTactics implements ITacticalBoard {
       } else if (p.id === receiverId) {
         const meet = findInterception(p, s.ball, REACH_SPEED);
         this.write(p.id, 'receive', meet.x, meet.z, true, null);
-      } else if (p.id === this.runnerId && time < this.runUntil) {
-        const lineU = this.defensiveLineU(theirs, dir);
-        const u = clamp(Math.max(p.x * dir + 5, lineU + 2.5), -L + 3, L - 2.2);
-        const v = clamp(p.z * dir * 0.75, -this.pitch.halfWidth + 1.2, this.pitch.halfWidth - 1.2);
+      } else if ((p.id === this.runnerId && time < this.runUntil) || p.id === this.runner2Id) {
+        // Into the space behind their last line (further and more direct on a counter).
+        const counter = phase === 'counterAttack';
+        const u = clamp(Math.max(p.x * dir + (counter ? 7 : 5), lineU + (counter ? 3 : 2.5)), -L + 3, L - 2.2);
+        const v = clamp(p.z * dir * (counter ? 0.55 : 0.75), -W + 1.2, W - 1.2);
         this.write(p.id, 'run', u * dir, v * dir, true, null);
       } else {
         this.shape.anchor(p.role, 'attack', dir, s.ball.x, s.ball.z, this.point);
         const spot = this.supportSpot(p, this.point.x, this.point.z, fromX, fromZ, mine, theirs, dir, carrierId);
-        this.write(p.id, 'support', spot.x, spot.z, false, null);
+        let u = spot.x * dir;
+        let v = spot.z * dir;
+        let kind: AssignmentKind = 'support';
+        let urgent = false;
+        if (p.role === 'PIV' && style.pivotTarget && phase === 'finalThird') {
+          // In the final third the pivot pins their last line, a step in front of the deepest
+          // defender, but no deeper than the edge of the area (back to goal, a wall to play off).
+          u = clamp(Math.max(u, lineU - 1.6), -L + 3, L - 6);
+        } else if (p.role === 'ALA_L' || p.role === 'ALA_R') {
+          const flank = p.role === 'ALA_L' ? -1 : 1;
+          const attacking = this.shape.slotFor(p.role).attack.x > 0;
+          const ballU = s.ball.x * dir;
+          if (phase === 'finalThird' && attacking && ballU > L - 7 && Math.abs(ballV) > W * 0.45 && Math.sign(ballV) === -flank) {
+            // Ball deep on the other flank (a crossing position): attack the far post.
+            u = L - 2.4;
+            v = flank * 1.6;
+            kind = 'run';
+            urgent = true;
+          } else if (phase === 'buildUp' || phase === 'progression') {
+            v = flank * Math.max(flank * v, W * 0.4); // hold the width
+          }
+        }
+        this.write(p.id, kind, u * dir, v * dir, urgent, null);
       }
     }
+  }
+
+  /** On a counter-attack two players break at once (the regular runner and one more). */
+  private counterRunners(mine: PlayerSnapshot[], theirs: PlayerSnapshot[], dir: AttackDirection, carrier: PlayerSnapshot | undefined, time: number): void {
+    if (!carrier) return;
+    const ranked = this.runCandidates(mine, theirs, dir, carrier);
+    if (this.runnerId === null || time >= this.runUntil) {
+      const first = ranked.find((p) => p.id !== this.runner2Id);
+      if (first) {
+        this.runnerId = first.id;
+        this.runUntil = time + 3;
+      }
+    }
+    if (this.runner2Id === null) this.runner2Id = ranked.find((p) => p.id !== this.runnerId)?.id ?? null;
+  }
+
+  /** Outfield players (not the carrier or the fixo) best placed to run in behind, best first. */
+  private runCandidates(mine: PlayerSnapshot[], theirs: PlayerSnapshot[], dir: AttackDirection, carrier: PlayerSnapshot): PlayerSnapshot[] {
+    const lineU = this.defensiveLineU(theirs, dir);
+    const scored: { p: PlayerSnapshot; score: number }[] = [];
+    for (const p of mine) {
+      if (p.isGoalkeeper || p.id === carrier.id || p.role === 'FIX') continue;
+      const u = p.x * dir;
+      const space = nearestOpponentDistance(theirs, p.x + dir * 4, p.z, otherSide(this.side));
+      scored.push({ p, score: u * 0.15 + Math.min(space, 5) * 0.4 - Math.abs(u - lineU) * 0.05 });
+    }
+    return scored.sort((a, b) => b.score - a.score).map((e) => e.p);
   }
 
   private updateRunner(
@@ -205,6 +357,7 @@ export class TeamTactics implements ITacticalBoard {
     dir: AttackDirection,
     carrier: PlayerSnapshot | undefined,
     time: number,
+    runEvery: number,
   ): void {
     if (this.runnerId !== null && time < this.runUntil) return;
     this.runnerId = null;
@@ -214,23 +367,11 @@ export class TeamTactics implements ITacticalBoard {
     if (!requested && carrier.x * dir < -this.pitch.halfLength * 0.55) return;
 
     // The most advanced attacker with room ahead makes the run.
-    const lineU = this.defensiveLineU(theirs, dir);
-    let best: PlayerSnapshot | null = null;
-    let bestScore = -Infinity;
-    for (const p of mine) {
-      if (p.isGoalkeeper || p.id === carrier.id || p.role === 'FIX') continue;
-      const u = p.x * dir;
-      const space = nearestOpponentDistance(theirs, p.x + dir * 4, p.z, otherSide(this.side));
-      const score = u * 0.15 + Math.min(space, 5) * 0.4 - Math.abs(u - lineU) * 0.05;
-      if (score > bestScore) {
-        bestScore = score;
-        best = p;
-      }
-    }
+    const best = this.runCandidates(mine, theirs, dir, carrier)[0];
     if (!best) return;
     this.runnerId = best.id;
     this.runUntil = time + 2.2;
-    this.nextRunAt = time + 3.5 + this.rng.next() * 2.5;
+    this.nextRunAt = time + runEvery + this.rng.next() * 2.5;
   }
 
   /** Deepest outfield opponent in our attacking direction (their last line). */
@@ -310,7 +451,14 @@ export class TeamTactics implements ITacticalBoard {
     const poss = s.possession;
     const carrier = poss.ownerId !== null ? s.players[poss.ownerId] : undefined;
     const ownGoalX = -dir * this.pitch.halfLength;
+    const L = this.pitch.halfLength;
     const outfield = mine.filter((p) => !p.isGoalkeeper);
+    const phase = this._phase;
+    const style = this.shape.formation.style;
+    // In an organised defence the presser only engages once the ball crosses the block's line.
+    const pressLineU = style.block === 'high' ? Infinity : style.block === 'mid' ? L * 0.35 : -L * 0.02;
+    const ballU = (carrier ? carrier.x : s.ball.x) * dir;
+    const engage = phase !== 'organisedDefence' || ballU < pressLineU;
 
     // Reach time to the threat: the carrier, or the ball's interception point for a pass in flight.
     const reach = new Map<PlayerId, { t: number; x: number; z: number }>();
@@ -344,7 +492,16 @@ export class TeamTactics implements ITacticalBoard {
     for (const p of pressers) {
       assigned.add(p.id);
       const r = reach.get(p.id)!;
-      if (carrier) {
+      if (carrier && !engage) {
+        // Block: wait on the pressing line, goal-side of the carrier, and let him come.
+        const gx = ownGoalX - carrier.x;
+        const gz = -carrier.z;
+        const gl = Math.hypot(gx, gz) || 1;
+        const back = Math.min(gl - 2, Math.max(2.5, ballU - pressLineU));
+        const hx = carrier.x + (gx / gl) * back;
+        const hz = carrier.z + (gz / gl) * back;
+        this.write(p.id, 'hold', hx, hz, Math.hypot(hx - p.x, hz - p.z) > 4, carrier.id);
+      } else if (carrier) {
         // Head for where the carrier is going, goal-side of him.
         const cx = carrier.x + carrier.vx * 0.4;
         const cz = carrier.z + carrier.vz * 0.4;
@@ -354,6 +511,20 @@ export class TeamTactics implements ITacticalBoard {
         this.write(p.id, 'press', cx + (gx / gl) * 0.8, cz + (gz / gl) * 0.8, true, carrier.id);
       } else {
         this.write(p.id, 'chase', r.x, r.z, true, null);
+      }
+    }
+
+    // Counter-press with two: the second hunter cuts the pass to their most advanced player.
+    if (phase === 'counterPress' && style.counterPressers === 2 && carrier) {
+      let outlet: PlayerSnapshot | null = null;
+      for (const o of theirs) {
+        if (o.isGoalkeeper || o.id === carrier.id) continue;
+        if (!outlet || o.x * dir < outlet.x * dir) outlet = o;
+      }
+      const second = order.find((p) => !assigned.has(p.id) && !p.isHumanControlled);
+      if (outlet && second) {
+        assigned.add(second.id);
+        this.write(second.id, 'mark', carrier.x + (outlet.x - carrier.x) * 0.45, carrier.z + (outlet.z - carrier.z) * 0.45, true, outlet.id);
       }
     }
 
@@ -371,35 +542,50 @@ export class TeamTactics implements ITacticalBoard {
       this.write(cover.id, 'cover', bx + (gx / gl) * d, bz * (gl < 11 ? 1 : 0.85) + (gz / gl) * d, true, null);
     }
 
-    // Markers: greedy nearest assignment against dangerous opponents, blended with zone.
-    const targets = theirs.filter((o) => !o.isGoalkeeper && o.id !== poss.ownerId);
-    for (const p of outfield) {
-      if (assigned.has(p.id) || p.isHumanControlled) continue;
+    // Markers: the most dangerous opponents (nearest our goal) are picked up first, each
+    // by the free defender best placed for him (from his zone or from where he stands). A
+    // marker keeps his man unless someone else is clearly better placed (no flicker).
+    const free = outfield.filter((p) => !assigned.has(p.id) && !p.isHumanControlled);
+    const zone = new Map<PlayerId, MutablePoint>();
+    for (const p of free) {
       this.shape.anchor(p.role, 'defend', dir, bx, bz, this.point);
-      let mark: PlayerSnapshot | null = null;
-      let md = Infinity;
-      for (const o of targets) {
-        const d = Math.hypot(o.x - this.point.x, o.z - this.point.z);
-        if (d < md) {
-          md = d;
-          mark = o;
+      zone.set(p.id, { x: this.point.x, z: this.point.z });
+    }
+    const goalDistance = (o: PlayerSnapshot): number => Math.hypot(ownGoalX - o.x, o.z);
+    const targets = theirs.filter((o) => !o.isGoalkeeper && o.id !== poss.ownerId).sort((a, b) => goalDistance(a) - goalDistance(b));
+    for (const o of targets) {
+      if (free.length === 0) break;
+      const gl = goalDistance(o) || 1;
+      const danger = gl < 11;
+      let pick: PlayerSnapshot | null = null;
+      let best = Infinity;
+      for (const p of free) {
+        const z = zone.get(p.id)!;
+        let d = Math.min(Math.hypot(o.x - z.x, o.z - z.z), Math.hypot(o.x - p.x, o.z - p.z) + 1);
+        if (this.markOf.get(p.id) === o.id) d -= 1.5;
+        if (d < best) {
+          best = d;
+          pick = p;
         }
       }
-      if (mark && md < 9) {
-        targets.splice(targets.indexOf(mark), 1);
-        const gx = ownGoalX - mark.x;
-        const gz = -mark.z;
-        const gl = Math.hypot(gx, gz) || 1;
-        // Tight, goal-side marking near the box; looser (zone-blended) further out.
-        const danger = gl < 11;
-        const off = danger ? 1.0 : 1.4;
-        const w = danger ? 0.88 : 0.65;
-        const mx = mark.x + (gx / gl) * off;
-        const mz = mark.z + (gz / gl) * off;
-        this.write(p.id, 'mark', mx * w + this.point.x * (1 - w), mz * w + this.point.z * (1 - w), md > (danger ? 2.5 : 4), mark.id);
-      } else {
-        this.write(p.id, 'hold', this.point.x, this.point.z, false, null);
-      }
+      if (!pick || best > (danger ? 12 : 9)) continue;
+      free.splice(free.indexOf(pick), 1);
+      this.markOf.set(pick.id, o.id);
+      const z = zone.get(pick.id)!;
+      // Tight, goal-side marking near the box; looser (zone-blended) further out.
+      const gx = (ownGoalX - o.x) / gl;
+      const gz = -o.z / gl;
+      const off = danger ? 1.0 : 1.4;
+      const w = danger ? 0.88 : 0.65;
+      const mx = o.x + gx * off;
+      const mz = o.z + gz * off;
+      const away = Math.hypot(mx - pick.x, mz - pick.z);
+      this.write(pick.id, 'mark', mx * w + z.x * (1 - w), mz * w + z.z * (1 - w), away > (danger ? 2.5 : 4), o.id);
+    }
+    for (const p of free) {
+      this.markOf.delete(p.id);
+      const z = zone.get(p.id)!;
+      this.write(p.id, 'hold', z.x, z.z, phase === 'recovery', null);
     }
     // The human player still needs a sensible fallback if control is handed back.
     for (const p of outfield) {
