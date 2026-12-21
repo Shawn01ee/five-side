@@ -76,7 +76,7 @@ describe('InputManager', () => {
     const { win, input } = setup();
     const system: SystemCommand[] = [];
     input.onSystem((c) => system.push(c));
-    input.setBindings({ ...{ up: ['KeyI'], down: ['KeyK'], left: ['KeyJ'], right: ['KeyL'] }, sprint: ['KeyE'], precise: ['KeyC'], shortPass: ['KeyS'], throughPass: ['KeyW'], loftedPass: ['KeyA'], shoot: ['KeyD'], teammate: ['KeyQ'], modifier: ['KeyZ'], skill: ['ShiftLeft'], trick: ['KeyX'] });
+    input.setBindings({ ...{ up: ['KeyI'], down: ['KeyK'], left: ['KeyJ'], right: ['KeyL'] }, sprint: ['KeyE'], precise: ['KeyC'], shortPass: ['KeyS'], throughPass: ['KeyW'], loftedPass: ['KeyA'], shoot: ['KeyD'], teammate: ['KeyQ'], modifier: ['KeyZ'], skill: ['ShiftLeft'] });
     win.key('keydown', 'KeyL');
     win.key('keydown', 'Escape');
     win.key('keydown', 'Tab');

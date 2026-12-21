@@ -50,7 +50,13 @@ export type ActionIntent =
     }
   | { readonly kind: 'tackle'; readonly style: TackleStyle }
   | { readonly kind: 'dive'; readonly target: ReadonlyVec2; readonly height: number }
-  | { readonly kind: 'skill'; readonly move: SkillMove; readonly dir: ReadonlyVec2 };
+  | {
+      readonly kind: 'skill';
+      readonly move: SkillMove;
+      readonly dir: ReadonlyVec2;
+      /** A follow-up that turns this move, just started, into another (side-step -> elastico...). */
+      readonly from?: SkillMove;
+    };
 
 /**
  * A reusable command object. Controllers own one instance each and overwrite it every

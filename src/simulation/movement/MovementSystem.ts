@@ -295,6 +295,8 @@ export class MovementSystem {
         if (a.phase === 'windup') {
           const decay = Math.exp(-4 * dt);
           player.drive(player.velocity.x * decay, player.velocity.z * decay, dt);
+          // Square up to the flick (after a drag-back he is still half turned away).
+          if (a.skillMove !== 'nutmeg') player.turnToward(heading, turnRate * 3.5, dt);
           return;
         }
         // Run to where the ball will come down (or be, if it is rolling), easing in so he
