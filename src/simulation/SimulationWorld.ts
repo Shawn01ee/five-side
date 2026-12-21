@@ -11,6 +11,15 @@ import type { PossessionManager } from './actions/PossessionManager';
  * The shared simulation aggregate handed to systems through their constructors
  * (explicit dependency injection, no globals). It exposes entities, not rendering.
  */
+/** Difficulty's effect on aim: the CPU side's passes and shots, and the user's own player's. */
+export interface AimHandicap {
+  readonly cpuSide: TeamSide | null;
+  readonly cpuAccuracy: number;
+  readonly humanAccuracy: number;
+}
+
+const NO_HANDICAP: AimHandicap = { cpuSide: null, cpuAccuracy: 1, humanAccuracy: 1 };
+
 export class SimulationWorld {
   readonly players: readonly Player[];
 
@@ -22,6 +31,7 @@ export class SimulationWorld {
     readonly possession: PossessionManager,
     readonly rng: IRandom,
     readonly events: IEventPublisher,
+    readonly handicap: AimHandicap = NO_HANDICAP,
   ) {
     const all = [...home.getPlayers(), ...away.getPlayers()].sort((a, b) => a.id - b.id);
     all.forEach((p, i) => {
@@ -39,6 +49,14 @@ export class SimulationWorld {
     if (!p) throw new Error(`Unknown player ${id}`);
     return p;
   }
+  /** × aim error for this player's passes and shots (difficulty). 1 for everyone in a fair match. */
+  aimErrorScale(p: Player): number {
+    const h = this.handicap;
+    if (h.cpuSide !== null && p.side === h.cpuSide) return h.cpuAccuracy;
+    if (p.isHumanControlled) return h.humanAccuracy;
+    return 1;
+  }
+
 
   attackDirection(side: TeamSide): AttackDirection {
     return this.team(side).attackDirection;

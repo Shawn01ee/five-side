@@ -192,6 +192,7 @@ export class PassingSystem {
     else if (usesWeakFoot(passer.facing, dx, dz, passer.identity.preferredFoot, (this.cfg.weakFootAngleDeg * Math.PI) / 180)) {
       errorDeg += this.cfg.weakFootErrorDeg * weakFootPenalty(passer.attributes.weakFoot01);
     }
+    errorDeg *= this.world.aimErrorScale(passer); // difficulty
     heading += ((errorDeg * Math.PI) / 180) * rng.gaussian() * 0.6;
 
     const lofted = style === 'lofted' || style === 'loftedThrough';

@@ -12,7 +12,7 @@ import { arrive } from '../movement/SteeringBehaviour';
 import { findInterception } from '../physics/SpatialQueries';
 import type { ITacticalBoard } from '../ai/TeamTactics';
 
-type KeeperTuning = typeof GameplayConfig.goalkeeper;
+export type KeeperTuning = { readonly [K in keyof typeof GameplayConfig.goalkeeper]: (typeof GameplayConfig.goalkeeper)[K] extends number ? number : (typeof GameplayConfig.goalkeeper)[K] };
 
 export interface GoalkeeperControllerParams {
   readonly attributes: PlayerAttributes;

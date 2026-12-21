@@ -392,6 +392,9 @@ export const GameplayConfig = {
     /** Off the ball the AI sees the ball and opponents this long ago (reaction 1 → 99). */
     perceptionDelayMax: 0.26,
     perceptionDelayMin: 0.08,
+    /** Difficulty hooks (1 and 0 = as tuned): × tackle chance, + chance of biting on a feint. */
+    tackleChance: 1,
+    feintBite: 0,
   },
 
   match: {
