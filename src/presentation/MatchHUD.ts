@@ -46,6 +46,8 @@ const TECHNIQUE_NAMES: Readonly<Record<Technique, string>> = {
   fakeShot: '페이크 슛',
   volley: '발리 슛',
   header: '헤더',
+  oneTouch: '원터치 패스',
+  firstTime: '논스톱 슛',
   keeperRush: '골키퍼 전진',
 };
 
@@ -70,6 +72,7 @@ export class MatchHUD {
   private bannerUntil = 0;
   private bannerPriority = 0;
   private techUntil = 0;
+  private readyShown = false;
   private keys!: HTMLElement;
   private holdingSince = -1;
   private time = 0;
@@ -183,6 +186,7 @@ export class MatchHUD {
       events.on('TechniqueUsed', (e) => {
         if (this.humanSide !== null && this.ctx.playerSides[e.playerId] === this.humanSide) {
           this.tech.textContent = TECHNIQUE_NAMES[e.technique];
+          this.tech.classList.remove('ready');
           this.tech.classList.add('show');
           this.techUntil = this.time + 1.0;
         }
@@ -231,6 +235,18 @@ export class MatchHUD {
       const charging = s.shotCharge > 0;
       this.bar.classList.toggle('power', charging);
       this.barFill.style.width = `${Math.round((charging ? s.shotCharge : player.stamina) * 100)}%`;
+    }
+    // A pass or shot pressed for a ball still on its way: show that it is primed.
+    const ready = s.oneTouch;
+    if (ready && this.time >= this.techUntil) {
+      const label = ready === 'pass' ? '원터치 준비' : '논스톱 준비';
+      if (this.tech.textContent !== label) this.tech.textContent = label;
+      this.tech.classList.add('show', 'ready');
+      this.readyShown = true;
+    } else if (this.readyShown && !ready) {
+      this.readyShown = false;
+      this.tech.classList.remove('ready');
+      if (this.time >= this.techUntil) this.tech.classList.remove('show');
     }
     // Our keeper with the ball in his hands: four-second count and his own keys.
     const holding = player !== undefined && player.isGoalkeeper && s.possession.state === 'gkHeld' && s.possession.ownerId === player.id;

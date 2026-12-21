@@ -4,6 +4,7 @@ import { Vec3, clamp, lerp, type ReadonlyVec2 } from '../../domain/math/Vec';
 import type { MatchSnapshot } from '../../domain/models/MatchSnapshot';
 import type { ShotStyle } from '../../domain/models/PlayerCommand';
 import type { AerialKind } from '../../domain/models/Types';
+import { firstTimeErrorFactor } from '../../domain/rules/FirstTime';
 import { usesWeakFoot, weakFootPenalty } from '../../domain/rules/Footedness';
 import { solveStrike } from '../physics/TrajectorySolver';
 import type { SimulationWorld } from '../SimulationWorld';
@@ -92,6 +93,10 @@ export class ShootingSystem {
     }
     if (style === 'finesse') errorDeg *= cfg.finesseErrorFactor;
     if (aerial) errorDeg *= aerial === 'volley' ? air.volleyErrorFactor : air.headerErrorFactor;
+    else if (!possession.isOwner(shooter.id)) {
+      // Struck first time: the incoming pace makes it harder to place.
+      errorDeg *= firstTimeErrorFactor(Math.hypot(ball.velocity.x - shooter.velocity.x, ball.velocity.z - shooter.velocity.z), shooter.attributes.firstTouch01);
+    }
     if (aerial === 'header') speed *= air.headerShotSpeedFactor;
     const errorRad = (errorDeg * Math.PI) / 180;
 

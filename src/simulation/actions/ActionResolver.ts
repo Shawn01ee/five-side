@@ -69,24 +69,23 @@ export class ActionResolver {
       case 'shoot': {
         const owns = possession.isOwner(player.id);
         const loose = possession.state === 'free' || possession.state === 'pass' || possession.state === 'shot';
-        const near = Math.hypot(ball.position.x - player.position.x, ball.position.z - player.position.z) < KICK_REACH + 0.2;
-        // First-time kicks are allowed on a loose ball within reach.
-        if (!owns && !(loose && near && possession.canTouch(player.id, time))) return;
         // A ball in the air is struck at once (volley or header); one out of reach is not worth a swing.
         const air = this.tuning.aerial;
         const aerial = owns ? null : aerialKindAt(ball.position.y, air);
+        const p = this.tuning.passing;
+        const s = this.tuning.shooting;
+        const windup = aerial ? air.windup : intent.kind === 'shoot' ? s.windup : p.windup;
+        // First-time kicks on a loose ball: within reach now, or arriving to meet the swing.
+        if (!owns && !(loose && possession.canTouch(player.id, time) && this.meetsStrike(player, windup))) return;
         if (!owns && ball.position.y > air.headerMaxHeight) return;
         let dirX: number;
         let dirZ: number;
         let kickKind: KickKind;
-        const p = this.tuning.passing;
-        const s = this.tuning.shooting;
         if (intent.kind === 'shoot') {
           const goalX = this.world.attackDirection(player.side) * this.world.pitch.halfLength;
           dirX = goalX - ball.position.x;
           dirZ = (intent.aim ? Math.sign(intent.aim.z) * 1.0 : 0) - ball.position.z;
           kickKind = aerial === 'header' ? 'header' : intent.style === 'chip' ? 'chip' : 'shot';
-          const windup = aerial ? air.windup : s.windup;
           const follow = aerial ? air.followThrough : s.followThrough;
           if (player.startKick(intent, kickKind, dirX, dirZ, windup, follow) && intent.style !== 'normal') {
             this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.style });
@@ -96,7 +95,7 @@ export class ActionResolver {
           dirZ = intent.aim ? intent.aim.z : Math.sin(player.facing);
           const lofted = intent.style === 'lofted' || intent.style === 'loftedThrough';
           kickKind = possession.state === 'gkHeld' ? 'throw' : aerial === 'header' ? 'header' : lofted ? 'lofted' : 'pass';
-          if (player.startKick(intent, kickKind, dirX, dirZ, aerial ? air.windup : p.windup, aerial ? air.followThrough : p.followThrough)) {
+          if (player.startKick(intent, kickKind, dirX, dirZ, windup, aerial ? air.followThrough : p.followThrough)) {
             const events = this.world.events;
             if (intent.andRun) events.publish('TechniqueUsed', { playerId: player.id, technique: 'passAndRun' });
             else if (intent.style === 'driven' || intent.style === 'loftedThrough') {
@@ -133,6 +132,21 @@ export class ActionResolver {
         return;
       }
     }
+  }
+
+  /**
+   * A loose ball is worth a swing if it is within reach now (and still will be at the
+   * strike), or if it is coming in fast enough to be met by it: a one-touch pass or a
+   * first-time shot timed to the ball's arrival.
+   */
+  private meetsStrike(player: Player, windup: number): boolean {
+    const { ball } = this.world;
+    const dx = ball.position.x - player.position.x;
+    const dz = ball.position.z - player.position.z;
+    const ax = dx + (ball.velocity.x - player.velocity.x) * windup;
+    const az = dz + (ball.velocity.z - player.velocity.z) * windup;
+    const atStrike = Math.hypot(ax, az);
+    return atStrike < this.tuning.oneTouch.strikeDistance || (Math.hypot(dx, dz) < KICK_REACH + 0.2 && atStrike < KICK_REACH);
   }
 
   /**
@@ -184,12 +198,17 @@ export class ActionResolver {
     if (dist > reach || (aerial === null && ball.position.y > KICK_MAX_HEIGHT) || ball.position.y > air.headerMaxHeight) return false; // whiff
     if (!owns && !(loose && possession.canTouch(player.id, time))) return false;
 
+    const incomingSpeed = Math.hypot(ball.velocity.x, ball.velocity.z);
     if (intent.kind === 'pass') {
       this.passing.execute(player, intent.style, intent.aim, intent.targetId, snapshot, time, aerial);
     } else {
       this.shooting.execute(player, intent.style, intent.power, intent.aim, snapshot, time, aerial);
     }
     if (aerial) this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: aerial });
+    else if (!owns && incomingSpeed > 2.5) {
+      // A moving ball played without a controlling touch: a one-touch pass or a first-time shot.
+      this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.kind === 'pass' ? 'oneTouch' : 'firstTime' });
+    }
     // Keep the body turned toward the kick for the follow-through.
     player.turnToward(headingOf(player.action.dirX, player.action.dirZ), 0, 0);
     return true;

@@ -499,6 +499,7 @@ export class MatchCoordinator {
       control: this.sys.dribbling,
       tactics: this.sys.tactics,
       passPreviewId: human?.passPreviewId ?? null,
+      oneTouch: human?.oneTouchReady ?? null,
     });
   }
 }

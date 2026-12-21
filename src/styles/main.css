@@ -1138,6 +1138,18 @@ details.howto summary {
   transform: none;
 }
 
+/* A one-touch pass or first-time shot primed for the ball on its way. */
+.ptag .tech.ready {
+  color: var(--chalk);
+  animation: tech-ready 0.5s steps(2) infinite;
+}
+
+@keyframes tech-ready {
+  50% {
+    opacity: 0.5;
+  }
+}
+
 /* Keeper's four-second count while the ball is in his hands. */
 .ptag .tech.count {
   font: 700 15px var(--hangul);
@@ -1298,6 +1310,7 @@ details.howto summary {
   .t-open span,
   .t-ball,
   .t-press,
+  .ptag .tech.ready,
   .m-list button i {
     animation: none !important;
   }
