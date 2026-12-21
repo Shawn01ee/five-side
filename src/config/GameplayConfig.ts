@@ -133,7 +133,7 @@ export const GameplayConfig = {
     feintLock: 0.55,
   },
 
-  /** Strikes on a ball in the air: volleys (foot) and headers. */
+  /** Strikes on a ball in the air. */
   aerial: {
     /** Below this height a first-time kick is an ordinary ground kick. */
     minHeight: 0.5,
@@ -153,6 +153,24 @@ export const GameplayConfig = {
     headerPassSpeedFactor: 0.8,
     /** The press only counts for an airborne ball this close (human controller). */
     humanRange: 1.9,
+    sideVolley: { maxHeight: 1.42, forwardCosMin: -0.55, forwardCosMax: 0.62 },
+    overhead: {
+      minHeight: 1.45,
+      maxHeight: 1.83,
+      reach: 0.62,
+      sideReach: 0.4,
+      minFallSpeed: 0.3,
+      maxBallSpeed: 8.5,
+      maxPlayerSpeed: 1.8,
+      maxGoalDistance: 10,
+      backToGoalCos: -0.74,
+      opponentClearance: 1.75,
+      windup: 0.12,
+      followThrough: 0.72,
+      shotPower: 0.73,
+      shotSpeedFactor: 0.84,
+      errorFactor: 2.4,
+    },
   },
 
   /**
@@ -274,6 +292,15 @@ export const GameplayConfig = {
     /** A ball still being settled is easier to win; a shielded one harder. */
     receivingBonus: 0.1,
     shieldingProtection: 0.08,
+    foul: {
+      standingContactRadius: 0.33,
+      slideContactRadius: 0.42,
+      ballContactRadius: 0.29,
+      standingLateBallGap: 0.53,
+      minClosingSpeed: 2.2,
+      recklessSlideSpeed: 5.5,
+      excessiveSlideSpeed: 7.2,
+    },
   },
 
   goalkeeper: {
@@ -345,6 +372,7 @@ export const GameplayConfig = {
     kickOffAIDelay: 0.9,
     setPieceAIDelay: 0.75,
     restartExclusionRadius: 3.5,
+    foulRestartExclusionRadius: 5,
     halfTimeDuration: 4.0,
   },
 } as const;

@@ -3,7 +3,7 @@ import type { Player } from '../../domain/entities/Player';
 import { Vec3, clamp, lerp, type ReadonlyVec2 } from '../../domain/math/Vec';
 import type { MatchSnapshot } from '../../domain/models/MatchSnapshot';
 import type { ShotStyle } from '../../domain/models/PlayerCommand';
-import type { AerialKind } from '../../domain/models/Types';
+import type { AerialShotKind } from '../../domain/models/Types';
 import { firstTimeErrorFactor } from '../../domain/rules/FirstTime';
 import { usesWeakFoot, weakFootPenalty } from '../../domain/rules/Footedness';
 import { solveStrike } from '../physics/TrajectorySolver';
@@ -27,14 +27,13 @@ export class ShootingSystem {
     private readonly cfg: ShootingTuning = GameplayConfig.shooting,
   ) {}
 
-  execute(shooter: Player, style: ShotStyle, rawPower: number, aim: ReadonlyVec2 | null, snapshot: MatchSnapshot, time: number, aerial: AerialKind | null = null): void {
+  execute(shooter: Player, style: ShotStyle, rawPower: number, aim: ReadonlyVec2 | null, snapshot: MatchSnapshot, time: number, aerial: AerialShotKind | null = null): void {
     const { ball, pitch, possession, rng, events } = this.world;
     const cfg = this.cfg;
     const goalSign = this.world.attackDirection(shooter.side);
     const goalX = goalSign * (pitch.halfLength + 0.25);
     const air = GameplayConfig.aerial;
-    // A header cannot be curled; a volley or header is struck on the move and goes less true.
-    if (aerial === 'header' && style === 'finesse') style = 'normal';
+    if (aerial === 'overhead' || (aerial === 'header' && style === 'finesse')) style = 'normal';
     const power = clamp(rawPower, cfg.minPower, 1);
     const skill = shooter.attributes.shooting01;
 
@@ -82,22 +81,29 @@ export class ShootingSystem {
     const tgz = targetZ - ball.position.z;
     const tgl = Math.hypot(tgx, tgz) || 1;
     const orientation = 1 - (Math.cos(shooter.facing) * tgx + Math.sin(shooter.facing) * tgz) / tgl;
-    let errorDeg = cfg.errorDegBase + (1 - skill) * cfg.errorDegSkill + cfg.orientationErrorDeg * orientation * 0.5;
+    const alignmentError = aerial === 'overhead' ? 2 - orientation : orientation;
+    let errorDeg = cfg.errorDegBase + (1 - skill) * cfg.errorDegSkill + cfg.orientationErrorDeg * alignmentError * 0.5;
     if (power > cfg.overPowerFrom) errorDeg += ((power - cfg.overPowerFrom) / (1 - cfg.overPowerFrom)) * cfg.overPowerErrorDeg;
     if (this.isPressured(shooter)) errorDeg += cfg.pressureErrorDeg * shooter.attributes.pressureFactor;
     // The weak foot: less accurate and less pace, more so for a poor weak-foot rating.
-    if (usesWeakFoot(shooter.facing, tgx, tgz, shooter.identity.preferredFoot, (cfg.weakFootAngleDeg * Math.PI) / 180)) {
+    if (aerial !== 'overhead' && usesWeakFoot(shooter.facing, tgx, tgz, shooter.identity.preferredFoot, (cfg.weakFootAngleDeg * Math.PI) / 180)) {
       const penalty = weakFootPenalty(shooter.attributes.weakFoot01);
       errorDeg += cfg.weakFootErrorDeg * penalty;
       speed *= 1 - cfg.weakFootPaceLoss * penalty;
     }
     if (style === 'finesse') errorDeg *= cfg.finesseErrorFactor;
-    if (aerial) errorDeg *= aerial === 'volley' ? air.volleyErrorFactor : air.headerErrorFactor;
-    else if (!possession.isOwner(shooter.id)) {
+    if (aerial === 'overhead') {
+      speed *= air.overhead.shotSpeedFactor;
+      errorDeg *= air.overhead.errorFactor;
+    } else if (aerial === 'header') {
+      speed *= air.headerShotSpeedFactor;
+      errorDeg *= air.headerErrorFactor;
+    } else if (aerial) {
+      errorDeg *= air.volleyErrorFactor;
+    } else if (!possession.isOwner(shooter.id)) {
       // Struck first time: the incoming pace makes it harder to place.
       errorDeg *= firstTimeErrorFactor(Math.hypot(ball.velocity.x - shooter.velocity.x, ball.velocity.z - shooter.velocity.z), shooter.attributes.firstTouch01);
     }
-    if (aerial === 'header') speed *= air.headerShotSpeedFactor;
     const errorRad = (errorDeg * Math.PI) / 180;
 
     this.from.copy(ball.position);

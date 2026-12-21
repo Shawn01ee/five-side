@@ -1,4 +1,4 @@
-import type { ReadonlyVec3 } from '../math/Vec';
+import type { ReadonlyVec2, ReadonlyVec3 } from '../math/Vec';
 import type { AttackDirection, TeamSide } from '../models/Types';
 
 export type RuleDecision =
@@ -11,6 +11,13 @@ export type RuleDecision =
       readonly spotZ: number;
     };
 
+export interface TackleRestart {
+  readonly type: 'freeKick' | 'penalty';
+  readonly side: TeamSide;
+  readonly spotX: number;
+  readonly spotZ: number;
+}
+
 export interface BallRuleContext {
   readonly previous: ReadonlyVec3;
   readonly current: ReadonlyVec3;
@@ -22,4 +29,5 @@ export interface BallRuleContext {
 /** Football rules as a replaceable policy (futsal-style now, other rule sets later). */
 export interface IMatchRules {
   evaluateBall(context: BallRuleContext): RuleDecision | null;
+  evaluateTackleFoul(offenderSide: TeamSide, ownGoalSign: AttackDirection, spot: ReadonlyVec2): TackleRestart;
 }

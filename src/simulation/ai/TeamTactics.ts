@@ -7,6 +7,7 @@ import { otherSide, type AttackDirection, type PlayerId, type TacticalPhase, typ
 import { findInterception, nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
 import type { FormationSystem, MutablePoint, ShapeMode } from './FormationSystem';
 import { SpaceControl } from './SpaceControl';
+import { AttackPatterns, type PatternPass } from './AttackPatterns';
 
 export type AssignmentKind =
   | 'hold'
@@ -35,6 +36,7 @@ export interface TacticalAssignment {
 export interface ITacticalBoard {
   readonly side: TeamSide;
   assignment(playerId: PlayerId): TacticalAssignment;
+  patternPass?(playerId: PlayerId): PatternPass | null;
 }
 
 interface MutableAssignment {
@@ -79,9 +81,11 @@ export class TeamTactics implements ITacticalBoard {
   private readonly point: MutablePoint = { x: 0, z: 0 };
   /** Who controls which part of the pitch, refreshed with each tactics update. */
   readonly space: SpaceControl;
+  private readonly patterns: AttackPatterns;
   private nextUpdate = 0;
   private presserId: PlayerId | null = null;
   private runnerId: PlayerId | null = null;
+  private runnerRequested = false;
   private runUntil = 0;
   private nextRunAt = 0;
   private runRequested = false;
@@ -106,10 +110,15 @@ export class TeamTactics implements ITacticalBoard {
     private readonly restartCfg = GameplayConfig.match,
   ) {
     this.space = new SpaceControl(pitch);
+    this.patterns = new AttackPatterns(side, pitch, this.space);
   }
 
   assignment(playerId: PlayerId): TacticalAssignment {
     return this.assignments.get(playerId) ?? this.idle;
+  }
+
+  patternPass(playerId: PlayerId): PatternPass | null {
+    return this.patterns.passFor(playerId);
   }
 
   /** The team's current phase of play. */
@@ -130,6 +139,7 @@ export class TeamTactics implements ITacticalBoard {
   /** Q + S: the passer themself bursts forward after the pass. */
   requestRunFor(playerId: PlayerId, time: number): void {
     this.runnerId = playerId;
+    this.runnerRequested = true;
     this.runUntil = time + 2.5;
     this.nextRunAt = time + 4;
     this.nextUpdate = 0;
@@ -145,9 +155,11 @@ export class TeamTactics implements ITacticalBoard {
     this.assignments.clear();
     this.supportSpots.clear();
     this.markOf.clear();
+    this.patterns.reset();
     this.nextUpdate = 0;
     this.presserId = null;
     this.runnerId = null;
+    this.runnerRequested = false;
     this.runUntil = 0;
     this.nextRunAt = 0;
     this.runRequested = false;
@@ -178,6 +190,7 @@ export class TeamTactics implements ITacticalBoard {
     const mine = snapshot.players.filter((p) => p.side === this.side);
     const theirs = snapshot.players.filter((p) => p.side !== this.side);
     this._phase = this.decidePhase(snapshot, possessionSide, dir, mine, theirs, time);
+    this.patterns.update(snapshot, this._phase, mine, theirs, time);
     if (this._phase !== 'counterAttack') this.runner2Id = null;
     const rush = this.keeperRush && snapshot.phase === 'inPlay' && possessionSide !== this.side;
     for (const p of mine) if (p.isGoalkeeper) this.write(p.id, rush ? 'rush' : 'goalkeeper', p.x, p.z, rush, null);
@@ -192,6 +205,8 @@ export class TeamTactics implements ITacticalBoard {
       case 'kickIn':
       case 'corner':
       case 'goalClearance':
+      case 'freeKick':
+      case 'penalty':
         this.restart(snapshot, mine, dir);
         break;
       default:
@@ -237,6 +252,8 @@ export class TeamTactics implements ITacticalBoard {
       case 'kickIn':
       case 'corner':
       case 'goalClearance':
+      case 'freeKick':
+      case 'penalty':
         return 'setPiece';
       default:
         return 'stoppage';
@@ -289,12 +306,16 @@ export class TeamTactics implements ITacticalBoard {
 
     for (const p of mine) {
       if (p.isGoalkeeper) continue;
+      const patternRun = this.patterns.runFor(p.id);
+      const running = (p.id === this.runnerId && time < this.runUntil) || p.id === this.runner2Id;
       if (p.id === carrierId) {
         this.write(p.id, 'carry', p.x, p.z, false, null);
       } else if (p.id === receiverId) {
         const meet = findInterception(p, s.ball, REACH_SPEED);
         this.write(p.id, 'receive', meet.x, meet.z, true, null);
-      } else if ((p.id === this.runnerId && time < this.runUntil) || p.id === this.runner2Id) {
+      } else if (patternRun && !p.isHumanControlled && !(running && this.runnerRequested)) {
+        this.write(p.id, 'run', patternRun.x, patternRun.z, true, null);
+      } else if (running) {
         // Into the space behind their last line (further and more direct on a counter).
         const counter = phase === 'counterAttack';
         const u = clamp(Math.max(p.x * dir + (counter ? 7 : 5), lineU + (counter ? 3 : 2.5)), -L + 3, L - 2.2);
@@ -338,6 +359,7 @@ export class TeamTactics implements ITacticalBoard {
       const first = ranked.find((p) => p.id !== this.runner2Id);
       if (first) {
         this.runnerId = first.id;
+        this.runnerRequested = false;
         this.runUntil = time + 3;
       }
     }
@@ -376,6 +398,7 @@ export class TeamTactics implements ITacticalBoard {
     const best = this.runCandidates(mine, theirs, dir, carrier)[0];
     if (!best) return;
     this.runnerId = best.id;
+    this.runnerRequested = requested;
     this.runUntil = time + 2.2;
     this.nextRunAt = time + runEvery + this.rng.next() * 2.5;
   }
@@ -639,7 +662,9 @@ export class TeamTactics implements ITacticalBoard {
     const r = s.restart;
     const ours = r.side === this.side;
     const kickOff = s.phase === 'kickOff';
-    const exclusion = kickOff ? this.pitch.centreCircleRadius + 0.4 : this.restartCfg.restartExclusionRadius + 0.6;
+    const foulRestart = r.type === 'freeKick' || r.type === 'penalty';
+    const exclusion = kickOff ? this.pitch.centreCircleRadius + 0.4
+      : (foulRestart ? this.restartCfg.foulRestartExclusionRadius : this.restartCfg.restartExclusionRadius) + 0.6;
     for (const p of mine) {
       if (p.isGoalkeeper) continue;
       if (p.id === r.takerId) {

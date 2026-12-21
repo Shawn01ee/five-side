@@ -46,6 +46,8 @@ const TECHNIQUE_NAMES: Readonly<Record<Technique, string>> = {
   fakeShot: '페이크 슛',
   volley: '발리 슛',
   header: '헤더',
+  sideVolley: '사이드 발리',
+  overhead: '오버헤드 킥',
   oneTouch: '원터치 패스',
   firstTime: '논스톱 슛',
   keeperRush: '골키퍼 전진',
@@ -165,7 +167,7 @@ export class MatchHUD {
       events.on('GoalScored', (e) => {
         const team = this.ctx.teams[e.scoringSide].name;
         const sub = e.ownGoal ? `자책골 · ${name(e.scorerId)}` : `${name(e.scorerId)} · ${team}`;
-        this.show({ text: 'GOAL!', sub, big: true, seconds: 3, priority: 3 });
+        this.show({ text: 'GOAL!', sub, big: true, seconds: 0.85, priority: 3 });
         this.scores[e.scoringSide].classList.remove('hot');
         void this.scores[e.scoringSide].offsetWidth;
         this.scores[e.scoringSide].classList.add('hot');
@@ -176,6 +178,11 @@ export class MatchHUD {
       }),
       events.on('BallHitPost', (e) => this.show({ text: e.crossbar ? 'OFF THE BAR!' : 'OFF THE POST!', seconds: 1.6, priority: 2 })),
       events.on('TackleWon', (e) => this.show({ text: 'TACKLE!', sub: name(e.tacklerId), seconds: 1.1, priority: 1 })),
+      events.on('FoulCalled', (e) => {
+        const reason = e.reason === 'fromBehind' ? '뒤에서 걸기' : e.reason === 'dangerousSlide' ? '위험한 슬라이딩' : '늦은 태클';
+        const text = e.restart === 'penalty' ? '페널티킥' : '직접 프리킥';
+        this.show({ text, sub: `${reason} · ${name(e.tacklerId)}`, seconds: 2.2, priority: 2 });
+      }),
       events.on('BallOutOfPlay', (e) => {
         const label = e.restart === 'corner' ? 'CORNER' : e.restart === 'kickIn' ? 'KICK IN' : 'GOAL CLEARANCE';
         this.show({ text: label, sub: this.ctx.teams[e.side].abbreviation, seconds: 1.3, priority: 1 });

@@ -1,16 +1,17 @@
 import { GameplayConfig } from '../config/GameplayConfig';
 import type { Match } from '../domain/entities/Match';
 import type { Player } from '../domain/entities/Player';
+import type { RestartType } from '../domain/models/MatchSnapshot';
 import { clamp, headingOf } from '../domain/math/Vec';
-import type { PlayerId, TeamSide } from '../domain/models/Types';
+import { otherSide, type AttackDirection, type PlayerId, type TeamSide } from '../domain/models/Types';
 import type { FormationSystem } from './ai/FormationSystem';
 import type { SimulationWorld } from './SimulationWorld';
 
 type MatchTuning = typeof GameplayConfig.match;
 
 /**
- * Dead-ball restarts: kick-off positioning, and for kick-ins, corners and goal
- * clearances it waits briefly, places the ball, brings the taker to it and hands them
+ * Dead-ball restarts: kick-off positioning and set pieces. A set piece waits briefly,
+ * places the ball, brings the taker to it and hands them
  * the dead ball. The restart is complete when the taker's kick is struck.
  */
 export class RestartSystem {
@@ -70,7 +71,7 @@ export class RestartSystem {
     this.placed = true;
   }
 
-  /** Called when the ball goes out of play: the ball is placed after a short delay. */
+  /** Starts a short delay before the ball and taker are placed. */
   beginSetPiece(): void {
     this._takerId = null;
     this._ready = false;
@@ -107,6 +108,14 @@ export class RestartSystem {
       tx = bx + sx * 0.35;
       tz = bz + sz * 0.35;
       face = headingOf(-sx * 0.6, -sz);
+    } else if (restart.type === 'freeKick' || restart.type === 'penalty') {
+      const gx = dir * pitch.halfLength - bx;
+      const gz = -bz;
+      const distance = Math.hypot(gx, gz) || 1;
+      tx = bx - 0.5 * gx / distance;
+      tz = bz - 0.5 * gz / distance;
+      face = headingOf(gx, gz);
+      if (restart.type === 'penalty') world.team(otherSide(restart.side)).getGoalkeeper()?.placeAt(dir * pitch.halfLength, 0, face + Math.PI);
     } else {
       // Goal clearance: the keeper restarts from the edge of the goal area.
       tx = bx - dir * 0.45;
@@ -119,6 +128,7 @@ export class RestartSystem {
     this._takerId = taker.id;
     this._ready = true;
     this.placed = true;
+    if (restart.type === 'penalty') this.enforceExclusion();
   }
 
   /** Keeps the defending side away from the ball (and both sides in their halves at kick-off). */
@@ -127,7 +137,12 @@ export class RestartSystem {
     if (!restart || !this.placed) return;
     const { world } = this;
     const kickOff = restart.type === 'kickOff';
-    const radius = kickOff ? world.pitch.centreCircleRadius : this.cfg.restartExclusionRadius;
+    if (restart.type === 'penalty') {
+      this.placePenaltyPlayers(restart.side, world.attackDirection(restart.side), restart.spotX);
+      return;
+    }
+    const freeKick = restart.type === 'freeKick';
+    const radius = kickOff ? world.pitch.centreCircleRadius : freeKick ? this.cfg.foulRestartExclusionRadius : this.cfg.restartExclusionRadius;
     const bx = world.ball.position.x;
     const bz = world.ball.position.z;
     for (const p of world.players) {
@@ -144,8 +159,36 @@ export class RestartSystem {
       if (d < radius) {
         const nx = d > 1e-3 ? dx / d : 1;
         const nz = d > 1e-3 ? dz / d : 0;
-        p.displace(nx * (radius - d), nz * (radius - d));
+        if (freeKick) {
+          const pitch = world.pitch;
+          let point = pitch.clampToPlayable(bx + nx * radius, bz + nz * radius, -0.05);
+          if (Math.hypot(point.x - bx, point.z - bz) < radius - 0.01) {
+            point = { x: bx + (bx > 0 ? -radius : radius), z: clamp(bz, -pitch.halfWidth + 0.05, pitch.halfWidth - 0.05) };
+          }
+          p.displace(point.x - p.position.x, point.z - p.position.z);
+        } else {
+          p.displace(nx * (radius - d), nz * (radius - d));
+        }
       }
+    }
+  }
+
+  private placePenaltyPlayers(side: TeamSide, dir: AttackDirection, spotX: number): void {
+    const { world } = this;
+    const pitch = world.pitch;
+    const radius = this.cfg.foulRestartExclusionRadius;
+    for (const p of world.players) {
+      if (p.id === this._takerId) continue;
+      if (p.isGoalkeeper && p.side !== side) {
+        const z = clamp(p.position.z, -pitch.goalHalfWidth + 0.25, pitch.goalHalfWidth - 0.25);
+        p.displace(dir * pitch.halfLength - p.position.x, z - p.position.z);
+        continue;
+      }
+      const z = clamp(p.position.z, -pitch.halfWidth + 0.1, pitch.halfWidth - 0.1);
+      // Everyone except the defending keeper and taker stays behind the ball, clear of the area.
+      const behind = Math.max(0.5, Math.sqrt(Math.max(0, radius ** 2 - z * z)));
+      const u = clamp(p.position.x * dir, -pitch.halfLength + 0.1, spotX * dir - behind);
+      p.displace(u * dir - p.position.x, z - p.position.z);
     }
   }
 
@@ -165,7 +208,7 @@ export class RestartSystem {
     return team.getPlayers().find((p) => p.identity.role === 'PIV') ?? team.getOutfieldPlayers()[0]!;
   }
 
-  private chooseSetPieceTaker(side: TeamSide, type: 'kickIn' | 'corner' | 'goalClearance', x: number, z: number): Player {
+  private chooseSetPieceTaker(side: TeamSide, type: Exclude<RestartType, 'kickOff'>, x: number, z: number): Player {
     const team = this.world.team(side);
     if (type === 'goalClearance') return team.getGoalkeeper() ?? team.getPlayers()[0]!;
     let best: Player | null = null;

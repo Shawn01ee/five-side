@@ -1,9 +1,10 @@
 import { GameplayConfig } from '../../config/GameplayConfig';
+import { PhysicsConfig } from '../../config/PhysicsConfig';
 import type { Player } from '../../domain/entities/Player';
 import { clamp, headingOf } from '../../domain/math/Vec';
 import type { KickKind, MatchSnapshot } from '../../domain/models/MatchSnapshot';
 import type { ActionIntent, PlayerCommand } from '../../domain/models/PlayerCommand';
-import type { AerialKind, PlayerId } from '../../domain/models/Types';
+import type { AerialKind, AerialShotKind, PlayerId } from '../../domain/models/Types';
 import { speedProfile } from '../movement/MovementSystem';
 import type { SimulationWorld } from '../SimulationWorld';
 import type { DribblingSystem } from './DribblingSystem';
@@ -69,6 +70,14 @@ export class ActionResolver {
       case 'shoot': {
         const owns = possession.isOwner(player.id);
         const loose = possession.state === 'free' || possession.state === 'pass' || possession.state === 'shot';
+        // An overhead kick is a deliberate attempt: only on a ball dropping right over him, nobody close.
+        if (intent.kind === 'shoot' && intent.overhead) {
+          const cfg = this.tuning.aerial.overhead;
+          if (!owns && loose && possession.canTouch(player.id, time) && this.canKickOverhead(player, cfg.windup)) {
+            player.startKick(intent, 'overhead', Math.cos(player.facing), Math.sin(player.facing), cfg.windup, cfg.followThrough);
+          }
+          return;
+        }
         // A ball in the air is struck at once (volley or header); one out of reach is not worth a swing.
         const air = this.tuning.aerial;
         const aerial = owns ? null : aerialKindAt(ball.position.y, air);
@@ -85,7 +94,8 @@ export class ActionResolver {
           const goalX = this.world.attackDirection(player.side) * this.world.pitch.halfLength;
           dirX = goalX - ball.position.x;
           dirZ = (intent.aim ? Math.sign(intent.aim.z) * 1.0 : 0) - ball.position.z;
-          kickKind = aerial === 'header' ? 'header' : intent.style === 'chip' ? 'chip' : 'shot';
+          if (aerial && this.isSideVolley(player, goalX)) kickKind = 'sideVolley';
+          else kickKind = aerial === 'header' ? 'header' : intent.style === 'chip' ? 'chip' : 'shot';
           const follow = aerial ? air.followThrough : s.followThrough;
           if (player.startKick(intent, kickKind, dirX, dirZ, windup, follow) && intent.style !== 'normal') {
             this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.style });
@@ -180,6 +190,46 @@ export class ActionResolver {
     this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.move });
   }
 
+  private isSideVolley(player: Player, goalX: number): boolean {
+    const { ball } = this.world;
+    const { minHeight, sideVolley } = this.tuning.aerial;
+    if (ball.position.y <= minHeight || ball.position.y > sideVolley.maxHeight) return false;
+    const fx = Math.cos(player.facing);
+    const fz = Math.sin(player.facing);
+    const gx = goalX - player.position.x;
+    const gz = -player.position.z;
+    const facingGoal = (gx * fx + gz * fz) / (Math.hypot(gx, gz) || 1);
+    const ballForward = (ball.position.x - player.position.x) * fx + (ball.position.z - player.position.z) * fz;
+    return facingGoal >= sideVolley.forwardCosMin && facingGoal <= sideVolley.forwardCosMax && ballForward >= -0.35;
+  }
+
+  private canKickOverhead(player: Player, untilContact: number): boolean {
+    const { ball, pitch } = this.world;
+    const cfg = this.tuning.aerial.overhead;
+    if (player.isGoalkeeper || player.speed > cfg.maxPlayerSpeed || ball.horizontalSpeed > cfg.maxBallSpeed) return false;
+
+    const attackDirection = this.world.attackDirection(player.side);
+    const gx = attackDirection * pitch.halfLength - player.position.x;
+    const gz = -player.position.z;
+    const goalDistance = Math.hypot(gx, gz);
+    const fx = Math.cos(player.facing);
+    const fz = Math.sin(player.facing);
+    if (gx * attackDirection <= 0 || goalDistance > cfg.maxGoalDistance || goalDistance < 0.1 ||
+      (gx * fx + gz * fz) / goalDistance > cfg.backToGoalCos) return false;
+
+    // Project the falling ball to the contact frame, then recheck live at the strike.
+    const vy = ball.velocity.y - PhysicsConfig.gravity * untilContact;
+    const height = ball.position.y + (ball.velocity.y + vy) * 0.5 * untilContact;
+    const dx = ball.position.x + ball.velocity.x * untilContact - player.position.x;
+    const dz = ball.position.z + ball.velocity.z * untilContact - player.position.z;
+    if (height < cfg.minHeight || height > cfg.maxHeight || vy > -cfg.minFallSpeed ||
+      Math.hypot(dx, dz) > cfg.reach || Math.abs(dz * fx - dx * fz) > cfg.sideReach) return false;
+
+    return !this.world.players.some((p) => p.side !== player.side &&
+      Math.hypot(p.position.x + p.velocity.x * untilContact - player.position.x,
+        p.position.z + p.velocity.z * untilContact - player.position.z) < cfg.opponentClearance);
+  }
+
   private strike(player: Player, snapshot: MatchSnapshot, time: number): boolean {
     const intent = player.action.kickIntent;
     if (!intent) return false;
@@ -192,19 +242,28 @@ export class ActionResolver {
     const dist = Math.hypot(ball.position.x - player.position.x, ball.position.z - player.position.z);
     const owns = possession.isOwner(player.id);
     const loose = possession.state === 'free' || possession.state === 'pass' || possession.state === 'shot';
-    const air = this.tuning.aerial;
-    const aerial = owns ? null : aerialKindAt(ball.position.y, air);
-    const reach = aerial === 'header' ? air.headerReach : aerial === 'volley' ? air.volleyReach : KICK_REACH;
-    if (dist > reach || (aerial === null && ball.position.y > KICK_MAX_HEIGHT) || ball.position.y > air.headerMaxHeight) return false; // whiff
     if (!owns && !(loose && possession.canTouch(player.id, time))) return false;
+    const air = this.tuning.aerial;
+    if (intent.kind === 'shoot' && intent.overhead) {
+      if (owns || !this.canKickOverhead(player, 0)) return false;
+      this.shooting.execute(player, 'normal', intent.power, intent.aim, snapshot, time, 'overhead');
+      this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: 'overhead' });
+      return true;
+    }
+
+    const aerial = owns ? null : aerialKindAt(ball.position.y, air);
+    const sideVolley = aerial !== null && player.action.kickKind === 'sideVolley' && ball.position.y <= air.sideVolley.maxHeight;
+    const reach = sideVolley || aerial === 'volley' ? air.volleyReach : aerial === 'header' ? air.headerReach : KICK_REACH;
+    if (dist > reach || (aerial === null && ball.position.y > KICK_MAX_HEIGHT) || ball.position.y > air.headerMaxHeight) return false; // whiff
 
     const incomingSpeed = Math.hypot(ball.velocity.x, ball.velocity.z);
     if (intent.kind === 'pass') {
       this.passing.execute(player, intent.style, intent.aim, intent.targetId, snapshot, time, aerial);
     } else {
-      this.shooting.execute(player, intent.style, intent.power, intent.aim, snapshot, time, aerial);
+      this.shooting.execute(player, intent.style, intent.power, intent.aim, snapshot, time, sideVolley ? 'sideVolley' : aerial);
     }
-    if (aerial) this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: aerial });
+    const technique: AerialShotKind | null = sideVolley ? 'sideVolley' : aerial;
+    if (technique) this.world.events.publish('TechniqueUsed', { playerId: player.id, technique });
     else if (!owns && incomingSpeed > 2.5) {
       // A moving ball played without a controlling touch: a one-touch pass or a first-time shot.
       this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.kind === 'pass' ? 'oneTouch' : 'firstTime' });

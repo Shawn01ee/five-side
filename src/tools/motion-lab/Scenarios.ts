@@ -365,13 +365,17 @@ export const SCENARIOS: readonly Scenario[] = [
   scripted('celebrate', 'Goal celebration', 'keeper', {
     seed: 18,
     withBall: false,
+    pre: 0,
     steps: [],
-    duration: 1.2,
-    instants: [0, 0.1, 0.2, 0.3, 0.45, 0.6],
-    reference: { time: 0.2 },
-    referenceLabel: 's',
-    arrange: (_rt, subject) => {
-      subject.celebrate(3);
+    duration: 2.3,
+    instants: [0, 0.28, 0.55, 0.86, 1.48, 1.85],
+    reference: 'action',
+    referenceLabel: 's from goal',
+    arrange: (rt, subject) => {
+      subject.placeAt(13, 0, 0);
+      rt.coordinator.stageBall(19.95, 0, null);
+      rt.world.possession.release('shot', subject.id, subject.side, rt.coordinator.simulationTime);
+      rt.world.ball.kick(new Vec3(20, 0, 0));
       return subject;
     },
   }),

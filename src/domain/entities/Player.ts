@@ -7,7 +7,7 @@ import type { KickKind } from '../models/MatchSnapshot';
 import type { PlayerAttributes } from '../models/PlayerAttributes';
 import type { PlayerCommand, SkillMove } from '../models/PlayerCommand';
 import type { PlayerIdentity } from '../models/PlayerIdentity';
-import type { PlayerId, TeamSide } from '../models/Types';
+import type { CelebrationStyle, PlayerId, TeamSide } from '../models/Types';
 
 export interface PlayerParams {
   readonly id: PlayerId;
@@ -175,8 +175,8 @@ export class Player {
     this.actions.startStumble(duration);
   }
 
-  celebrate(duration: number): void {
-    this.actions.startCelebrate(duration);
+  celebrate(style: CelebrationStyle, dirX: number, dirZ: number, speed: number, run: number, recover: number): void {
+    this.actions.startCelebrate(style, dirX, dirZ, speed, run, recover);
   }
 
   cancelAction(): void {

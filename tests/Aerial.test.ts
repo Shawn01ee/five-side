@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Technique } from '../src/domain/events/GameEvents';
 import type { Player } from '../src/domain/entities/Player';
-import { Vec2 } from '../src/domain/math/Vec';
+import { Vec2, Vec3 } from '../src/domain/math/Vec';
 import { ShootingSystem } from '../src/simulation/actions/ShootingSystem';
 import { aerialKindAt } from '../src/simulation/actions/ActionResolver';
 import { DT, humanMatch, type HumanMatch } from './support/TestHarness';
@@ -14,7 +14,7 @@ interface Scene {
 }
 
 /** The controlled player near goal, everyone else out of the way, a loose ball in the air in front of him. */
-const scene = (height: number, ahead = 0.92): Scene => {
+const scene = (height: number, ahead = 0.92, facing = 0, fallingSpeed = 0, playerX = 11): Scene => {
   const m = humanMatch(31);
   m.input.hold('shortPass');
   m.run(0.02);
@@ -25,9 +25,10 @@ const scene = (height: number, ahead = 0.92): Scene => {
   const me = w.player(meId);
   for (const p of w.players) if (p !== me) p.placeAt(p.side === 'away' ? 6 : -18, p.side === 'away' ? -9 + p.id * 2 : -9 + p.id, 0);
   w.team('away').getGoalkeeper()?.placeAt(19, 0, Math.PI);
-  me.placeAt(11, 0, 0);
+  me.placeAt(playerX, 0, facing);
   w.possession.loseControl();
-  w.ball.placeAt(11 + ahead, 0.2, height);
+  w.ball.placeAt(playerX + ahead, 0.2, height);
+  if (fallingSpeed) w.ball.kick(new Vec3(0, fallingSpeed, 0));
   m.run(DT); // the controller works from the last published snapshot: let it see the ball in the air
   const techniques: Technique[] = [];
   const kicks: Array<{ kind: string; speed: number }> = [];
@@ -135,5 +136,70 @@ describe('Volleys and headers', () => {
     const settled = spread(null);
     expect(spread('volley')).toBeGreaterThan(settled * 1.4);
     expect(spread('header')).toBeGreaterThan(settled * 1.2);
+  });
+});
+
+describe('Side volleys and overhead kicks', () => {
+  it('strikes a falling ball across the body with a side volley while facing sideways', () => {
+    const { m, me, techniques } = scene(1.34, 0.83, Math.PI / 2);
+    const facing = me.facing;
+    tap(m, 'shoot');
+    expect(me.action.kickKind).toBe('sideVolley');
+    m.run(0.14);
+    expect(techniques).toContain('sideVolley');
+    expect(m.runtime.world.ball.velocity.x).toBeGreaterThan(5);
+    expect(me.facing).toBeCloseTo(facing);
+  });
+
+  it('requires Shift + D and kicks over the shoulder only with a valid falling ball', () => {
+    const normal = scene(2.10, 0.25, Math.PI, -2.8);
+    tap(normal.m, 'shoot');
+    normal.m.run(0.2);
+    expect(normal.techniques).not.toContain('overhead');
+
+    const { m, me, kicks, techniques } = scene(2.10, 0.25, Math.PI, -2.8);
+    const facing = me.facing;
+    tap(m, 'skill', 'shoot');
+    expect(me.action.kickKind).toBe('overhead');
+    m.run(0.23);
+    expect(techniques).toEqual(['overhead']);
+    expect(kicks).toHaveLength(1);
+    expect(m.runtime.world.ball.velocity.x).toBeGreaterThan(8);
+    expect(me.facing).toBeCloseTo(facing);
+    expect(me.action.isBusy).toBe(true);
+    m.run(0.8);
+    expect(me.action.isBusy).toBe(false);
+  });
+
+  it.each([
+    ['facing goal', 2.10, 0.25, 0, -2.8, 11],
+    ['outside shooting range', 2.10, 0.25, Math.PI, -2.8, 7],
+    ['out of reach', 2.10, 0.85, Math.PI, -2.8, 11],
+    ['on a rising ball', 1.55, 0.25, Math.PI, 1.7, 11],
+    ['below the contact window', 1.34, 0.25, Math.PI, -0.6, 11],
+  ])('leaves the overhead kick unavailable %s', (_label, height, ahead, facing, vy, position) => {
+    const { m, me, kicks } = scene(height, ahead, facing, vy, position);
+    tap(m, 'skill', 'shoot');
+    expect(me.action.kickKind).not.toBe('overhead');
+    m.run(0.22);
+    expect(kicks).toHaveLength(0);
+  });
+
+  it('declines an attempt in a crowded area', () => {
+    const { m, me, techniques } = scene(2.10, 0.25, Math.PI, -2.8);
+    m.runtime.world.player(6).placeAt(me.position.x + 1.5, me.position.z, 0);
+    tap(m, 'skill', 'shoot');
+    expect(me.action.kickKind).not.toBe('overhead');
+    m.run(0.22);
+    expect(techniques).not.toContain('overhead');
+  });
+
+  it('checks clearance again at contact and aborts if a defender closes in', () => {
+    const { m, me, techniques } = scene(2.10, 0.25, Math.PI, -2.8);
+    tap(m, 'skill', 'shoot');
+    expect(me.action.kickKind).toBe('overhead');
+    m.runtime.world.player(6).placeAt(me.position.x + 0.8, me.position.z + 0.45, 0);
+    m.run(0.25);
+    expect(techniques).not.toContain('overhead');
   });
 });

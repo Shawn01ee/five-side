@@ -1,7 +1,8 @@
 import { strideLength } from '../../domain/models/Gait';
-import { clamp, smoothstep } from '../../domain/math/Vec';
+import { clamp, lerp, smoothstep } from '../../domain/math/Vec';
 import type { ActionKind, ActionPhase, KickKind } from '../../domain/models/MatchSnapshot';
 import type { SkillMove } from '../../domain/models/PlayerCommand';
+import type { CelebrationStyle } from '../../domain/models/Types';
 import type { PlayerRig } from './PlayerRig';
 
 /** Interpolated per-frame inputs (read from simulation snapshots, never written back). */
@@ -23,8 +24,9 @@ export interface AnimationInput {
   /** Dribbling: seconds until the next planned touch, and since the last one. */
   readonly touchIn: number;
   readonly sinceTouch: number;
-  /** The ball relative to the body: metres ahead (along facing), height of its centre, ground distance. */
+  /** The ball relative to the body: metres ahead and to the right, centre height, ground distance. */
   readonly ballForward: number;
+  readonly ballSide: number;
   readonly ballHeight: number;
   readonly ballDistance: number;
   /** Body turning rate (rad/s, + = turning right) and acceleration (m/s²), for leaning. */
@@ -32,6 +34,7 @@ export interface AnimationInput {
   readonly accel: number;
   /** The skill move being performed, if any. */
   readonly skillMove: SkillMove | null;
+  readonly celebrationStyle: CelebrationStyle | null;
 }
 
 /**
@@ -71,6 +74,8 @@ export type AnimationState =
 interface Pose {
   lean: number;
   roll: number;
+  hipPitch: number;
+  legOut: [number, number];
   /** Extra hip height (jumps, dives); negative lowers the body. */
   lift: number;
   /** Hip height (for a 1.8 m player) used when `heightWeight` is 1 (slides, dives). */
@@ -91,6 +96,8 @@ const STANDING_HIP = 0.93;
 const zeroPose = (): Pose => ({
   lean: 0,
   roll: 0,
+  hipPitch: 0,
+  legOut: [0, 0],
   lift: 0,
   height: STANDING_HIP,
   heightWeight: 0,
@@ -104,7 +111,7 @@ const zeroPose = (): Pose => ({
 });
 
 /** Pose channels, in a fixed order, for inertialization. */
-const CHANNELS = 18;
+const CHANNELS = 21;
 
 const packPose = (p: Pose, out: Float64Array): void => {
   out[0] = p.lean;
@@ -113,6 +120,7 @@ const packPose = (p: Pose, out: Float64Array): void => {
   out[3] = p.height;
   out[4] = p.heightWeight;
   out[5] = p.head;
+  out[18] = p.hipPitch;
   for (let i = 0; i < 2; i++) {
     out[6 + i] = p.thigh[i]!;
     out[8 + i] = p.knee[i]!;
@@ -120,6 +128,7 @@ const packPose = (p: Pose, out: Float64Array): void => {
     out[12 + i] = p.swing[i]!;
     out[14 + i] = p.raise[i]!;
     out[16 + i] = p.elbow[i]!;
+    out[19 + i] = p.legOut[i]!;
   }
 };
 
@@ -130,6 +139,7 @@ const unpackPose = (a: Float64Array, p: Pose): void => {
   p.height = a[3]!;
   p.heightWeight = a[4]!;
   p.head = a[5]!;
+  p.hipPitch = a[18]!;
   for (let i = 0; i < 2; i++) {
     p.thigh[i] = a[6 + i]!;
     p.knee[i] = a[8 + i]!;
@@ -137,6 +147,7 @@ const unpackPose = (a: Float64Array, p: Pose): void => {
     p.swing[i] = a[12 + i]!;
     p.raise[i] = a[14 + i]!;
     p.elbow[i] = a[16 + i]!;
+    p.legOut[i] = a[19 + i]!;
   }
 };
 
@@ -192,7 +203,7 @@ export class PlayerAnimation {
     switch (this._state) {
       case 'kick':
         this.kick(input);
-        sharpness = 75;
+        sharpness = input.kickKind === 'sideVolley' ? 125 : 75;
         break;
       case 'tackle':
         this.tackle(input);
@@ -212,17 +223,10 @@ export class PlayerAnimation {
         t.raise[0] = t.raise[1] = 0.7;
         t.knee[0] = t.knee[1] = -0.5;
         break;
-      case 'celebrate': {
-        const hop = Math.max(0, Math.sin(this.time * 9));
-        t.raise[0] = t.raise[1] = 2.6;
-        t.swing[0] = t.swing[1] = 0.4;
-        t.elbow[0] = t.elbow[1] = 0.3;
-        t.knee[0] = t.knee[1] = -0.35 * (1 - hop);
-        t.lift = 0.16 * hop;
-        t.lean = -0.1;
-        t.head = -0.25;
+      case 'celebrate':
+        this.celebrate(input);
+        sharpness = 26;
         break;
-      }
       case 'dribble':
         this.locomotion(input);
         this.dribbleTouch(input, dt);
@@ -258,7 +262,7 @@ export class PlayerAnimation {
 
     // Lean into turns and with acceleration (centripetal / effort lean).
     const s = this._state;
-    if (s === 'jog' || s === 'sprint' || s === 'walk' || s === 'dribble' || s === 'idle') {
+    if (s === 'jog' || s === 'sprint' || s === 'walk' || s === 'dribble' || s === 'idle' || (s === 'celebrate' && input.phase === 'active')) {
       t.roll += clamp(input.turnRate * input.speed * 0.03, -0.28, 0.28);
       t.lean += clamp(input.accel * 0.02, -0.1, 0.12);
     }
@@ -391,6 +395,34 @@ export class PlayerAnimation {
         this.locomotion(input);
         t.lean += 0.12;
     }
+  }
+
+  private celebrate(input: AnimationInput): void {
+    this.locomotion(input);
+    if (input.phase !== 'active') return;
+
+    // Only the upper body layers over the stride. Lower the arms as the runner brakes.
+    const p = input.progress;
+    const weight = smoothstep(0.05, 0.26, p) * (1 - smoothstep(0.73, 1, p)) *
+      smoothstep(0.6, 2.1, input.speed);
+    const t = this.target;
+    if (input.celebrationStyle === 'fistPump') {
+      const arm = this.kickingLeg;
+      const pump = 0.5 + 0.5 * Math.sin(p * TAU * 2);
+      t.raise[arm] = lerp(t.raise[arm], 1.65 + 0.9 * pump, weight);
+      t.swing[arm] = lerp(t.swing[arm], 0.28, weight);
+      t.elbow[arm] = lerp(t.elbow[arm], 0.62 + 0.5 * (1 - pump), weight);
+      return;
+    }
+
+    const spread = input.celebrationStyle === 'armsSpread';
+    const lift = spread ? 1.46 : 2.55;
+    for (const arm of [0, 1] as const) {
+      t.raise[arm] = lerp(t.raise[arm], lift, weight);
+      t.swing[arm] = lerp(t.swing[arm], spread ? -0.15 : 0.2, weight);
+      t.elbow[arm] = lerp(t.elbow[arm], spread ? 0.12 : 0.46, weight);
+    }
+    t.head -= 0.13 * weight;
   }
 
   private chooseState(input: AnimationInput): AnimationState {
@@ -532,6 +564,14 @@ export class PlayerAnimation {
   private kick(input: AnimationInput): void {
     const t = this.target;
     const kick = input.kickKind ?? 'pass';
+    if (kick === 'overhead') {
+      this.overheadKick(input);
+      return;
+    }
+    if (kick === 'sideVolley') {
+      this.sideVolley(input);
+      return;
+    }
     if (kick === 'throw') {
       // Goalkeeper distribution: arms back overhead, then sweep forward.
       const p = input.progress;
@@ -613,6 +653,75 @@ export class PlayerAnimation {
     t.elbow[0] = t.elbow[1] = 0.4;
   }
 
+  private overheadKick(input: AnimationInput): void {
+    const t = this.target;
+    const p = input.phase === 'active' ? 0 : input.progress;
+    const windup = input.phase === 'windup';
+    const launch = windup ? smoothstep(0.12, 1, p) : 1;
+    const land = windup ? 0 : smoothstep(0, 0.46, p);
+    const rise = windup ? 0 : smoothstep(0.48, 1, p);
+    const sup = 1 - this.kickingLeg;
+    t.hipPitch = (1.34 + 0.16 * land) * launch * (1 - rise);
+    t.heightWeight = 1;
+    t.height = STANDING_HIP - (windup ? 0.12 * Math.sin(p * Math.PI) : 0.75 * land * (1 - rise));
+    t.head = -0.25 * launch * (1 - rise);
+    t.thigh[sup] = (0.85 + 0.4 * land) * launch * (1 - rise);
+    t.knee[sup] = -0.8 * launch * (1 - rise);
+    t.thigh[this.kickingLeg] = (1.85 - 0.65 * land) * launch * (1 - rise);
+    t.knee[this.kickingLeg] = -0.25 * launch - 0.42 * land * (1 - rise);
+    t.raise[0] = t.raise[1] = 0.95 * launch * (1 - rise);
+    t.swing[0] = t.swing[1] = -0.38 * land * (1 - rise);
+    t.elbow[0] = t.elbow[1] = 0.6 * launch * (1 - rise);
+
+    if (windup && p > 0.5 && input.ballDistance < 1.0) {
+      const d = this.rig.dims;
+      const above = input.ballHeight - BALL_RADIUS - t.height * (d.hipHeight / STANDING_HIP);
+      const cos = Math.cos(t.hipPitch);
+      const sin = Math.sin(t.hipPitch);
+      solveLeg(input.ballForward * cos + above * sin, input.ballForward * sin - above * cos, d.thigh, d.shin, this.ik);
+      const contact = smoothstep(0.5, 1, p);
+      t.thigh[this.kickingLeg] += (this.ik[0] - t.thigh[this.kickingLeg]) * contact;
+      t.knee[this.kickingLeg] += (this.ik[1] - t.knee[this.kickingLeg]) * contact;
+    }
+  }
+
+  private sideVolley(input: AnimationInput): void {
+    const t = this.target;
+    const p = input.phase === 'active' ? 0 : input.progress;
+    const windup = input.phase === 'windup';
+    const reach = windup ? smoothstep(0.25, 1, p) : 1 - smoothstep(0, 0.86, p);
+    const leg = input.actionSide > 0 ? 1 : 0;
+    const sup = 1 - leg;
+    t.roll = -0.26 * input.actionSide * reach;
+    t.heightWeight = reach;
+    t.height = STANDING_HIP + 0.13 * reach;
+    t.thigh[leg] = 1.48 * reach;
+    t.knee[leg] = -0.24 * reach;
+    t.legOut[leg] = 0.8 * input.actionSide * reach;
+    t.thigh[sup] = 0.16 * reach;
+    t.knee[sup] = -0.38 * reach;
+    t.raise[leg] = 0.6 * reach;
+    t.raise[sup] = 1.02 * reach;
+    t.elbow[0] = t.elbow[1] = 0.42 * reach;
+
+    if (windup && input.ballDistance < 1.3) {
+      const d = this.rig.dims;
+      const scale = d.hipHeight / STANDING_HIP;
+      const above = input.ballHeight - BALL_RADIUS - t.height * scale;
+      const cos = Math.cos(t.roll);
+      const sin = Math.sin(t.roll);
+      const across = input.ballSide * cos - above * sin - input.actionSide * 0.09 * scale;
+      const down = -(above * cos + input.ballSide * sin);
+      const yaw = clamp(Math.atan2(across, input.ballForward), -1.75, 1.75);
+      const along = input.ballForward * Math.cos(yaw) + across * Math.sin(yaw);
+      solveLeg(along, down, d.thigh, d.shin, this.ik);
+      const contact = smoothstep(0, 1, p);
+      t.legOut[leg] += (yaw - t.legOut[leg]!) * contact;
+      t.thigh[leg] += (this.ik[0] - t.thigh[leg]!) * contact;
+      t.knee[leg] += (this.ik[1] - t.knee[leg]!) * contact;
+    }
+  }
+
   private tackle(input: AnimationInput): void {
     const t = this.target;
     const k = this.kickingLeg;
@@ -683,12 +792,14 @@ export class PlayerAnimation {
     const t = this.target;
     t.lean = 0;
     t.roll = 0;
+    t.hipPitch = 0;
     t.lift = 0;
     t.height = STANDING_HIP;
     t.heightWeight = 0;
     t.head = 0;
     for (let i = 0; i < 2; i++) {
       t.thigh[i] = 0;
+      t.legOut[i] = 0;
       t.knee[i] = 0;
       t.ankle[i] = 0;
       t.swing[i] = 0;
@@ -703,6 +814,7 @@ export class PlayerAnimation {
     const { thigh: T, shin: S, foot: F, hipHeight } = rig.dims;
     for (let i = 0; i < 2; i++) {
       rig.thighs[i]!.rotation.z = c.thigh[i]!;
+      rig.thighs[i]!.rotation.y = -c.legOut[i]!;
       rig.knees[i]!.rotation.z = c.knee[i]!;
       rig.ankles[i]!.rotation.z = c.ankle[i]!;
       const shoulder = rig.shoulders[i]!;
@@ -713,6 +825,7 @@ export class PlayerAnimation {
     rig.spine.rotation.z = -c.lean;
     rig.head.rotation.z = -c.head;
     rig.hips.rotation.x = c.roll;
+    rig.hips.rotation.z = c.hipPitch;
 
     // Ground contact: the lower foot rests on the turf.
     let drop = 0;

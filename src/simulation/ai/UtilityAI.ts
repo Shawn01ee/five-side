@@ -4,9 +4,10 @@ import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSna
 import type { PlayerAttributes } from '../../domain/models/PlayerAttributes';
 import type { PassStyle } from '../../domain/models/PlayerCommand';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
-import type { AttackDirection } from '../../domain/models/Types';
+import type { AttackDirection, PlayerId } from '../../domain/models/Types';
 import { evaluatePassOptions, type PassPlan } from '../actions/PassingSystem';
 import { nearestOpponentDistance } from '../physics/SpatialQueries';
+import type { PatternPass } from './AttackPatterns';
 
 /**
  * Normalised utility scores for the ball carrier's options. Pure functions of the
@@ -23,6 +24,7 @@ export interface PassOption {
   readonly utility: number;
   readonly style: PassStyle;
   readonly plan: PassPlan;
+  readonly targetId?: PlayerId;
 }
 
 export interface DribbleOption {
@@ -77,6 +79,7 @@ export const evaluatePasses = (
   self: PlayerSnapshot,
   dir: AttackDirection,
   pitch: PitchGeometry,
+  pattern?: PatternPass | null,
 ): PassOption | null => {
   let best: PassOption | null = null;
   for (const style of ['ground', 'through', 'lofted'] as const) {
@@ -94,6 +97,23 @@ export const evaluatePasses = (
     const styleBias = style === 'lofted' ? -0.35 : style === 'through' ? -0.1 : 0;
     const utility = clamp((plan.utility - 1.0) / 2.6, -1, 1.4) + styleBias;
     if (!best || utility > best.utility) best = { utility, style, plan };
+  }
+  if (pattern) {
+    const plan = evaluatePassOptions({
+      snapshot: s,
+      passer: self,
+      aim: null,
+      style: pattern.style,
+      attackDirection: dir,
+      halfLength: pitch.halfLength,
+      halfWidth: pitch.halfWidth,
+      onlyId: pattern.receiverId,
+    });
+    if (plan && plan.risk < 0.52) {
+      // Give the combination a chance while still letting a clear shot or dribble win.
+      const utility = clamp((plan.utility - 1.0) / 2.6, -1, 1.4) + 0.5;
+      if (!best || utility > best.utility) return { utility, style: pattern.style, plan, targetId: pattern.receiverId };
+    }
   }
   return best;
 };

@@ -1,7 +1,7 @@
-import type { BallRuleContext, IMatchRules, RuleDecision } from '../interfaces/IMatchRules';
-import { clamp } from '../math/Vec';
+import type { BallRuleContext, IMatchRules, RuleDecision, TackleRestart } from '../interfaces/IMatchRules';
+import { clamp, type ReadonlyVec2 } from '../math/Vec';
 import type { PitchGeometry } from '../models/PitchGeometry';
-import { otherSide, type TeamSide } from '../models/Types';
+import { otherSide, type AttackDirection, type TeamSide } from '../models/Types';
 
 /**
  * Futsal-inspired rules for a 40 × 20 m pitch.
@@ -14,6 +14,15 @@ import { otherSide, type TeamSide } from '../models/Types';
  */
 export class FutsalRules implements IMatchRules {
   constructor(private readonly pitch: PitchGeometry) {}
+
+  evaluateTackleFoul(offenderSide: TeamSide, ownGoalSign: AttackDirection, spot: ReadonlyVec2): TackleRestart {
+    const side = otherSide(offenderSide);
+    const at = this.pitch.clampToPlayable(spot.x, spot.z, 0);
+    if (this.pitch.isInPenaltyArea(at, ownGoalSign)) {
+      return { type: 'penalty', side, spotX: ownGoalSign * (this.pitch.halfLength - this.pitch.penaltyMarkDistance), spotZ: 0 };
+    }
+    return { type: 'freeKick', side, spotX: at.x, spotZ: at.z };
+  }
 
   evaluateBall(ctx: BallRuleContext): RuleDecision | null {
     const { previous: p, current: c, ballRadius: r } = ctx;

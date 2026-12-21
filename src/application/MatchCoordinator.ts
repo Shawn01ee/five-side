@@ -1,15 +1,16 @@
 import type { Match } from '../domain/entities/Match';
 import type { EventBus, IEventSubscriber } from '../domain/events/EventBus';
 import type { IMatchRules } from '../domain/interfaces/IMatchRules';
+import type { IRandom } from '../domain/math/SeededRandom';
 import { Vec3 } from '../domain/math/Vec';
-import { createMatchSnapshot, type MatchPhase, type MatchSnapshot, type MatchSnapshotState } from '../domain/models/MatchSnapshot';
+import { createMatchSnapshot, type MatchSnapshot, type MatchSnapshotState } from '../domain/models/MatchSnapshot';
 import type { PlayerCommand } from '../domain/models/PlayerCommand';
-import { otherSide, type PlayerId, type TeamSide } from '../domain/models/Types';
+import { otherSide, type CelebrationStyle, type PlayerId, type TeamSide } from '../domain/models/Types';
 import type { ActionResolver } from '../simulation/actions/ActionResolver';
 import type { BallControlSystem } from '../simulation/actions/BallControlSystem';
 import type { DribblingSystem } from '../simulation/actions/DribblingSystem';
 import type { GoalkeeperSaveSystem } from '../simulation/actions/GoalkeeperSaveSystem';
-import type { TacklingSystem } from '../simulation/actions/TacklingSystem';
+import type { TackleFoul, TacklingSystem } from '../simulation/actions/TacklingSystem';
 import type { TeamTactics } from '../simulation/ai/TeamTactics';
 import type { HumanController } from '../simulation/controllers/HumanController';
 import type { PlayerSwitcher } from '../simulation/controllers/PlayerSwitcher';
@@ -25,6 +26,7 @@ import type { MatchStats } from './MatchStats';
 /** Every collaborator the coordinator drives, injected by the composition root. */
 export interface MatchSystems {
   readonly world: SimulationWorld;
+  readonly celebrationRng: IRandom;
   readonly match: Match;
   readonly events: EventBus;
   readonly rules: IMatchRules;
@@ -44,9 +46,7 @@ export interface MatchSystems {
 
 /** Seconds of reach-time advantage another defender needs before control auto-switches. */
 const AUTO_SWITCH_MARGIN = 0.6;
-const CELEBRATION_TIME = 2.8;
-
-const RESTART_PHASES: ReadonlySet<MatchPhase> = new Set(['kickOff', 'kickIn', 'corner', 'goalClearance']);
+const CELEBRATION_STYLES: readonly CelebrationStyle[] = ['fistPump', 'armsSpread', 'armsUp'];
 
 /**
  * Runs one fixed simulation step in an explicit, deterministic order:
@@ -73,6 +73,8 @@ export class MatchCoordinator {
   private readonly perception: PerceptionMemory;
   private readonly perceive = (delay: number): MatchSnapshot => this.perception.view(this.time, delay) ?? this.current;
   private keeperRushing = false;
+  private penaltyShotUntil = 0;
+  private lastCelebration: CelebrationStyle | null = null;
 
   constructor(private readonly sys: MatchSystems) {
     this.current = createMatchSnapshot(sys.world.players.length);
@@ -129,6 +131,8 @@ export class MatchCoordinator {
   restartMatch(): void {
     const { world, match } = this.sys;
     match.restartMatch('home');
+    this.penaltyShotUntil = 0;
+    this.lastCelebration = null;
     world.home.resetEnds();
     world.away.resetEnds();
     for (const p of world.players) p.refillStamina();
@@ -215,7 +219,9 @@ export class MatchCoordinator {
       .add(
         system('movement', (c) => {
           const possession = world.possession;
-          this.sys.movement.update(world.players, this.commands, possession.state === 'controlled' ? possession.ownerId : null, c.dt);
+          // A set-piece taker stands his ground: a teammate running through cannot push him off the ball.
+          const anchored = match.isRestartPhase && this.sys.restarts.ready ? this.sys.restarts.takerId : null;
+          this.sys.movement.update(world.players, this.commands, possession.state === 'controlled' ? possession.ownerId : null, c.dt, anchored);
           this.keepKeeperInArea();
           if (match.isRestartPhase) this.sys.restarts.enforceExclusion();
         }),
@@ -269,7 +275,7 @@ export class MatchCoordinator {
   private gateCommands(): void {
     const { world, match, restarts } = this.sys;
     if (match.phase === 'inPlay') return;
-    const restartPhase = RESTART_PHASES.has(match.phase);
+    const restartPhase = match.isRestartPhase;
     for (const p of world.players) {
       const cmd = this.commands[p.id];
       if (!cmd) continue;
@@ -284,6 +290,7 @@ export class MatchCoordinator {
       const a = cmd.action;
       if (a && a.kind !== 'pass' && a.kind !== 'shoot') cmd.action = null;
       if (a?.kind === 'shoot' && (match.phase === 'kickIn' || match.phase === 'goalClearance')) cmd.action = null;
+      if (a?.kind === 'pass' && match.phase === 'penalty') cmd.action = null;
     }
   }
 
@@ -298,6 +305,7 @@ export class MatchCoordinator {
     }
     if (match.isRestartPhase && restarts.takerId !== null && strikes.includes(restarts.takerId)) {
       const kickOff = match.phase === 'kickOff';
+      if (match.phase === 'penalty') this.penaltyShotUntil = time + 3;
       const side = world.player(restarts.takerId).side;
       match.startPlay();
       restarts.complete();
@@ -321,7 +329,13 @@ export class MatchCoordinator {
         this.sys.dribbling.update(owner, this.commands[owner.id], time, dt);
         if (possession.state === 'controlled') this.sys.ballControl.updateContest(owner, this.commands, time);
       }
-      for (const p of world.players) this.sys.tackling.update(p, time);
+      for (const p of world.players) {
+        const foul = this.sys.tackling.update(p, time, dt);
+        if (foul) {
+          this.awardTackleFoul(p.id, foul);
+          return;
+        }
+      }
       for (const p of world.players) if (p.isGoalkeeper) this.sys.goalkeeperSaves.update(p, time);
       const state = possession.state;
       if (state === 'free' || state === 'pass' || state === 'shot') this.sys.ballControl.updateLooseBall(this.commands, time);
@@ -343,6 +357,19 @@ export class MatchCoordinator {
         this.sys.events.publish('NetImpact', { goalSign: c.goalSign, x: c.x, y: c.y, z: c.z, speed: c.speed });
       }
     }
+  }
+
+  private awardTackleFoul(tacklerId: PlayerId, foul: TackleFoul): void {
+    const { world, match, rules, events, restarts } = this.sys;
+    const offenderSide = world.player(tacklerId).side;
+    const decision = rules.evaluateTackleFoul(offenderSide, world.ownGoalSign(offenderSide), foul.spot);
+    if (!match.awardRestart(decision.type, decision.side, decision.spotX, decision.spotZ)) return;
+
+    for (const player of world.players) player.cancelAction();
+    world.possession.loseControl();
+    world.ball.placeAt(foul.spot.x, foul.spot.z);
+    restarts.beginSetPiece();
+    events.publish('FoulCalled', { tacklerId, victimId: foul.victim.id, reason: foul.reason, restart: decision.type });
   }
 
   private applyRules(): void {
@@ -370,7 +397,7 @@ export class MatchCoordinator {
           ownGoal,
           score: { home: match.score.home, away: match.score.away },
         });
-        if (scorerId !== null && !ownGoal) world.player(scorerId).celebrate(CELEBRATION_TIME);
+        if (scorerId !== null && !ownGoal) this.celebrateGoal(scorerId);
       }
       return;
     }
@@ -381,9 +408,41 @@ export class MatchCoordinator {
     }
   }
 
+  private celebrateGoal(scorerId: PlayerId): void {
+    const { match, world } = this.sys;
+    const player = world.player(scorerId);
+    const { pitch } = world;
+    const { x, z } = player.position;
+    const total = match.goalCelebrationTime;
+    if (total <= 0) return;
+    const run = Math.min(1.9, total * 0.63);
+    const runDistance = run * 3.8;
+    const moving = player.speed > 0.6;
+    const vx = moving ? player.velocity.x / player.speed : Math.cos(player.facing);
+    const vz = moving ? player.velocity.z / player.speed : Math.sin(player.facing);
+
+    // Continue the run when there is room; near a boundary, turn diagonally back onto the court.
+    let end = pitch.clampToPlayable(x + vx * runDistance, z + vz * runDistance, -0.95);
+    if (Math.hypot(end.x - x, end.z - z) < runDistance * 0.67) {
+      const inwardX = -Math.sign(x) || world.attackDirection(player.side);
+      const nearSide = Math.sign(z) || 1;
+      const towardSide = Math.abs(z) < pitch.halfWidth - 3.5 ? nearSide : -nearSide;
+      end = pitch.clampToPlayable(x + inwardX * runDistance * 0.66, z + towardSide * runDistance * 0.75, -0.95);
+    }
+    const dx = end.x - x;
+    const dz = end.z - z;
+    const choices = CELEBRATION_STYLES.filter((style) => style !== this.lastCelebration);
+    const style = choices[Math.floor(this.sys.celebrationRng.next() * choices.length)]!;
+    this.lastCelebration = style;
+    player.celebrate(style, dx, dz, Math.min(3.8, Math.hypot(dx, dz) / run), run, total - run);
+  }
+
   private advanceMatch(dt: number): void {
     const { world, match, events } = this.sys;
-    const transition = match.tick(dt);
+    // Let an end-of-half penalty reach the goal, keeper or boundary before the whistle.
+    const waitForPenalty = this.time < this.penaltyShotUntil && match.isBallInPlay &&
+      world.possession.state === 'shot' && world.ball.speed > 0.3;
+    const transition = match.tick(dt, waitForPenalty);
     if (!transition) return;
     const score = { home: match.score.home, away: match.score.away };
     switch (transition) {
@@ -414,6 +473,7 @@ export class MatchCoordinator {
 
   private setupKickOff(side: TeamSide): void {
     const { restarts, switcher, world } = this.sys;
+    this.penaltyShotUntil = 0;
     restarts.setupKickOff(side);
     this.sys.tactics.home.reset();
     this.sys.tactics.away.reset();
