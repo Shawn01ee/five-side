@@ -980,15 +980,23 @@ export class PlayerAnimation {
       // A slightly open athletic stance, so the two legs read apart at match distance.
       rig.thighs[i]!.rotation.x = outward * (STANCE_SPREAD + c.spread[i]!);
       rig.knees[i]!.rotation.z = c.knee[i]!;
+      rig.kneeCaps[i]!.rotation.z = -c.knee[i]! * 0.5;
       rig.ankles[i]!.rotation.z = c.ankle[i]!;
       rig.toes[i]!.rotation.z = c.toe[i]!;
       const shoulder = rig.shoulders[i]!;
       shoulder.rotation.z = c.swing[i]!;
       shoulder.rotation.x = (i === 0 ? 1 : -1) * c.raise[i]!;
       rig.elbows[i]!.rotation.z = c.elbow[i]!;
+      rig.elbowCaps[i]!.rotation.z = -c.elbow[i]! * 0.5;
+      // The hand follows the forearm a little, so a bent arm ends in a soft wrist.
+      rig.wrists[i]!.rotation.z = c.elbow[i]! * 0.2;
     }
-    rig.spine.rotation.z = -c.lean;
-    rig.spine.rotation.y = -c.twist;
+    // Lean is shared between the waist and the chest joints (a curved back, not a hinge);
+    // the chest carries most of the twist.
+    rig.spine.rotation.z = -c.lean * 0.45;
+    rig.spine.rotation.y = -c.twist * 0.3;
+    rig.chest.rotation.z = -c.lean * 0.55;
+    rig.chest.rotation.y = -c.twist * 0.7;
     rig.head.rotation.z = -c.head;
     rig.hips.rotation.x = c.roll;
     rig.hips.rotation.z = c.hipPitch;
