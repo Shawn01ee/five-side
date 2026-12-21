@@ -1,4 +1,4 @@
-export type CameraPresetId = 'classic' | 'retro' | 'tactical';
+export type CameraPresetId = 'classic' | 'retro' | 'high' | 'tactical';
 
 export interface CameraPreset {
   readonly id: CameraPresetId;
@@ -41,6 +41,19 @@ export const CameraConfig = {
       focusLimitZ: 3.5,
       focusOffsetZ: -0.4,
     },
+    // High and a little to the side: the whole width of the pitch, small crisp players
+    // (paired with the Wide Classic look).
+    high: {
+      id: 'high',
+      label: '하이 와이드',
+      elevationDeg: 47,
+      yawDeg: -12,
+      fovDeg: 32,
+      framingWidth: 34,
+      focusLimitX: 9.5,
+      focusLimitZ: 3,
+      focusOffsetZ: -0.3,
+    },
     tactical: {
       id: 'tactical',
       label: '전술 와이드',
@@ -53,7 +66,7 @@ export const CameraConfig = {
       focusOffsetZ: -0.4,
     },
   } satisfies Record<CameraPresetId, CameraPreset>,
-  order: ['classic', 'retro', 'tactical'] as const satisfies readonly CameraPresetId[],
+  order: ['classic', 'retro', 'high', 'tactical'] as const satisfies readonly CameraPresetId[],
   ballWeight: 0.65,
   playerWeight: 0.35,
   /** Seconds of ball velocity used to predict where play is heading. */

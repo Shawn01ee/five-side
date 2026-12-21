@@ -1,4 +1,6 @@
-export type RenderModeId = 'pixel' | 'soft' | 'raw';
+export type RenderModeId = 'pixel' | 'soft' | 'classic' | 'raw';
+/** Turf look: synthetic futsal turf in stripes, or grass mowed in a checkerboard. */
+export type PitchStyle = 'turf' | 'mowed';
 export type QualityPresetId = 'low' | 'medium' | 'high';
 
 export interface PixelStyle {
@@ -22,11 +24,24 @@ export interface GraphicsSettings {
   screenShake: boolean;
 }
 
-export const RenderModes: Record<RenderModeId, { label: string; style: PixelStyle | null }> = {
-  pixel: { label: 'Pixel Broadcast', style: { pixelSize: 2, paletteStrength: 1, outlineStrength: 0.6 } },
-  soft: { label: 'Soft Pixel', style: { pixelSize: 1.5, paletteStrength: 0.5, outlineStrength: 0.3 } },
-  raw: { label: 'Raw 3D', style: null },
+/**
+ * Render modes. A pixel mode's style is relative to Pixel Broadcast: the user's pixel
+ * size, palette and outline settings are scaled by style / pixel style.
+ */
+export const RenderModes: Record<RenderModeId, { label: string; style: PixelStyle | null; pitch: PitchStyle }> = {
+  pixel: { label: 'Pixel Broadcast', style: { pixelSize: 2, paletteStrength: 1, outlineStrength: 0.6 }, pitch: 'turf' },
+  soft: { label: 'Soft Pixel', style: { pixelSize: 1.5, paletteStrength: 0.5, outlineStrength: 0.3 }, pitch: 'turf' },
+  // Finer pixels, a light palette pull and outline, on mowed grass: small crisp players on a big pitch.
+  classic: { label: 'Wide Classic', style: { pixelSize: 1.25, paletteStrength: 0.35, outlineStrength: 0.25 }, pitch: 'mowed' },
+  raw: { label: 'Raw 3D', style: null, pitch: 'turf' },
 };
+
+/** The look choice on the settings screen: a render mode with the camera that suits it. */
+export const ScreenStyles = {
+  broadcast: { label: '픽셀 중계 (기본)', renderMode: 'pixel', camera: 'classic' },
+  wideClassic: { label: '와이드 클래식', renderMode: 'classic', camera: 'high' },
+} as const satisfies Record<string, { label: string; renderMode: RenderModeId; camera: string }>;
+export type ScreenStyleId = keyof typeof ScreenStyles;
 
 export const QualityPresets: Record<
   QualityPresetId,

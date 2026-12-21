@@ -22,6 +22,14 @@ import type { Session } from './Lighting';
 import { buildPaletteData, PALETTE_SIZE } from './shaders/Palette';
 import { PixelQuantizeShader, PixelUpscaleShader } from './shaders/PixelShader';
 
+/** How a render mode scales the user's pixel settings (relative to Pixel Broadcast). */
+export const modeFactors = (settings: GraphicsSettings): { pixel: number; palette: number; outline: number } => {
+  const style = RenderModes[settings.renderMode].style;
+  const base = RenderModes.pixel.style!;
+  if (!style) return { pixel: 1, palette: 1, outline: 1 };
+  return { pixel: style.pixelSize / base.pixelSize, palette: style.paletteStrength / base.paletteStrength, outline: style.outlineStrength / base.outlineStrength };
+};
+
 /**
  * Yard Box-style pixel pipeline:
  *  A. scene → low-resolution render target (nearest filtering, depth texture, no MSAA,
@@ -126,11 +134,10 @@ export class PixelRenderPipeline implements IRenderPipeline {
 
   applySettings(settings: GraphicsSettings): void {
     this.settings = settings;
-    const style = RenderModes[settings.renderMode].style;
+    const k = modeFactors(settings);
     const u = this.quantizeMaterial.uniforms;
-    const softness = settings.renderMode === 'soft' && style ? style.paletteStrength : 1;
-    u.uPaletteStrength!.value = settings.paletteStrength * softness;
-    u.uOutlineStrength!.value = settings.outlineStrength * (settings.renderMode === 'soft' ? 0.5 : 1);
+    u.uPaletteStrength!.value = settings.paletteStrength * k.palette;
+    u.uOutlineStrength!.value = settings.outlineStrength * k.outline;
     u.uLightnessWeight!.value = settings.lightnessWeight;
     u.uDither!.value = settings.dithering ? 1 : 0;
     this.resize(this.css.width, this.css.height, this.css.dpr);
@@ -139,7 +146,7 @@ export class PixelRenderPipeline implements IRenderPipeline {
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
     this.css = { width: cssWidth, height: cssHeight, dpr };
     const settings = this.settings;
-    const baseSize = settings ? settings.pixelSize * (settings.renderMode === 'soft' ? 0.75 : 1) : 2;
+    const baseSize = settings ? settings.pixelSize * modeFactors(settings).pixel : 2;
     const deviceWidth = Math.max(1, Math.round(cssWidth * dpr));
     const deviceHeight = Math.max(1, Math.round(cssHeight * dpr));
     let scale = Math.max(1, Math.round(baseSize * dpr));
