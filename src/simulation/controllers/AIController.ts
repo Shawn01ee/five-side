@@ -13,7 +13,7 @@ import { perceivedView } from '../ai/Perception';
 import type { ITacticalBoard } from '../ai/TeamTactics';
 import { carrierPressure, evaluateDribble, evaluatePasses, evaluateShot } from '../ai/UtilityAI';
 
-type AiTuning = typeof GameplayConfig.ai;
+export type AiTuning = { readonly [K in keyof typeof GameplayConfig.ai]: number };
 
 export interface AIControllerParams {
   readonly attributes: PlayerAttributes;
@@ -250,7 +250,7 @@ export class AIController implements IPlayerController {
       const loose = Math.hypot(ball.x - carrier.x, ball.z - carrier.z) > 0.85;
       if (time >= this.nextTackleAt && ballDist < this.cfg.tackleRange + 0.1 && self.action === 'none') {
         this.nextTackleAt = time + this.cfg.tackleCooldown * (0.8 + 0.5 * this.params.rng.next());
-        if (this.params.rng.chance((loose ? 0.5 : 0.18) + 0.25 * def)) cmd.action = { kind: 'tackle', style: 'standing' };
+        if (this.params.rng.chance(((loose ? 0.5 : 0.18) + 0.25 * def) * this.cfg.tackleChance)) cmd.action = { kind: 'tackle', style: 'standing' };
       } else if (
         // Futsal defends on its feet: a slide is a rare last resort, only when beaten
         // (not goal-side) by a runner close to our goal, and never from behind.
@@ -285,7 +285,7 @@ export class AIController implements IPlayerController {
     if (Math.hypot(carrier.x - self.x, carrier.z - self.z) > skills.feintRadius) return false;
     this.lastFeintSeen = time;
     const odds = move === 'elastico' || move === 'nutmeg' ? 0.85 : move === 'bodyFeint' ? 0.8 : 0.75;
-    if (!this.params.rng.chance(odds - 0.45 * this.params.attributes.defending01)) return false;
+    if (!this.params.rng.chance(odds - 0.45 * this.params.attributes.defending01 + this.cfg.feintBite)) return false;
     if (move === 'elastico') this.fooledDir.set(-carrier.actionDirX, -carrier.actionDirZ);
     else if (move === 'bodyFeint') this.fooledDir.set(carrier.actionDirX, carrier.actionDirZ);
     else if (move === 'nutmeg') this.fooledDir.set(Math.cos(self.facing), Math.sin(self.facing));

@@ -687,6 +687,15 @@ kbd {
   color: var(--mute);
 }
 
+.opt-wide {
+  grid-column: 1 / -1;
+}
+
+.opt-note {
+  font: 400 13px var(--hangul);
+  color: var(--mute);
+}
+
 .seg button[aria-pressed='true'] {
   background: var(--blue);
   border-color: var(--sky);

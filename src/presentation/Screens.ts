@@ -1,4 +1,5 @@
 import { CameraConfig, type CameraPresetId } from '../config/CameraConfig';
+import { DIFFICULTY_ORDER, Difficulty, type DifficultyId } from '../config/DifficultyConfig';
 import { GraphicsLimits, QualityPresets, RenderModes, type GraphicsSettings, type QualityPresetId, type RenderModeId } from '../config/GraphicsConfig';
 import type { GoalRecord } from '../domain/entities/Match';
 import type { TeamSetup } from '../domain/models/TeamSetup';
@@ -296,29 +297,39 @@ export interface MatchChoice {
   readonly humanSide: TeamSide;
   readonly halfMinutes: number;
   readonly session: Session;
+  readonly difficulty: DifficultyId;
 }
 
 export class SetupScreen extends Screen {
-  private choice: MatchChoice = { humanSide: 'home', halfMinutes: 3, session: 'night' };
+  private choice: MatchChoice;
   private readonly body = el('div', 's-body');
 
   constructor(
     parent: HTMLElement,
     private readonly teams: () => Readonly<Record<TeamSide, TeamSetup>>,
+    /** The last choice (difficulty is remembered between visits). */
+    private readonly initial: () => MatchChoice,
     private readonly onStart: (choice: MatchChoice) => void,
     private readonly onBack: () => void,
   ) {
     super(parent, 'fe');
+    this.choice = initial();
     this.root.append(el('div', 'fe-shade'), header('QUICK MATCH', onBack), this.body);
   }
 
   override open(): void {
     super.open();
+    this.choice = this.initial();
     this.render();
   }
 
   override key(code: string): boolean {
-    if (code === 'ArrowLeft' || code === 'ArrowRight') this.update({ humanSide: this.choice.humanSide === 'home' ? 'away' : 'home' });
+    if (code === 'ArrowUp' || code === 'ArrowDown') {
+      // ↑ harder, ↓ easier.
+      const i = DIFFICULTY_ORDER.indexOf(this.choice.difficulty);
+      const next = DIFFICULTY_ORDER[Math.max(0, Math.min(DIFFICULTY_ORDER.length - 1, i + (code === 'ArrowUp' ? 1 : -1)))]!;
+      this.update({ difficulty: next });
+    } else if (code === 'ArrowLeft' || code === 'ArrowRight') this.update({ humanSide: this.choice.humanSide === 'home' ? 'away' : 'home' });
     else if (code === 'Enter') this.onStart(this.choice);
     else if (code === 'Escape') this.onBack();
     else return false;
@@ -365,7 +376,16 @@ export class SetupScreen extends Screen {
       o.append(el('span', '', label), s);
       return o;
     };
+    const level = seg(
+      'DIFFICULTY  ↑↓',
+      DIFFICULTY_ORDER.map((id) => [id, Difficulty[id].label] as const),
+      this.choice.difficulty,
+      (v) => this.update({ difficulty: v }),
+    );
+    level.classList.add('opt-wide');
+    level.append(el('small', 'opt-note', `${Difficulty[this.choice.difficulty].name} — ${Difficulty[this.choice.difficulty].summary}`));
     opts.append(
+      level,
       seg('HALF LENGTH', [[2, '2 MIN'], [3, '3 MIN'], [5, '5 MIN']] as const, this.choice.halfMinutes, (v) => this.update({ halfMinutes: v })),
       seg('SESSION', [['night', 'NIGHT'], ['day', 'DAY']] as const, this.choice.session, (v) => this.update({ session: v })),
     );

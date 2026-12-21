@@ -1,3 +1,4 @@
+import { DEFAULT_DIFFICULTY, Difficulty, type DifficultyId } from '../config/DifficultyConfig';
 import { GameplayConfig } from '../config/GameplayConfig';
 import { PhysicsConfig } from '../config/PhysicsConfig';
 import { Ball } from '../domain/entities/Ball';
@@ -13,7 +14,7 @@ import { PitchGeometry } from '../domain/models/PitchGeometry';
 import { PlayerAttributes } from '../domain/models/PlayerAttributes';
 import { PlayerIdentity } from '../domain/models/PlayerIdentity';
 import type { TeamSetup } from '../domain/models/TeamSetup';
-import type { TeamSide } from '../domain/models/Types';
+import { otherSide, type TeamSide } from '../domain/models/Types';
 import { FutsalRules } from '../domain/rules/FutsalRules';
 import { ActionResolver } from '../simulation/actions/ActionResolver';
 import { BallControlSystem } from '../simulation/actions/BallControlSystem';
@@ -25,8 +26,8 @@ import { ShootingSystem } from '../simulation/actions/ShootingSystem';
 import { TacklingSystem } from '../simulation/actions/TacklingSystem';
 import { FormationSystem } from '../simulation/ai/FormationSystem';
 import { TeamTactics } from '../simulation/ai/TeamTactics';
-import { AIController } from '../simulation/controllers/AIController';
-import { GoalkeeperAIController } from '../simulation/controllers/GoalkeeperAIController';
+import { AIController, type AiTuning } from '../simulation/controllers/AIController';
+import { GoalkeeperAIController, type KeeperTuning } from '../simulation/controllers/GoalkeeperAIController';
 import { HumanController } from '../simulation/controllers/HumanController';
 import { PlayerSwitcher } from '../simulation/controllers/PlayerSwitcher';
 import { MovementSystem } from '../simulation/movement/MovementSystem';
@@ -35,6 +36,12 @@ import { RestartSystem } from '../simulation/RestartSystem';
 import { SimulationWorld } from '../simulation/SimulationWorld';
 import { MatchCoordinator } from './MatchCoordinator';
 import { MatchStats } from './MatchStats';
+
+/** Tuning for the CPU side's controllers (empty = as configured). */
+interface CpuTuning {
+  readonly ai?: AiTuning;
+  readonly keeper?: KeeperTuning;
+}
 
 export interface HumanControlOptions {
   readonly side: TeamSide;
@@ -49,6 +56,10 @@ export interface MatchOptions {
   readonly human?: HumanControlOptions;
   readonly seed?: number;
   readonly halfDurationSeconds?: number;
+  /** How sharp the CPU side is (default semi-pro: as tuned). */
+  readonly difficulty?: DifficultyId;
+  /** The side the difficulty applies to; by default the one the user does not control. */
+  readonly difficultySide?: TeamSide;
 }
 
 /** Everything a match needs, built once and owned by the caller. */
@@ -79,19 +90,40 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
     home: new FormationSystem(formationById(options.home.formationId), pitch),
     away: new FormationSystem(formationById(options.away.formationId), pitch),
   };
+  const profile = Difficulty[options.difficulty ?? DEFAULT_DIFFICULTY];
+  const cpuSide: TeamSide | null = options.difficultySide ?? (options.human ? otherSide(options.human.side) : null);
+  const ai: AiTuning = {
+    ...GameplayConfig.ai,
+    perceptionDelayMax: GameplayConfig.ai.perceptionDelayMax * profile.cpuReaction,
+    perceptionDelayMin: GameplayConfig.ai.perceptionDelayMin * profile.cpuReaction,
+    decisionInterval: GameplayConfig.ai.decisionInterval * profile.cpuThinking,
+    tackleCooldown: GameplayConfig.ai.tackleCooldown * profile.cpuTackleCooldown,
+    tackleChance: profile.cpuTackle,
+    feintBite: profile.cpuFeintBite,
+  };
+  const keeper: KeeperTuning = {
+    ...GameplayConfig.goalkeeper,
+    reactionDelayMax: GameplayConfig.goalkeeper.reactionDelayMax * profile.cpuReaction,
+    reactionDelayMin: GameplayConfig.goalkeeper.reactionDelayMin * profile.cpuReaction,
+  };
+  const tuningFor = (side: TeamSide): CpuTuning => (side === cpuSide ? { ai, keeper } : {});
   const tactics: Record<TeamSide, TeamTactics> = {
     home: new TeamTactics('home', shapes.home, pitch, aiRng),
     away: new TeamTactics('away', shapes.away, pitch, aiRng),
   };
   const teams: Record<TeamSide, Team> = {
-    home: buildTeam('home', options.home, 1, 0, pitch, tactics.home, aiRng),
-    away: buildTeam('away', options.away, -1, options.home.players.length, pitch, tactics.away, aiRng),
+    home: buildTeam('home', options.home, 1, 0, pitch, tactics.home, aiRng, tuningFor('home')),
+    away: buildTeam('away', options.away, -1, options.home.players.length, pitch, tactics.away, aiRng, tuningFor('away')),
   };
 
   const playerCount = options.home.players.length + options.away.players.length;
   const possession = new PossessionManager(events, playerCount);
   const ball = new Ball(PhysicsConfig.ball.radius);
-  const world = new SimulationWorld(pitch, ball, teams.home, teams.away, possession, physicsRng, events);
+  const world = new SimulationWorld(pitch, ball, teams.home, teams.away, possession, physicsRng, events, {
+    cpuSide,
+    cpuAccuracy: profile.cpuAccuracy,
+    humanAccuracy: profile.humanAccuracy,
+  });
 
   const dribbling = new DribblingSystem(world);
   const passing = new PassingSystem(world);
@@ -130,6 +162,7 @@ const buildTeam = (
   pitch: PitchGeometry,
   tactics: TeamTactics,
   rng: IRandom,
+  tuning: CpuTuning,
 ): Team => {
   const team = new Team({
     side,
@@ -154,8 +187,8 @@ const buildTeam = (
     });
     const controller: IPlayerController =
       data.role === 'GK'
-        ? new GoalkeeperAIController({ attributes, pitch, rng, board: tactics })
-        : new AIController({ attributes, board: tactics, pitch, rng });
+        ? new GoalkeeperAIController({ attributes, pitch, rng, board: tactics, ...(tuning.keeper ? { tuning: tuning.keeper } : {}) })
+        : new AIController({ attributes, board: tactics, pitch, rng, ...(tuning.ai ? { tuning: tuning.ai } : {}) });
     team.addPlayer(new Player({ id: firstId + i, side, identity, attributes, defaultController: controller }));
   });
   return team;

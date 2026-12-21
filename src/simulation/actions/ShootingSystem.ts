@@ -106,6 +106,7 @@ export class ShootingSystem {
       // Struck first time: the incoming pace makes it harder to place.
       errorDeg *= firstTimeErrorFactor(Math.hypot(ball.velocity.x - shooter.velocity.x, ball.velocity.z - shooter.velocity.z), shooter.attributes.firstTouch01);
     }
+    errorDeg *= this.world.aimErrorScale(shooter); // difficulty
     const errorRad = (errorDeg * Math.PI) / 180;
 
     this.from.copy(ball.position);

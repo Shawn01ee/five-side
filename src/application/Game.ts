@@ -1,3 +1,4 @@
+import { DEFAULT_DIFFICULTY, isDifficultyId, type DifficultyId } from '../config/DifficultyConfig';
 import type { GameEventMap } from '../domain/events/GameEvents';
 import { cuesForEvent, crowdTension, SnapshotSoundTracker, type SoundCue } from '../audio/SoundCues';
 import type { IGameAudio } from '../audio/AudioManager';
@@ -82,7 +83,7 @@ export class Game {
   private readonly debug: DebugOverlay;
   private readonly settingsPanels: SettingsPanel[] = [];
   private teams: Rosters;
-  private choice: MatchChoice = { humanSide: 'home', halfMinutes: 3, session: 'night' };
+  private choice: MatchChoice = { humanSide: 'home', halfMinutes: 3, session: 'night', difficulty: DEFAULT_DIFFICULTY };
   private runtime: MatchRuntime;
   private previous: MatchSnapshotState;
   private mode: Mode = 'title';
@@ -101,6 +102,7 @@ export class Game {
 
   constructor(private readonly deps: GameDependencies) {
     this.settings = { ...(deps.settings ?? defaultGraphicsSettings()) };
+    this.choice = { ...this.choice, difficulty: this.savedDifficulty() };
     this.teams = deps.rosters.load().rosters;
     const r = deps.renderer;
     r.setTeams(this.teams);
@@ -134,6 +136,7 @@ export class Game {
     this.setup = new SetupScreen(
       ui,
       () => this.teams,
+      () => this.choice,
       (choice) => this.startMatch(choice),
       () => this.go('menu'),
     );
@@ -222,6 +225,25 @@ export class Game {
   }
 
   private static readonly PROLOGUE_KEY = 'five-side.prologue-seen';
+  private static readonly DIFFICULTY_KEY = 'five-side.difficulty';
+
+  /** The difficulty chosen last time in this browser (default semi-pro). */
+  private savedDifficulty(): DifficultyId {
+    try {
+      const v = this.deps.window.localStorage.getItem(Game.DIFFICULTY_KEY);
+      return isDifficultyId(v) ? v : DEFAULT_DIFFICULTY;
+    } catch {
+      return DEFAULT_DIFFICULTY;
+    }
+  }
+
+  private rememberDifficulty(id: DifficultyId): void {
+    try {
+      this.deps.window.localStorage.setItem(Game.DIFFICULTY_KEY, id);
+    } catch {
+      /* private mode: nothing to remember */
+    }
+  }
 
   /** Has this browser shown the prologue before? (Storage may be unavailable: then it shows every time.) */
   private prologueSeen(): boolean {
@@ -307,6 +329,7 @@ export class Game {
 
   private startMatch(choice: MatchChoice): void {
     this.choice = choice;
+    this.rememberDifficulty(choice.difficulty);
     this.endTutorial();
     this.replaceRuntime(
       createMatch({
@@ -315,6 +338,7 @@ export class Game {
         human: { side: choice.humanSide, input: this.deps.input, directionMapper: this.deps.renderer.broadcast },
         seed: (Date.now() & 0xffffff) | 1,
         halfDurationSeconds: choice.halfMinutes * 60,
+        difficulty: choice.difficulty,
       }),
     );
     this.deps.renderer.setSession(choice.session);
