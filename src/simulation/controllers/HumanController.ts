@@ -35,6 +35,24 @@ export class HumanController implements IPlayerController {
   /** The buffered pass or shot waits for a ball still on its way (played first time). */
   private prepared = false;
   private heldSince = -1;
+  /**
+   * A pass key being held: played on release, a tap with the assisted power, a longer
+   * hold with more. Z / Q / Shift count if they were down at any moment of the press.
+   */
+  private passHold: {
+    key: PassKey;
+    at: number;
+    modifier: boolean;
+    teammate: boolean;
+    rabona: boolean;
+    /** Aim and highlighted receiver as of the last step the key was still down. */
+    aim: Vec2 | null;
+    previewId: PlayerId | null;
+    previewAlign: number;
+  } | null = null;
+  /** Z / Q seen at any moment while the shot was charging (styles stick even if let go a step early). */
+  private shotModifier = false;
+  private shotTeammate = false;
   /** The shot being charged is a rabona (Shift was held with D). */
   private chargeRabona = false;
   /** The Shift move just started, which a quick follow-up input can turn into another. */
@@ -60,9 +78,13 @@ export class HumanController implements IPlayerController {
   }
 
   /** 0–1 while the shoot key is held, else 0. */
+  /** 0–1 while the shoot key, or a pass key past a tap, is held; else 0 (the HUD power bar). */
   get shotCharge(): number {
-    return this.chargeStart >= 0 ? this.charge : 0;
+    if (this.chargeStart >= 0) return this.charge;
+    return this.passHold ? this.passPower : 0;
   }
+
+  private passPower = 0;
 
   /** A pass or shot pressed for a ball still coming to him, else null. */
   get oneTouchReady(): 'pass' | 'shoot' | null {
@@ -80,6 +102,8 @@ export class HumanController implements IPlayerController {
     this.prepared = false;
     this.chargeRabona = false;
     this.combo = null;
+    this.passHold = null;
+    this.passPower = 0;
     this.chargeStart = -1;
     this.charge = 0;
     this.previewId = null;
@@ -147,12 +171,40 @@ export class HumanController implements IPlayerController {
         // D then S: sell the shot, then cut away with the ball.
         intent = { kind: 'skill', move: 'fakeShot', dir: aim ?? NO_DIRECTION };
         this.chargeStart = -1;
-      } else if (input.wasPressed('shortPass') || input.wasPressed('throughPass') || input.wasPressed('loftedPass')) {
-        // Shift held with a pass key: a rabona.
-        const rabona = hasBall && input.isHeld('skill');
-        if (input.wasPressed('shortPass')) intent = this.pass(modifier ? 'driven' : 'ground', aim, teammate, rabona);
-        else if (input.wasPressed('throughPass')) intent = this.pass(teammate ? 'loftedThrough' : 'through', aim, false, rabona);
-        else intent = this.pass('lofted', aim, false, rabona);
+      } else if (!this.passHold) {
+        const key = PASS_KEYS.find((k) => input.wasPressed(k));
+        if (key) {
+          this.passHold = { key, at: time, modifier, teammate, rabona: hasBall && input.isHeld('skill'), aim: null, previewId: null, previewAlign: 0 };
+        }
+      }
+      const h = this.passHold;
+      if (h && !intent) {
+        h.modifier ||= modifier;
+        h.teammate ||= teammate;
+        h.rabona ||= hasBall && input.isHeld('skill');
+        const pc = GameplayConfig.passing;
+        const held = time - h.at;
+        this.passPower = held <= pc.tapTime ? 0 : clamp((held - pc.tapTime) / pc.fullPowerTime, 0, 1);
+        if (input.isHeld(h.key)) {
+          // Aim with the arrow while the key is down; a change of arrow in the same instant
+          // as letting go does not redirect the pass.
+          h.aim = aim ? Vec2.from(aim) : null;
+          h.previewId = this.previewId;
+          h.previewAlign = this.previewAlign;
+        } else {
+          // Let go: a tap is the assisted pass, a hold adds power (too much overhits it).
+          const power = held <= pc.tapTime ? undefined : this.passPower;
+          const pressAim = h.previewId !== null || h.aim ? h.aim : aim;
+          if (h.previewId !== null || h.aim) {
+            this.previewId = h.previewId;
+            this.previewAlign = h.previewAlign;
+          }
+          if (h.key === 'shortPass') intent = this.pass(h.modifier ? 'driven' : 'ground', pressAim, h.teammate, h.rabona, power);
+          else if (h.key === 'throughPass') intent = this.pass(h.teammate ? 'loftedThrough' : 'through', pressAim, false, h.rabona, power);
+          else intent = this.pass('lofted', pressAim, false, h.rabona, power);
+          this.passHold = null;
+          this.passPower = 0;
+        }
       }
       // Q alone asks a teammate to run; with S the passer runs instead (see pass()).
       if (input.wasPressed('teammate')) cmd.requestTeammateRun = true;
@@ -208,11 +260,15 @@ export class HumanController implements IPlayerController {
         this.chargeStart = time;
         this.charge = 0;
         this.chargeRabona = hasBall && skillHeld;
+        this.shotModifier = false;
+        this.shotTeammate = false;
       }
       if (this.chargeStart >= 0) {
         this.charge = Math.min(1, (time - this.chargeStart) / this.shooting.fullChargeTime);
+        this.shotModifier ||= modifier;
+        this.shotTeammate ||= teammate;
         if (input.wasReleased('shoot') || !input.isHeld('shoot')) {
-          const style: ShotStyle = modifier ? 'finesse' : teammate ? 'chip' : 'normal';
+          const style: ShotStyle = this.shotModifier ? 'finesse' : this.shotTeammate ? 'chip' : 'normal';
           const power = Math.max(this.charge, this.shooting.minPower);
           const rabona = this.chargeRabona || (hasBall && skillHeld);
           intent = rabona ? { kind: 'shoot', style, power, aim, rabona: true } : { kind: 'shoot', style, power, aim };
@@ -232,7 +288,7 @@ export class HumanController implements IPlayerController {
       } else if (this.prepared && steering && this.buffered?.kind === 'pass') {
         // While it comes, the arrow still picks who the one-touch pass goes to.
         const p = this.buffered;
-        this.buffered = this.pass(p.style, aim, p.andRun);
+        this.buffered = this.pass(p.style, aim, p.andRun, false, p.power);
       }
       if (this.buffered && time <= this.bufferedUntil) cmd.action = this.buffered;
       else this.clearBuffer();
@@ -248,6 +304,8 @@ export class HumanController implements IPlayerController {
       }
     } else {
       this.chargeStart = -1;
+      this.passHold = null;
+      this.passPower = 0;
       this.clearBuffer();
       if (input.wasPressed('shortPass')) {
         cmd.requestSwitch = true;
@@ -326,7 +384,7 @@ export class HumanController implements IPlayerController {
   }
 
   /** Short passes go to exactly the highlighted teammate (what you see is what you get). */
-  private pass(style: PassStyle, aim: Vec2 | null, andRun = false, rabona = false): ActionIntent {
+  private pass(style: PassStyle, aim: Vec2 | null, andRun = false, rabona = false, power?: number): ActionIntent {
     if (aim) this.aim.copy(aim);
     // Through balls also go to the highlighted runner when he is in the aimed direction;
     // otherwise they look for the best run that way.
@@ -334,7 +392,7 @@ export class HumanController implements IPlayerController {
       style === 'ground' || style === 'driven' || ((style === 'through' || style === 'loftedThrough') && this.previewAlign >= 0.3)
         ? this.previewId
         : null;
-    const intent = { kind: 'pass', style, aim: aim ? Vec2.from(this.aim) : null, targetId, andRun } as const;
+    const intent = { kind: 'pass', style, aim: aim ? Vec2.from(this.aim) : null, targetId, andRun, ...(power !== undefined ? { power } : {}) } as const;
     return rabona ? { ...intent, rabona: true } : intent;
   }
 }
@@ -355,6 +413,9 @@ const ballComingTo = (s: MatchSnapshot, self: PlayerSnapshot): boolean => {
   if (along <= 0 || along > speed * GameplayConfig.oneTouch.maxHold) return false;
   return Math.abs(dx * rvz - dz * rvx) / speed < GameplayConfig.oneTouch.approachLane;
 };
+
+type PassKey = 'shortPass' | 'throughPass' | 'loftedPass';
+const PASS_KEYS: readonly PassKey[] = ['shortPass', 'throughPass', 'loftedPass'];
 
 /** How long after a Shift move a follow-up input can still turn it into a trick (s). */
 const COMBO_WINDOW = 0.32;

@@ -140,7 +140,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '패스',
-    body: '동료 발밑에 노란 링이 보입니다. S를 누르면 그 선수에게 정확히 갑니다. 방향키를 누르면 그쪽 동료를 고릅니다.',
+    body: '동료 발밑에 노란 링이 보입니다. S를 톡 치면 그 선수에게 알맞은 세기로 갑니다. 방향키로 동료를 고르고, 길게 누르면 더 세게 찹니다.',
     keys: ['S'],
     setup(s) {
       s.place(s.me, -s.halfLength * 0.4, 0, FACE_GOAL);

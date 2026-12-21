@@ -369,7 +369,7 @@ export class ActionResolver {
 
     const incomingSpeed = Math.hypot(ball.velocity.x, ball.velocity.z);
     if (intent.kind === 'pass') {
-      this.passing.execute(player, intent.style, intent.aim, intent.targetId, snapshot, time, aerial);
+      this.passing.execute(player, intent.style, intent.aim, intent.targetId, snapshot, time, aerial, intent.power ?? null);
     } else {
       this.shooting.execute(player, intent.style, intent.power, intent.aim, snapshot, time, sideVolley ? 'sideVolley' : aerial);
     }

@@ -153,7 +153,17 @@ export class PassingSystem {
     );
   }
 
-  execute(passer: Player, style: PassStyle, aim: ReadonlyVec2 | null, targetId: PlayerId | null, snapshot: MatchSnapshot, time: number, aerial: AerialKind | null = null): PassPlan {
+  execute(
+    passer: Player,
+    style: PassStyle,
+    aim: ReadonlyVec2 | null,
+    targetId: PlayerId | null,
+    snapshot: MatchSnapshot,
+    time: number,
+    aerial: AerialKind | null = null,
+    /** 0–1 from a held pass key (none = assisted to the target). */
+    power: number | null = null,
+  ): PassPlan {
     const { ball, possession, rng, events } = this.world;
     let plan: PassPlan | null = null;
     if (targetId !== null) {
@@ -197,7 +207,9 @@ export class PassingSystem {
 
     const lofted = style === 'lofted' || style === 'loftedThrough';
     if (lofted) {
-      const sol = solveLofted(distance * (0.94 + 0.08 * rng.next()), this.cfg.loftedLaunchDeg);
+      // Held longer, it carries further than the target (overhit).
+      const carry = 1 + (power ?? 0) * this.cfg.powerDistanceGain;
+      const sol = solveLofted(distance * (0.94 + 0.08 * rng.next()) * carry, this.cfg.loftedLaunchDeg);
       this.velocity.set(Math.cos(heading) * sol.horizontal, sol.vertical, Math.sin(heading) * sol.horizontal);
       // Backspin around the axis perpendicular to travel.
       this.spin.set(-Math.sin(heading) * 12, 0, Math.cos(heading) * 12);
@@ -206,7 +218,9 @@ export class PassingSystem {
         style === 'through' ? this.cfg.throughArrivalSpeed : style === 'driven' ? this.cfg.drivenArrivalSpeed : this.cfg.groundArrivalSpeed;
       // A header is nodded on rather than driven.
       const soft = aerial === 'header' ? GameplayConfig.aerial.headerPassSpeedFactor : 1;
-      const speed = clamp(groundSpeedForDistance(distance, arrival) * (0.97 + 0.06 * rng.next()) * soft, this.cfg.minSpeed * soft, this.cfg.maxSpeed);
+      // Held longer, it is struck harder than the assisted pace (arrives hot, or runs past).
+      const drive = 1 + (power ?? 0) * this.cfg.powerSpeedGain;
+      const speed = clamp(groundSpeedForDistance(distance, arrival) * (0.97 + 0.06 * rng.next()) * soft * drive, this.cfg.minSpeed * soft, this.cfg.maxSpeed);
       this.velocity.set(Math.cos(heading) * speed, 0, Math.sin(heading) * speed);
       this.spin.set(0, 0, 0);
     }

@@ -35,7 +35,9 @@ export type ActionIntent =
       readonly targetId: number | null;
       /** Q + S: the passer bursts forward after the pass. */
       readonly andRun?: boolean;
-      /** X + pass key: played as a rabona. */
+      /** Held pass key: 0–1 extra power over the assisted pass (absent = a tap, assisted). */
+      readonly power?: number;
+      /** Shift + pass key: played as a rabona. */
       readonly rabona?: true;
     }
   | {
