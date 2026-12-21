@@ -271,18 +271,29 @@ export class AIController implements IPlayerController {
     this.moveTo(self, x, z, true, cmd, 0.2);
   }
 
-  /** A step-over or fake shot close by may wrong-foot this defender (better defenders read it). */
+  /**
+   * A feint close by may wrong-foot this defender (better defenders read it): a step-over
+   * or fake shot sends him either way, an elastico toward its first push, a body feint
+   * toward the dropped shoulder, and a nutmeg leaves him facing the wrong way.
+   */
   private readFeint(carrier: PlayerSnapshot, self: PlayerSnapshot, time: number): boolean {
     if (time < this.fooledUntil) return true;
-    const feint = carrier.action === 'skill' && (carrier.skillMove === 'stepOver' || carrier.skillMove === 'fakeShot');
+    const move = carrier.action === 'skill' ? carrier.skillMove : null;
+    const feint = move === 'stepOver' || move === 'fakeShot' || move === 'elastico' || move === 'bodyFeint' || move === 'nutmeg';
     if (!feint || time - this.lastFeintSeen < 1) return false;
     const skills = GameplayConfig.skills;
     if (Math.hypot(carrier.x - self.x, carrier.z - self.z) > skills.feintRadius) return false;
     this.lastFeintSeen = time;
-    if (!this.params.rng.chance(0.75 - 0.45 * this.params.attributes.defending01)) return false;
-    // Step toward the side the feint suggested: across the carrier's facing.
-    const side = this.params.rng.chance(0.5) ? 1 : -1;
-    this.fooledDir.set(-Math.sin(carrier.facing) * side, Math.cos(carrier.facing) * side);
+    const odds = move === 'elastico' || move === 'nutmeg' ? 0.85 : move === 'bodyFeint' ? 0.8 : 0.75;
+    if (!this.params.rng.chance(odds - 0.45 * this.params.attributes.defending01)) return false;
+    if (move === 'elastico') this.fooledDir.set(-carrier.actionDirX, -carrier.actionDirZ);
+    else if (move === 'bodyFeint') this.fooledDir.set(carrier.actionDirX, carrier.actionDirZ);
+    else if (move === 'nutmeg') this.fooledDir.set(Math.cos(self.facing), Math.sin(self.facing));
+    else {
+      // Step toward the side the feint suggested: across the carrier's facing.
+      const side = this.params.rng.chance(0.5) ? 1 : -1;
+      this.fooledDir.set(-Math.sin(carrier.facing) * side, Math.cos(carrier.facing) * side);
+    }
     this.fooledUntil = time + skills.feintLock;
     this.nextTackleAt = Math.max(this.nextTackleAt, time + skills.feintLock + 0.3);
     return true;

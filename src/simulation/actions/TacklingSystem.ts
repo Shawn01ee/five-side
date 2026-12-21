@@ -83,8 +83,10 @@ export class TacklingSystem {
       const tight = Math.hypot(ball.position.x - owner.position.x, ball.position.z - owner.position.z) < 0.45 ? this.cfg.tightProtection : 0;
       const phase = this.phases?.controlPhase(owner.id, time) ?? null;
       const phaseMod = phase === 'receiving' ? this.cfg.receivingBonus : phase === 'shielding' ? -this.cfg.shieldingProtection : 0;
+      // Mid-roulette his body is between the ball and the tackle.
+      const spinning = owner.action.kind === 'skill' && owner.action.skillMove === 'roulette' ? GameplayConfig.skills.rouletteProtection : 0;
       const chance = clamp(
-        this.cfg.baseChance + 0.5 * tackler.attributes.defending01 - 0.35 * owner.attributes.dribbling01 + (slide ? 0.08 : 0) - (behind ? 0.25 : 0) - momentum - tight + phaseMod,
+        this.cfg.baseChance + 0.5 * tackler.attributes.defending01 - 0.35 * owner.attributes.dribbling01 + (slide ? 0.08 : 0) - (behind ? 0.25 : 0) - momentum - tight + phaseMod - spinning,
         0.1,
         0.85,
       );

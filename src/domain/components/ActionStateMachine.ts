@@ -88,10 +88,12 @@ export class ActionStateMachine implements ReadonlyActionState {
     return this._kind !== 'none' && this._kind !== 'celebrate';
   }
 
-  startKick(intent: KickIntent, kickKind: KickKind, dirX: number, dirZ: number, windup: number, followThrough: number): void {
+  startKick(intent: KickIntent, kickKind: KickKind, dirX: number, dirZ: number, windup: number, followThrough: number, rabona = false): void {
     this.begin('kick', { windup, active: 0, recover: followThrough });
     this._kickIntent = intent;
     this._kickKind = kickKind;
+    // A rabona is an ordinary pass or shot struck with the leg wrapped behind.
+    this._skillMove = rabona ? 'rabona' : null;
     this.setDirection(dirX, dirZ);
   }
 

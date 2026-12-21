@@ -1425,6 +1425,7 @@ details.howto summary {
 .b-through { --tone: #5f9e2ecc; width: 15vmin; height: 15vmin; right: 20vmin; bottom: 19vmin; }
 .b-lob { --tone: #1f5158cc; width: 12vmin; height: 12vmin; right: 37vmin; bottom: 12vmin; }
 .b-skill { --tone: #6b3f8fcc; width: 11vmin; height: 11vmin; right: 4vmin; bottom: 40vmin; }
+.b-trick { --tone: #8f3f6bcc; width: 11vmin; height: 11vmin; right: 19vmin; bottom: 37vmin; }
 .b-ctrl { --tone: #1b3640cc; width: 11vmin; height: 11vmin; right: 37vmin; bottom: 26vmin; }
 
 .t-pause {
@@ -1484,6 +1485,7 @@ details.howto summary {
 
 .b-lob,
 .b-skill,
+.b-trick,
 .b-ctrl {
   font-size: clamp(10px, 2.3vmin, 15px);
   letter-spacing: -0.06em;

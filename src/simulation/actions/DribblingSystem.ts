@@ -121,10 +121,10 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
    * `maxFree` seconds pass), and dribbling resumes from wherever the ball is: nothing
    * pulls it back to him.
    */
-  knockOn(owner: Player, dirX: number, dirZ: number, speed: number, maxFree: number, time: number): void {
+  knockOn(owner: Player, dirX: number, dirZ: number, speed: number, maxFree: number, time: number, lift = 0): void {
     const ball = this.world.ball;
     const len = Math.hypot(dirX, dirZ) || 1;
-    this.velocity.set((dirX / len) * speed, 0, (dirZ / len) * speed);
+    this.velocity.set((dirX / len) * speed, lift, (dirZ / len) * speed);
     ball.kick(this.velocity);
     this.world.possession.recordTouch(owner.id, owner.side);
     this.releaseUntil[owner.id] = time + maxFree;
@@ -141,10 +141,14 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
     const dist = Math.hypot(rx, rz);
     const knocked = time < (this.releaseUntil[owner.id] ?? 0);
     // A knocked-on ball may run a long way ahead; he is on it again once it is within reach.
-    if (knocked && time - (this.lastTouch[owner.id] ?? 0) > 0.12 && dist < cfg.catchRadius) {
+    // He has it again once he has caught up with it: not while it is still running away from
+    // him (a nutmeg starts well inside the catch radius), and a flick has to come down first.
+    const away = ((ball.velocity.x - owner.velocity.x) * rx + (ball.velocity.z - owner.velocity.z) * rz) / (dist || 1);
+    if (knocked && time - (this.lastTouch[owner.id] ?? 0) > 0.12 && dist < cfg.catchRadius && ball.position.y < cfg.maxControlHeight && away < 0.5) {
       this.releaseUntil[owner.id] = 0;
       // The chase is over: back to ordinary running with the ball.
-      if (owner.action.kind === 'skill' && owner.action.skillMove === 'burst') owner.cancelAction();
+      const m = owner.action.skillMove;
+      if (owner.action.kind === 'skill' && (m === 'burst' || m === 'nutmeg' || m === 'rainbow' || m === 'sombrero')) owner.cancelAction();
     } else if (dist > (knocked ? cfg.knockMaxDistance : cfg.loseDistance) || ball.position.y > cfg.maxOwnedHeight) {
       possession.loseControl();
       this.carries[owner.id]!.mode = 'none';
@@ -288,6 +292,37 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
         c.ex = fx * 0.2 + a.dirX * 0.3;
         c.ez = fz * 0.2 + a.dirZ * 0.3;
         c.period = sk.sideStep.active * 0.45;
+        break;
+      case 'elastico': {
+        // Outside of the foot out one way, then the inside snaps it back across.
+        const out = sk.elastico.active * 0.35;
+        if (at - c.t0 < out && c.push === 0) {
+          c.ex = fx * 0.26 - a.dirX * 0.2;
+          c.ez = fz * 0.26 - a.dirZ * 0.2;
+          c.period = out;
+        } else if (c.push === 0) {
+          c.sx = c.ex;
+          c.sz = c.ez;
+          c.t0 = at;
+          c.ex = fx * 0.18 + a.dirX * 0.45;
+          c.ez = fz * 0.18 + a.dirZ * 0.45;
+          c.period = sk.elastico.active * 0.3;
+          c.push = 1e-6; // second phase
+        }
+        break;
+      }
+      case 'roulette':
+        // Under the sole the whole way round, on the side he slides to.
+        c.sx = c.ex = a.dirX * 0.22;
+        c.sz = c.ez = a.dirZ * 0.22;
+        c.period = 0.08;
+        break;
+      case 'rainbow':
+      case 'sombrero':
+        // Rolled back onto the heel before the flick (the knock-on takes over then).
+        c.ex = fx * 0.06;
+        c.ez = fz * 0.06;
+        c.period = Math.max(0.05, (a.skillMove === 'rainbow' ? sk.rainbow.windup : sk.sombrero.windup) * 0.9);
         break;
       case 'fakeShot':
         if (a.phase === 'windup') {

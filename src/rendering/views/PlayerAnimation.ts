@@ -76,6 +76,12 @@ interface Pose {
   roll: number;
   hipPitch: number;
   legOut: [number, number];
+  /** Chest turned against the hips (rad, + = toward the right shoulder). */
+  twist: number;
+  /** Leg swung out to the side (rad, + = away from the other leg). */
+  spread: [number, number];
+  /** Toes bent up at the ball of the foot (flicks, rolls under the sole). */
+  toe: [number, number];
   /** Extra hip height (jumps, dives); negative lowers the body. */
   lift: number;
   /** Hip height (for a 1.8 m player) used when `heightWeight` is 1 (slides, dives). */
@@ -92,12 +98,17 @@ interface Pose {
 }
 
 const STANDING_HIP = 0.93;
+/** Each thigh is turned out this much at rest (rad): feet about a shoe-width further apart. */
+const STANCE_SPREAD = 0.045;
 
 const zeroPose = (): Pose => ({
   lean: 0,
   roll: 0,
   hipPitch: 0,
   legOut: [0, 0],
+  twist: 0,
+  spread: [0, 0],
+  toe: [0, 0],
   lift: 0,
   height: STANDING_HIP,
   heightWeight: 0,
@@ -111,7 +122,7 @@ const zeroPose = (): Pose => ({
 });
 
 /** Pose channels, in a fixed order, for inertialization. */
-const CHANNELS = 21;
+const CHANNELS = 26;
 
 const packPose = (p: Pose, out: Float64Array): void => {
   out[0] = p.lean;
@@ -121,6 +132,7 @@ const packPose = (p: Pose, out: Float64Array): void => {
   out[4] = p.heightWeight;
   out[5] = p.head;
   out[18] = p.hipPitch;
+  out[21] = p.twist;
   for (let i = 0; i < 2; i++) {
     out[6 + i] = p.thigh[i]!;
     out[8 + i] = p.knee[i]!;
@@ -129,6 +141,8 @@ const packPose = (p: Pose, out: Float64Array): void => {
     out[14 + i] = p.raise[i]!;
     out[16 + i] = p.elbow[i]!;
     out[19 + i] = p.legOut[i]!;
+    out[22 + i] = p.spread[i]!;
+    out[24 + i] = p.toe[i]!;
   }
 };
 
@@ -140,6 +154,7 @@ const unpackPose = (a: Float64Array, p: Pose): void => {
   p.heightWeight = a[4]!;
   p.head = a[5]!;
   p.hipPitch = a[18]!;
+  p.twist = a[21]!;
   for (let i = 0; i < 2; i++) {
     p.thigh[i] = a[6 + i]!;
     p.knee[i] = a[8 + i]!;
@@ -148,6 +163,8 @@ const unpackPose = (a: Float64Array, p: Pose): void => {
     p.raise[i] = a[14 + i]!;
     p.elbow[i] = a[16 + i]!;
     p.legOut[i] = a[19 + i]!;
+    p.spread[i] = a[22 + i]!;
+    p.toe[i] = a[24 + i]!;
   }
 };
 
@@ -390,10 +407,147 @@ export class PlayerAnimation {
         }
         break;
       }
+      case 'elastico': {
+        // Outside of the foot pushes the ball out, then the inside whips it back across;
+        // the hips follow the second touch.
+        const out = clamp(p / 0.35, 0, 1);
+        const back = clamp((p - 0.35) / 0.35, 0, 1);
+        const away = k === 1 ? 1 : -1; // the kicking foot's outside
+        const reach = Math.sin(Math.PI * Math.min(1, p * 1.15));
+        t.thigh[k] = 0.4 * reach;
+        t.knee[k] = -0.45 * reach;
+        t.ankle[k] = 0.25 * reach;
+        // First the leg goes away from the chosen side, then across to it (spread > 0 = toward the foot's own side).
+        t.spread[k] = away * side * (-0.42 * out * (1 - back) + 0.3 * back);
+        t.legOut[k] = 0.5 * (out - back) * away;
+        t.knee[sup] = -0.4;
+        t.roll = 0.32 * side * back - 0.12 * side * out * (1 - back);
+        t.twist = 0.25 * side * back;
+        t.lean = 0.12;
+        t.raise[0] = t.raise[1] = 0.45 + 0.25 * reach;
+        t.elbow[0] = t.elbow[1] = 0.5;
+        break;
+      }
+      case 'roulette': {
+        // Sole on the ball, then the other sole as he comes round; arms out for balance.
+        const first = p < 0.5;
+        const leg = first ? k : sup;
+        const other = first ? sup : k;
+        const u = Math.sin(Math.PI * ((p % 0.5) / 0.5));
+        if (input.ballDistance < 0.9) {
+          this.legTo(input.ballForward - 0.04, input.ballHeight + BALL_RADIUS - 0.01);
+          t.thigh[leg] = this.ik[0] * u;
+          t.knee[leg] = this.ik[1] * u - 0.2 * (1 - u);
+          t.ankle[leg] = -(this.ik[0] + this.ik[1]) * u;
+          t.toe[leg] = 0.35 * u;
+        }
+        t.knee[other] = -0.45;
+        t.thigh[other] = -0.05;
+        t.spread[leg] = 0.12 * u;
+        t.raise[0] = t.raise[1] = 0.75;
+        t.swing[0] = t.swing[1] = 0.15;
+        t.elbow[0] = t.elbow[1] = 0.35;
+        t.lean = 0.08;
+        t.heightWeight = 0;
+        break;
+      }
+      case 'bodyFeint': {
+        // The shoulder drops hard to the feint side and the leg on that side steps out.
+        const a = Math.sin(Math.PI * clamp(p, 0, 1));
+        const feintLeg = side > 0 ? 1 : 0;
+        this.locomotion(input);
+        t.roll = 0.5 * side * a;
+        t.twist = 0.35 * side * a;
+        t.lean += 0.15 * a;
+        t.spread[feintLeg] = 0.3 * a;
+        t.knee[feintLeg] = t.knee[feintLeg]! - 0.35 * a;
+        t.raise[0] = t.raise[1] = 0.35 + 0.3 * a;
+        t.swing[feintLeg] = 0.4 * a;
+        t.head = -0.1 * a;
+        break;
+      }
+      case 'rainbow':
+      case 'sombrero': {
+        if (input.phase === 'windup') {
+          const e = smoothstep(0, 1, p);
+          if (input.skillMove === 'rainbow') {
+            // Ball rolled up the back of the standing leg; the striking heel kicks up behind.
+            t.thigh[k] = -0.25 * e;
+            t.knee[k] = -1.9 * e;
+            t.ankle[k] = -0.4 * e;
+            t.thigh[sup] = 0.05;
+            t.knee[sup] = -0.25;
+            t.lean = 0.2 * e;
+          } else {
+            // The toe scoops under the ball and lifts it.
+            t.thigh[k] = 0.55 * e;
+            t.knee[k] = -0.25 * e;
+            t.ankle[k] = 0.45 * e;
+            t.toe[k] = 0.6 * e;
+            t.knee[sup] = -0.35;
+            t.lean = -0.08 * e;
+          }
+          t.raise[0] = t.raise[1] = 0.5 * e;
+          t.elbow[0] = t.elbow[1] = 0.6;
+        } else {
+          // Off after it, arms still up from the flick for a moment.
+          this.locomotion(input);
+          const lift = 1 - smoothstep(0, 0.25, p);
+          t.raise[0] = t.raise[1] = t.raise[0]! + 0.5 * lift;
+          t.head = -0.3 * lift;
+        }
+        break;
+      }
+      case 'nutmeg': {
+        // A quick poke with the outside of the foot, then the sprint round him.
+        this.locomotion(input);
+        const poke = 1 - smoothstep(0, 0.18, p);
+        t.thigh[k] = t.thigh[k]! * (1 - poke) + 0.5 * poke;
+        t.knee[k] = t.knee[k]! * (1 - poke) - 0.15 * poke;
+        t.legOut[k] = 0.35 * poke * (k === 1 ? 1 : -1);
+        t.lean += 0.14;
+        break;
+      }
       default:
         // Burst: an explosive, low sprint after the knock-on.
         this.locomotion(input);
         t.lean += 0.12;
+    }
+  }
+
+  /**
+   * Rabona: the striking leg swings round behind the standing leg and comes through across
+   * it, the body turned away from the kick.
+   */
+  private rabona(input: AnimationInput, k: 0 | 1, sup: 0 | 1, power: number): void {
+    const t = this.target;
+    const p = input.progress;
+    const inward = -1; // spread < 0 crosses the leg toward the other one
+    if (input.phase === 'windup') {
+      const e = smoothstep(0, 0.65, p);
+      const through = smoothstep(0.65, 1, p);
+      t.thigh[k] = -0.55 * e * (1 - through) + 0.45 * through;
+      t.knee[k] = -1.5 * e * (1 - through) - 0.3 * through;
+      t.ankle[k] = 0.3;
+      t.spread[k] = inward * (0.5 * e);
+      t.legOut[k] = 0.4 * e * (k === 1 ? -1 : 1);
+      t.spread[sup] = 0.12;
+      t.thigh[sup] = 0.15;
+      t.knee[sup] = -0.4;
+      t.twist = 0.35 * e * (k === 1 ? 1 : -1);
+      t.roll = 0.2 * e * (k === 1 ? -1 : 1);
+      t.lean = 0.06;
+      t.raise[0] = t.raise[1] = 0.6 * e;
+      t.elbow[0] = t.elbow[1] = 0.5;
+    } else {
+      const f = Math.pow(1 - p, 1.3);
+      t.thigh[k] = (0.25 + 0.8 * power) * f;
+      t.knee[k] = -0.2 * f - 0.1;
+      t.spread[k] = inward * 0.45 * f;
+      t.legOut[k] = 0.3 * f * (k === 1 ? -1 : 1);
+      t.knee[sup] = -0.3 * f;
+      t.twist = 0.25 * f * (k === 1 ? 1 : -1);
+      t.raise[0] = t.raise[1] = 0.5 * f;
     }
   }
 
@@ -603,6 +757,10 @@ export class PlayerAnimation {
     const power = kick === 'shot' ? 1 : kick === 'lofted' ? 0.9 : kick === 'chip' ? 0.8 : 0.7;
     const k = this.kickingLeg;
     const sup = k === 1 ? 0 : 1;
+    if (input.skillMove === 'rabona') {
+      this.rabona(input, k, sup, power);
+      return;
+    }
     if (input.phase === 'windup') {
       // Back-swing over the first 60 %, then the leg whips through so the foot arrives
       // at the ball exactly when the simulation releases it (the end of the windup).
@@ -793,6 +951,7 @@ export class PlayerAnimation {
     t.lean = 0;
     t.roll = 0;
     t.hipPitch = 0;
+    t.twist = 0;
     t.lift = 0;
     t.height = STANDING_HIP;
     t.heightWeight = 0;
@@ -800,6 +959,8 @@ export class PlayerAnimation {
     for (let i = 0; i < 2; i++) {
       t.thigh[i] = 0;
       t.legOut[i] = 0;
+      t.spread[i] = 0;
+      t.toe[i] = 0;
       t.knee[i] = 0;
       t.ankle[i] = 0;
       t.swing[i] = 0;
@@ -813,16 +974,21 @@ export class PlayerAnimation {
     const rig = this.rig;
     const { thigh: T, shin: S, foot: F, hipHeight } = rig.dims;
     for (let i = 0; i < 2; i++) {
+      const outward = i === 0 ? 1 : -1;
       rig.thighs[i]!.rotation.z = c.thigh[i]!;
       rig.thighs[i]!.rotation.y = -c.legOut[i]!;
+      // A slightly open athletic stance, so the two legs read apart at match distance.
+      rig.thighs[i]!.rotation.x = outward * (STANCE_SPREAD + c.spread[i]!);
       rig.knees[i]!.rotation.z = c.knee[i]!;
       rig.ankles[i]!.rotation.z = c.ankle[i]!;
+      rig.toes[i]!.rotation.z = c.toe[i]!;
       const shoulder = rig.shoulders[i]!;
       shoulder.rotation.z = c.swing[i]!;
       shoulder.rotation.x = (i === 0 ? 1 : -1) * c.raise[i]!;
       rig.elbows[i]!.rotation.z = c.elbow[i]!;
     }
     rig.spine.rotation.z = -c.lean;
+    rig.spine.rotation.y = -c.twist;
     rig.head.rotation.z = -c.head;
     rig.hips.rotation.x = c.roll;
     rig.hips.rotation.z = c.hipPitch;
@@ -831,7 +997,7 @@ export class PlayerAnimation {
     let drop = 0;
     for (let i = 0; i < 2; i++) {
       const a = c.thigh[i]!;
-      const d = T * Math.cos(a) + S * Math.cos(a + c.knee[i]!) + F;
+      const d = (T * Math.cos(a) + S * Math.cos(a + c.knee[i]!)) * Math.cos(STANCE_SPREAD + c.spread[i]!) + F;
       if (d > drop) drop = d;
     }
     const footHeight = Math.min(drop, hipHeight);

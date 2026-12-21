@@ -48,7 +48,7 @@ type Step = readonly [time: number, kind: 'hold' | 'release', keys: readonly Con
 export interface Scenario {
   readonly id: string;
   readonly label: string;
-  readonly group: 'locomotion' | 'kicks' | 'skills' | 'defending' | 'keeper';
+  readonly group: 'locomotion' | 'kicks' | 'skills' | 'tricks' | 'defending' | 'keeper';
   /** Seconds relative to the reference moment at which the sheet freezes the figure. */
   readonly instants: readonly number[];
   /** What τ is measured from. */
@@ -299,6 +299,97 @@ export const SCENARIOS: readonly Scenario[] = [
     instants: [0, 0.07, 0.14, 0.22, 0.32, 0.44],
     reference: 'skill',
     referenceLabel: 's from start',
+  }),
+  // --- tricks (X key, and Shift + forward into a close defender) -------------------
+  scripted('elastico', 'Elastico (X + side)', 'tricks', {
+    seed: 20,
+    steps: [
+      [0, 'hold', ['up', 'trick']],
+      [DT, 'release', ['trick']],
+      [0.5, 'release', ['up']],
+    ],
+    duration: 0.9,
+    instants: [0, 0.07, 0.15, 0.22, 0.32, 0.45],
+    reference: 'skill',
+    referenceLabel: 's from start',
+  }),
+  scripted('roulette', 'Roulette (X + back)', 'tricks', {
+    seed: 21,
+    steps: [
+      [0, 'hold', ['left', 'trick']],
+      [DT, 'release', ['trick', 'left']],
+    ],
+    duration: 1,
+    instants: [0, 0.12, 0.24, 0.36, 0.48, 0.62],
+    reference: 'skill',
+    referenceLabel: 's from start',
+    arrange: (rt, subject) => {
+      rt.world.team('away').getOutfieldPlayers()[0]!.placeAt(subject.position.x + 1.3, subject.position.z - 0.6, Math.PI);
+      return subject;
+    },
+  }),
+  scripted('bodyFeint', 'Body feint (X tapped)', 'tricks', {
+    seed: 22,
+    steps: [
+      [0, 'hold', ['trick']],
+      [0.06, 'release', ['trick']],
+    ],
+    duration: 0.8,
+    instants: [0, 0.05, 0.1, 0.15, 0.22, 0.3],
+    reference: 'skill',
+    referenceLabel: 's from start',
+  }),
+  scripted('rainbow', 'Rainbow flick (X + forward)', 'tricks', {
+    seed: 23,
+    steps: [
+      [0, 'hold', ['right', 'trick']],
+      [DT, 'release', ['trick']],
+    ],
+    duration: 1.6,
+    instants: [0, 0.07, 0.14, 0.3, 0.6, 0.95],
+    reference: 'skill',
+    referenceLabel: 's from start',
+  }),
+  scripted('sombrero', 'Sombrero (X + forward, defender close)', 'tricks', {
+    seed: 24,
+    steps: [
+      [0, 'hold', ['right', 'trick']],
+      [DT, 'release', ['trick']],
+    ],
+    duration: 1.6,
+    instants: [0, 0.05, 0.1, 0.3, 0.6, 0.95],
+    reference: 'skill',
+    referenceLabel: 's from start',
+    arrange: (rt, subject) => {
+      rt.world.team('away').getOutfieldPlayers()[0]!.placeAt(subject.position.x + 1.9, subject.position.z, Math.PI);
+      return subject;
+    },
+  }),
+  scripted('nutmeg', 'Nutmeg (Shift + forward, defender close)', 'tricks', {
+    seed: 25,
+    steps: [
+      [0, 'hold', ['right', 'skill']],
+      [DT, 'release', ['skill']],
+    ],
+    duration: 1.2,
+    instants: [0, 0.06, 0.14, 0.26, 0.42, 0.62],
+    reference: 'skill',
+    referenceLabel: 's from start',
+    arrange: (rt, subject) => {
+      rt.world.team('away').getOutfieldPlayers()[0]!.placeAt(subject.position.x + 1.35, subject.position.z, Math.PI);
+      return subject;
+    },
+  }),
+  scripted('rabona', 'Rabona shot (X + D)', 'tricks', {
+    seed: 26,
+    steps: [
+      [0, 'hold', ['trick', 'shoot']],
+      [0.25, 'release', ['shoot', 'trick']],
+    ],
+    duration: 1,
+    instants: [-0.2, -0.12, -0.06, 0, 0.08, 0.2],
+    reference: 'contact',
+    referenceLabel: 's from contact',
   }),
   // --- defending ----------------------------------------------------------------------
   ...(['tackle', 'slide'] as const).map((kind) =>

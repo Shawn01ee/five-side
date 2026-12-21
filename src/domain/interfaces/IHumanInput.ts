@@ -13,7 +13,9 @@ export type ControlAction =
   | 'shoot'
   | 'teammate'
   | 'modifier'
-  | 'skill';
+  | 'skill'
+  /** X: the trick key (elastico, roulette, flicks, body feint, rabona). */
+  | 'trick';
 
 /**
  * Logical input for one simulation step. Edges (pressed/released) are delivered to

@@ -105,7 +105,15 @@ export const PixelQuantizeShader = {
         far = max(far, linearDepth(clamp(p + ivec2(0, 1), ivec2(0), size - 1)) - d);
         far = max(far, linearDepth(clamp(p - ivec2(0, 1), ivec2(0), size - 1)) - d);
         float edge = smoothstep(0.35 + d * 0.035, 0.7 + d * 0.06, far);
-        color *= 1.0 - edge * uOutlineStrength * 0.6;
+        // Inner edges: one limb in front of another (a near leg over the far one) is only a
+        // few tens of centimetres of depth, far below the silhouette threshold. The depth's
+        // second difference picks it out while flat ground, however steep in screen space,
+        // stays near zero. Only close to the camera, where players are.
+        float dl = linearDepth(clamp(p - ivec2(1, 0), ivec2(0), size - 1));
+        float dr = linearDepth(clamp(p + ivec2(1, 0), ivec2(0), size - 1));
+        float lap = max(0.0, max(dl, dr) - d) * step(0.0, (dl + dr) - 2.0 * d);
+        float inner = smoothstep(0.1, 0.2, min(lap, (dl + dr) - 2.0 * d)) * (1.0 - smoothstep(30.0, 45.0, d));
+        color *= 1.0 - max(edge, inner * 0.75) * uOutlineStrength * 0.6;
       }
 
       vec3 srgb = linearToSrgb(color);

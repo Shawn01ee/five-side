@@ -19,6 +19,7 @@ export const DefaultBindings: KeyBindings = {
   teammate: ['KeyQ'],
   modifier: ['KeyZ'],
   skill: ['ShiftLeft', 'ShiftRight'],
+  trick: ['KeyX'],
 };
 
 const SYSTEM_KEYS: Readonly<Record<string, SystemCommand>> = {

@@ -6,6 +6,9 @@ import { PlayerCommand } from '../domain/models/PlayerCommand';
 import type { PlayerId } from '../domain/models/Types';
 import type { MatchRuntime } from './MatchFactory';
 
+/** What counts toward the tricks lesson. */
+const TRICKS: ReadonlySet<string> = new Set(['elastico', 'roulette', 'bodyFeint', 'rainbow', 'sombrero', 'nutmeg', 'rabona']);
+
 /** A player who stands where he is put: the tutorial's opponents and teammates. */
 export class IdleController implements IPlayerController {
   readonly kind = 'ai' as const;
@@ -222,6 +225,21 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     progress: (t) => {
       if (t.input.wasPressed('skill') && t.me.hasBall) t.mem.skills = (t.mem.skills ?? 0) + 1;
       return Math.min(1, (t.mem.skills ?? 0) / 2);
+    },
+    restage: true,
+  },
+  {
+    title: '트릭',
+    body: 'X만 톡: 바디 페인트. X+옆 엘라스티코, X+뒤 룰렛, X+앞 레인보우 플릭(수비가 바로 앞이면 솜브레로). 수비가 붙어 있을 때 SHIFT+앞은 알까기, X+D는 라보나. 두 가지를 해 보세요.',
+    keys: ['X', '+ 방향키', 'X + D'],
+    setup(s) {
+      s.place(s.me, -2, 0, FACE_GOAL);
+      s.ball(s.me.position.x + 0.4, 0, s.me);
+      if (s.foes[0]) s.place(s.foes[0], 0.2, 0, Math.PI);
+    },
+    progress: (t) => {
+      const tricks = new Set(t.log.techniques.filter((k) => TRICKS.has(k)));
+      return Math.min(1, tricks.size / 2);
     },
     restage: true,
   },
