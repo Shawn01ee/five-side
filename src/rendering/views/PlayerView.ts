@@ -38,11 +38,13 @@ export class PlayerView {
     touchIn: 99,
     sinceTouch: 99,
     ballForward: 9,
+    ballSide: 0,
     ballHeight: 0,
     ballDistance: 9,
     turnRate: 0,
     accel: 0,
     skillMove: null,
+    celebrationStyle: null,
   };
   private lastFacing = Number.NaN;
   private lastSpeed = 0;
@@ -112,11 +114,15 @@ export class PlayerView {
     this.lastFacing = r.facing;
     this.lastSpeed = speed;
     i.skillMove = b.skillMove;
+    i.celebrationStyle = b.celebrationStyle;
     if (ball) {
       // The rendered ball in this player's frame, so the feet can be placed on it.
       const dx = ball.x - r.x;
       const dz = ball.z - r.z;
-      i.ballForward = dx * Math.cos(r.facing) + dz * Math.sin(r.facing);
+      const cos = Math.cos(r.facing);
+      const sin = Math.sin(r.facing);
+      i.ballForward = dx * cos + dz * sin;
+      i.ballSide = dz * cos - dx * sin;
       i.ballHeight = ball.y;
       i.ballDistance = Math.hypot(dx, dz);
     } else {

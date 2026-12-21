@@ -1,4 +1,4 @@
-import type { TeamSide } from '../models/Types';
+import type { TackleFoulReason, TeamSide } from '../models/Types';
 import type { RestartType, PossessionStateId, KickKind } from '../models/MatchSnapshot';
 
 /** Named techniques the HUD can call out when the user performs them. */
@@ -15,6 +15,8 @@ export type Technique =
   | 'fakeShot'
   | 'volley'
   | 'header'
+  | 'sideVolley'
+  | 'overhead'
   | 'oneTouch'
   | 'firstTime'
   | 'keeperRush';
@@ -35,6 +37,7 @@ export interface GameEventMap {
   BallHitPost: { readonly speed: number; readonly crossbar: boolean };
   NetImpact: { readonly goalSign: 1 | -1; readonly x: number; readonly y: number; readonly z: number; readonly speed: number };
   BallOutOfPlay: { readonly restart: RestartType; readonly side: TeamSide };
+  FoulCalled: { readonly tacklerId: number; readonly victimId: number; readonly reason: TackleFoulReason; readonly restart: 'freeKick' | 'penalty' };
   TackleWon: { readonly tacklerId: number; readonly victimId: number; readonly slide: boolean };
   KickOffTaken: { readonly side: TeamSide };
   HalfTimeReached: { readonly score: ScoreLine };

@@ -142,7 +142,7 @@ export class AIController implements IPlayerController {
     if (time >= this.nextDecision && settled) {
       this.nextDecision = time + this.cfg.decisionInterval * (0.85 + 0.3 * this.params.rng.next());
       const shot = evaluateShot(s, self, dir, pitch, attrs, this.cfg.shootRange);
-      const pass = evaluatePasses(s, self, dir, pitch);
+      const pass = evaluatePasses(s, self, dir, pitch, this.params.board.patternPass?.(self.id));
       const dribble = evaluateDribble(s, self, dir, pitch, attrs);
       const committed = time < this.committedUntil && pressure < 0.7;
 
@@ -159,7 +159,7 @@ export class AIController implements IPlayerController {
         const dz = pass.plan.targetZ - self.z;
         const len = Math.hypot(dx, dz) || 1;
         this.aim.set(dx / len, dz / len);
-        cmd.action = { kind: 'pass', style: pass.style, aim: Vec2.from(this.aim), targetId: null };
+        cmd.action = { kind: 'pass', style: pass.style, aim: Vec2.from(this.aim), targetId: pass.targetId ?? null };
         this.committedUntil = 0;
       } else if (!committed || dribble.space < 1) {
         this.plan = dribble.space < 1 && pressure > 0.6 ? 'shield' : 'dribble';
@@ -293,6 +293,17 @@ export class AIController implements IPlayerController {
     if (this.readySince < 0) this.readySince = time;
     const delay = s.phase === 'kickOff' ? GameplayConfig.match.kickOffAIDelay : GameplayConfig.match.setPieceAIDelay;
     const dir = s.attackDirection[self.side];
+    if (s.phase === 'penalty') {
+      if (time - this.readySince >= delay) this.shoot(s, self, this.params.pitch.penaltyMarkDistance, cmd);
+      return;
+    }
+    if (s.phase === 'freeKick' && time - this.readySince >= delay) {
+      const shot = evaluateShot(s, self, dir, this.params.pitch, this.params.attributes, 11);
+      if (shot.utility > 0.85) {
+        this.shoot(s, self, shot.distance, cmd);
+        return;
+      }
+    }
     const pass = evaluatePasses(s, self, dir, this.params.pitch);
     if (pass) cmd.setFaceTarget(pass.plan.targetX, pass.plan.targetZ);
     if (time - this.readySince < delay || !pass) return;

@@ -101,6 +101,7 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
 
   const coordinator = new MatchCoordinator({
     world,
+    celebrationRng: new SeededRandom(seed ^ 0x27d4eb2f),
     match,
     events,
     rules: new FutsalRules(pitch),

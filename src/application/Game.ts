@@ -422,7 +422,7 @@ export class Game {
     this.sounds.reset();
     // Match sounds only while the user is playing (the menu's background match is quiet).
     const audible =
-      <K extends 'BallKicked' | 'BallHitPost' | 'NetImpact' | 'ShotSaved' | 'TackleWon' | 'GoalScored' | 'KickOffTaken' | 'HalfTimeReached' | 'MatchFinished'>(name: K) =>
+      <K extends 'BallKicked' | 'BallHitPost' | 'NetImpact' | 'ShotSaved' | 'TackleWon' | 'FoulCalled' | 'GoalScored' | 'KickOffTaken' | 'HalfTimeReached' | 'MatchFinished'>(name: K) =>
       (payload: GameEventMap[K]): void => {
         if (this.mode !== 'playing' || !this.deps.audio) return;
         for (const cue of cuesForEvent({ name, payload } as Parameters<typeof cuesForEvent>[0])) this.deps.audio.play(cue);
@@ -439,6 +439,7 @@ export class Game {
       events.on('NetImpact', audible('NetImpact')),
       events.on('ShotSaved', audible('ShotSaved')),
       events.on('TackleWon', audible('TackleWon')),
+      events.on('FoulCalled', audible('FoulCalled')),
       events.on('GoalScored', audible('GoalScored')),
       events.on('KickOffTaken', audible('KickOffTaken')),
       events.on('HalfTimeReached', audible('HalfTimeReached')),

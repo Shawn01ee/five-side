@@ -205,15 +205,18 @@ export class GameRenderer {
     this.crowd.update(dt);
 
     const controlled = curr.controlledPlayerId !== null ? this.players[curr.controlledPlayerId] : undefined;
-    const b = this.ball.rendered;
+    const scorer = curr.phase === 'goal' ? curr.players.find((p) => p.action === 'celebrate') : undefined;
+    const celebration = scorer ? this.players[scorer.id]?.rendered : undefined;
+    const focus = celebration ?? this.ball.rendered;
+    const playerFocus = celebration ?? controlled?.rendered;
     const input = {
-      ballX: b.x,
-      ballY: b.y,
-      ballZ: b.z,
-      ballVX: curr.ball.vx,
-      ballVZ: curr.ball.vz,
-      playerX: controlled ? controlled.rendered.x : null,
-      playerZ: controlled ? controlled.rendered.z : null,
+      ballX: focus.x,
+      ballY: this.ball.rendered.y,
+      ballZ: focus.z,
+      ballVX: celebration ? 0 : curr.ball.vx,
+      ballVZ: celebration ? 0 : curr.ball.vz,
+      playerX: playerFocus?.x ?? null,
+      playerZ: playerFocus?.z ?? null,
     };
     this.ring.update(controlled?.rendered.x ?? 0, controlled?.rendered.z ?? 0, controlled?.rendered.facing ?? 0, controlled !== undefined && this.view === 'broadcast');
     const target = curr.passPreviewId !== null ? this.players[curr.passPreviewId] : undefined;

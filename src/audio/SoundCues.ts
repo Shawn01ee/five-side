@@ -52,6 +52,8 @@ export const cuesForEvent = (event: CueEvent): SoundCue[] => {
     }
     case 'TackleWon':
       return [{ kind: 'tackle', intensity: event.payload.slide ? 0.9 : 0.6 }];
+    case 'FoulCalled':
+      return [{ kind: 'whistle', intensity: 0.86, blasts: [0.3] }];
     case 'GoalScored':
       return [
         { kind: 'whistle', intensity: 0.9, blasts: [0.35] },

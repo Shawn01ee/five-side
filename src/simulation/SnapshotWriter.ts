@@ -57,6 +57,7 @@ export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, m
     s.actionDirZ = a.dirZ;
     s.kickKind = a.kickKind;
     s.skillMove = a.skillMove;
+    s.celebrationStyle = a.celebrationStyle;
     s.diveHeight = a.height;
     s.hasBall = possession.isOwner(p.id);
     s.isHumanControlled = p.isHumanControlled;

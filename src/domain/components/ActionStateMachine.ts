@@ -1,5 +1,6 @@
 import type { ActionKind, ActionPhase, KickKind } from '../models/MatchSnapshot';
 import type { ActionIntent, SkillMove } from '../models/PlayerCommand';
+import type { CelebrationStyle } from '../models/Types';
 
 export type KickIntent = Extract<ActionIntent, { kind: 'pass' } | { kind: 'shoot' }>;
 
@@ -24,6 +25,7 @@ export interface ReadonlyActionState {
   readonly kickKind: KickKind | null;
   readonly kickIntent: KickIntent | null;
   readonly skillMove: SkillMove | null;
+  readonly celebrationStyle: CelebrationStyle | null;
   readonly isBusy: boolean;
 }
 
@@ -46,6 +48,7 @@ export class ActionStateMachine implements ReadonlyActionState {
   private _kickKind: KickKind | null = null;
   private _kickIntent: KickIntent | null = null;
   private _skillMove: SkillMove | null = null;
+  private _celebrationStyle: CelebrationStyle | null = null;
 
   get kind(): ActionKind {
     return this._kind;
@@ -77,6 +80,9 @@ export class ActionStateMachine implements ReadonlyActionState {
   }
   get skillMove(): SkillMove | null {
     return this._skillMove;
+  }
+  get celebrationStyle(): CelebrationStyle | null {
+    return this._celebrationStyle;
   }
   get isBusy(): boolean {
     return this._kind !== 'none' && this._kind !== 'celebrate';
@@ -113,9 +119,12 @@ export class ActionStateMachine implements ReadonlyActionState {
     this._phase = 'active';
   }
 
-  startCelebrate(duration: number): void {
-    this.begin('celebrate', { windup: 0, active: duration, recover: 0 });
+  startCelebrate(style: CelebrationStyle, dirX: number, dirZ: number, speed: number, run: number, recover: number): void {
+    this.begin('celebrate', { windup: 0, active: run, recover });
     this._phase = 'active';
+    this._celebrationStyle = style;
+    this.setDirection(dirX, dirZ);
+    this._speed = speed;
   }
 
   cancel(): void {
@@ -125,6 +134,7 @@ export class ActionStateMachine implements ReadonlyActionState {
     this._kickIntent = null;
     this._kickKind = null;
     this._skillMove = null;
+    this._celebrationStyle = null;
     this._speed = 0;
     this._height = 0;
   }
@@ -160,6 +170,7 @@ export class ActionStateMachine implements ReadonlyActionState {
     this._kickIntent = null;
     this._kickKind = null;
     this._skillMove = null;
+    this._celebrationStyle = null;
     this._speed = 0;
     this._height = 0;
   }

@@ -1,5 +1,10 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { createMatchSnapshot } from '../src/domain/models/MatchSnapshot';
+import type { CelebrationStyle } from '../src/domain/models/Types';
 import { solveLeg } from '../src/rendering/views/PlayerAnimation';
+import { RigMaterialCache } from '../src/rendering/views/PlayerRig';
+import { PlayerView } from '../src/rendering/views/PlayerView';
 
 /** Forward kinematics in the rig's convention: angles from straight down, knee bends back. */
 const ankle = (thigh: number, knee: number, T: number, S: number): { forward: number; below: number } => ({
@@ -38,5 +43,116 @@ describe('Leg IK (foot to ball)', () => {
     const a = ankle(out[0], out[1], T, S);
     expect(Math.atan2(a.forward, a.below)).toBeCloseTo(Math.PI / 4, 2);
     expect(Math.hypot(a.forward, a.below)).toBeCloseTo(T + S, 2);
+  });
+});
+
+const makeView = (): PlayerView => new PlayerView(0, {
+  height: 1.8,
+  skin: 0xb38a6a,
+  hair: 0x322525,
+  hairStyle: 0,
+  jersey: 0x329565,
+  sleeve: 0x329565,
+  shorts: 0xffffff,
+  socks: 0xffffff,
+  boots: 0x101010,
+  longSleeves: false,
+  numberTexture: null,
+}, new RigMaterialCache(), 1);
+
+describe('Aerial kick poses', () => {
+
+  it('leans the whole body back, boots above the hips, then lands and recovers', () => {
+    const v = makeView();
+    const s = createMatchSnapshot(1);
+    const p = s.players[0]!;
+    p.action = 'kick';
+    p.kickKind = 'overhead';
+    const ball = { x: -0.22, y: 1.7, z: 0 };
+    for (let i = 0; i <= 8; i++) {
+      p.actionProgress = i / 8;
+      v.update(s, s, 1, 0.015, ball);
+    }
+    expect(v.rig.hips.rotation.z).toBeGreaterThan(1.1);
+    const foot = v.rig.ankles[1].getWorldPosition(new Vector3());
+    expect(foot.y).toBeGreaterThan(v.rig.hips.position.y + 0.5);
+    expect(Math.abs(foot.x - ball.x)).toBeLessThan(0.2);
+
+    p.actionPhase = 'recover';
+    for (let i = 0; i <= 16; i++) {
+      p.actionProgress = i / 40;
+      v.update(s, s, 1, 0.018, ball);
+    }
+    expect(v.rig.hips.position.y).toBeLessThan(0.5);
+    for (let i = 17; i <= 40; i++) {
+      p.actionProgress = i / 40;
+      v.update(s, s, 1, 0.018, ball);
+    }
+    expect(v.rig.hips.rotation.z).toBeCloseTo(0, 1);
+    expect(v.rig.hips.position.y).toBeGreaterThan(0.85);
+  });
+
+  it('opens the striking leg sideways on a side volley', () => {
+    const v = makeView();
+    const s = createMatchSnapshot(1);
+    const p = s.players[0]!;
+    p.action = 'kick';
+    p.kickKind = 'sideVolley';
+    p.actionDirX = 0;
+    p.actionDirZ = 1;
+    const ball = { x: 0.1, y: 1.25, z: 0.6 };
+    for (let i = 0; i <= 6; i++) {
+      p.actionProgress = i / 6;
+      v.update(s, s, 1, 0.01, ball);
+    }
+    expect(v.rig.thighs[1].rotation.y).toBeLessThan(-0.5);
+    const foot = v.rig.ankles[1].getWorldPosition(new Vector3());
+    expect(Math.abs(foot.z - ball.z)).toBeLessThan(0.22);
+    expect(Math.abs(foot.y + 0.11 - ball.y)).toBeLessThan(0.22);
+    expect(v.rig.hips.rotation.x).toBeLessThan(-0.1);
+  });
+});
+
+describe('Running celebrations', () => {
+  const styles: readonly CelebrationStyle[] = ['fistPump', 'armsSpread', 'armsUp'];
+
+  it.each(styles)('keeps both legs running through %s', (style) => {
+    const v = makeView();
+    const s = createMatchSnapshot(1);
+    const p = s.players[0]!;
+    p.action = 'celebrate';
+    p.actionPhase = 'active';
+    p.celebrationStyle = style;
+    p.speed = 3.5;
+    let leftForward = false;
+    let rightForward = false;
+    for (let i = 0; i <= 56; i++) {
+      p.x = i * 3.5 / 60;
+      p.actionProgress = i / 112;
+      v.update(s, s, 1, 1 / 60);
+      const left = v.rig.thighs[0].rotation.z;
+      const right = v.rig.thighs[1].rotation.z;
+      leftForward ||= left > 0.3 && right < -0.3;
+      rightForward ||= right > 0.3 && left < -0.3;
+    }
+    expect(leftForward).toBe(true);
+    expect(rightForward).toBe(true);
+
+    const [left, right] = v.rig.shoulders.map((arm) => Math.abs(arm.rotation.x));
+    if (style === 'fistPump') {
+      expect(left).toBeLessThan(0.25);
+      expect(right).toBeGreaterThan(1.6);
+    } else if (style === 'armsSpread') {
+      expect(left).toBeCloseTo(1.46, 1);
+      expect(right).toBeCloseTo(1.46, 1);
+    } else {
+      expect(left).toBeGreaterThan(2.4);
+      expect(right).toBeGreaterThan(2.4);
+    }
+
+    p.speed = 0;
+    p.actionPhase = 'recover';
+    for (let i = 0; i <= 24; i++) v.update(s, s, 1, 1 / 60);
+    expect(v.rig.shoulders.every((arm) => Math.abs(arm.rotation.x) < 0.2)).toBe(true);
   });
 });

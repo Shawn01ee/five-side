@@ -17,7 +17,14 @@ export type ActionIntent =
       /** Q + S: the passer bursts forward after the pass. */
       readonly andRun?: boolean;
     }
-  | { readonly kind: 'shoot'; readonly style: ShotStyle; readonly power: number; readonly aim: ReadonlyVec2 | null }
+  | {
+      readonly kind: 'shoot';
+      readonly style: ShotStyle;
+      readonly power: number;
+      readonly aim: ReadonlyVec2 | null;
+      /** Deliberate attempt on the current input edge, never an automatic aerial strike. */
+      readonly overhead?: true;
+    }
   | { readonly kind: 'tackle'; readonly style: TackleStyle }
   | { readonly kind: 'dive'; readonly target: ReadonlyVec2; readonly height: number }
   | { readonly kind: 'skill'; readonly move: SkillMove; readonly dir: ReadonlyVec2 };

@@ -155,12 +155,14 @@ export class HumanController implements IPlayerController {
         intent = { kind: 'skill', move: skillFor(self, aim), dir: aim ?? NO_DIRECTION };
       }
 
-      // A ball in the air within reach: D is a volley or header at once, no charge.
+      // D strikes an airborne ball at once. Shift + D deliberately attempts an overhead kick.
       const air = GameplayConfig.aerial;
       const airborne = loose && !hasBall && ballDist < air.humanRange && s.ball.y > air.minHeight && s.ball.y <= air.headerMaxHeight;
       if (airborne && input.wasPressed('shoot')) {
         const style: ShotStyle = modifier ? 'finesse' : teammate ? 'chip' : 'normal';
-        intent = { kind: 'shoot', style, power: air.shotPower, aim };
+        intent = input.isHeld('skill') && s.phase === 'inPlay'
+          ? { kind: 'shoot', style: 'normal', power: air.overhead.shotPower, aim, overhead: true }
+          : { kind: 'shoot', style, power: air.shotPower, aim };
         this.chargeStart = -1;
       } else if (input.wasPressed('shoot')) {
         this.chargeStart = time;
@@ -176,10 +178,12 @@ export class HumanController implements IPlayerController {
       }
       if (intent) {
         this.buffered = intent;
-        this.prepared = coming && (intent.kind === 'pass' || intent.kind === 'shoot');
+        // An overhead kick is a deliberate attempt on this press only (never buffered).
+        const overhead = intent.kind === 'shoot' && intent.overhead === true;
+        this.prepared = !overhead && coming && (intent.kind === 'pass' || intent.kind === 'shoot');
         // A press for a ball still coming lasts until it arrives; otherwise only briefly.
         const ot = GameplayConfig.oneTouch;
-        const hold = this.prepared ? clamp(findInterception(self, s.ball, 6.6).time + ot.holdAfterArrival, BUFFER_TIME, ot.maxHold) : BUFFER_TIME;
+        const hold = overhead ? 0 : this.prepared ? clamp(findInterception(self, s.ball, 6.6).time + ot.holdAfterArrival, BUFFER_TIME, ot.maxHold) : BUFFER_TIME;
         this.bufferedUntil = time + hold;
       } else if (this.prepared && steering && this.buffered?.kind === 'pass') {
         // While it comes, the arrow still picks who the one-touch pass goes to.

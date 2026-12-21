@@ -1,12 +1,12 @@
 import type { SkillMove } from './PlayerCommand';
-import type { AttackDirection, ControlPhase, PlayerRole, TacticalPhase, TeamSide } from './Types';
+import type { AttackDirection, CelebrationStyle, ControlPhase, PlayerRole, TacticalPhase, TeamSide } from './Types';
 
 export type PossessionStateId = 'free' | 'controlled' | 'pass' | 'shot' | 'gkHeld' | 'dead';
-export type MatchPhase = 'kickOff' | 'inPlay' | 'goal' | 'kickIn' | 'corner' | 'goalClearance' | 'halfTime' | 'fullTime';
-export type RestartType = 'kickOff' | 'kickIn' | 'corner' | 'goalClearance';
+export type RestartType = 'kickOff' | 'kickIn' | 'corner' | 'goalClearance' | 'freeKick' | 'penalty';
+export type MatchPhase = RestartType | 'inPlay' | 'goal' | 'halfTime' | 'fullTime';
 export type ActionKind = 'none' | 'kick' | 'tackle' | 'slide' | 'dive' | 'stumble' | 'celebrate' | 'skill';
 export type ActionPhase = 'windup' | 'active' | 'recover';
-export type KickKind = 'pass' | 'lofted' | 'shot' | 'chip' | 'throw' | 'header';
+export type KickKind = 'pass' | 'lofted' | 'shot' | 'chip' | 'throw' | 'header' | 'sideVolley' | 'overhead';
 
 export interface PlayerSnapshotState {
   id: number;
@@ -29,6 +29,7 @@ export interface PlayerSnapshotState {
   actionDirZ: number;
   kickKind: KickKind | null;
   skillMove: SkillMove | null;
+  celebrationStyle: CelebrationStyle | null;
   diveHeight: number;
   hasBall: boolean;
   isHumanControlled: boolean;
@@ -125,6 +126,7 @@ export const createPlayerSnapshot = (): PlayerSnapshotState => ({
   actionDirZ: 0,
   kickKind: null,
   skillMove: null,
+  celebrationStyle: null,
   diveHeight: 0,
   hasBall: false,
   touchIn: 99,

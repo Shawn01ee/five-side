@@ -2,7 +2,7 @@ import { GameplayConfig } from '../../config/GameplayConfig';
 import { PhysicsConfig } from '../../config/PhysicsConfig';
 import type { MovementParams } from '../../domain/components/PlayerMovement';
 import type { Player } from '../../domain/entities/Player';
-import { Vec2, clamp, headingOf, lerp, wrapAngle } from '../../domain/math/Vec';
+import { Vec2, clamp, headingOf, lerp, smoothstep, wrapAngle } from '../../domain/math/Vec';
 import { bodyHeading, bodyTurnRate, directionalSpeedFactor } from '../../domain/rules/Locomotion';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import type { PlayerAttributes } from '../../domain/models/PlayerAttributes';
@@ -48,12 +48,16 @@ export class MovementSystem {
     private readonly ownerTurnBoost: number = GameplayConfig.dribble.ownerTurnBoost,
   ) {}
 
-  update(players: readonly Player[], commands: readonly PlayerCommand[], ownerId: PlayerId | null, dt: number): void {
+  /**
+   * `anchoredId`: a player who must not be pushed (the taker standing over a dead ball);
+   * anyone bumping into him is moved aside instead.
+   */
+  update(players: readonly Player[], commands: readonly PlayerCommand[], ownerId: PlayerId | null, dt: number, anchoredId: PlayerId | null = null): void {
     for (const player of players) {
       const command = commands[player.id];
       if (command) this.movePlayer(player, command, player.id === ownerId, dt);
     }
-    this.separate(players);
+    this.separate(players, anchoredId);
     const mx = this.pitch.boardsHalfLength - 0.4;
     const mz = this.pitch.boardsHalfWidth - 0.4;
     for (const player of players) player.confine(-mx, mx, -mz, mz);
@@ -67,6 +71,21 @@ export class MovementSystem {
     const turnRate = bodyTurnRate(standingRate, player.speed, speedProfile(attrs, this.cfg).sprint, this.cfg);
 
     switch (action.kind) {
+      case 'celebrate': {
+        const running = action.phase === 'active';
+        const speed = running ? action.speed * (1 - smoothstep(0.76, 1, action.progress)) : 0;
+        this.steerTo(player, action.dirX * speed, action.dirZ * speed, attrs, dt, turnRate, false);
+        if (running) player.faceMovement(turnRate * 1.5, dt);
+        const { halfLength, halfWidth } = this.pitch;
+        player.confine(-halfLength, halfLength, -halfWidth, halfWidth);
+        return;
+      }
+      case 'kick':
+        if (action.kickKind === 'overhead') {
+          player.drive(0, 0, dt);
+          return;
+        }
+        break;
       case 'tackle': {
         if (action.phase === 'active') {
           const s = action.speed * (1 - 0.5 * action.progress);
@@ -151,7 +170,7 @@ export class MovementSystem {
     if (hasBall && action.kind === 'none' && magnitude > 0.1 && !cmd.hasFaceTarget) {
       player.turnToward(headingOf(cmd.move.x, cmd.move.z), turnRate * this.ownerTurnBoost, dt);
     } else if (action.kind === 'kick') {
-      player.turnToward(headingOf(action.dirX, action.dirZ), turnRate * 2.5, dt);
+      if (action.kickKind !== 'sideVolley') player.turnToward(headingOf(action.dirX, action.dirZ), turnRate * 2.5, dt);
     } else if (cmd.hasFaceTarget) {
       const fx = cmd.faceTarget.x - player.position.x;
       const fz = cmd.faceTarget.z - player.position.z;
@@ -231,7 +250,7 @@ export class MovementSystem {
   }
 
   /** Pushes overlapping players apart (simple circle colliders). */
-  private separate(players: readonly Player[]): void {
+  private separate(players: readonly Player[], anchoredId: PlayerId | null): void {
     const minDist = this.playerRadius * 2;
     for (let i = 0; i < players.length; i++) {
       const a = players[i]!;
@@ -243,9 +262,11 @@ export class MovementSystem {
         if (d >= minDist) continue;
         const nx = d > 1e-6 ? dx / d : 1;
         const nz = d > 1e-6 ? dz / d : 0;
-        const push = (minDist - d) / 2;
-        a.displace(-nx * push, -nz * push);
-        b.displace(nx * push, nz * push);
+        const overlap = minDist - d;
+        const pushA = a.id === anchoredId ? 0 : b.id === anchoredId ? overlap : overlap / 2;
+        const pushB = overlap - pushA;
+        a.displace(-nx * pushA, -nz * pushA);
+        b.displace(nx * pushB, nz * pushB);
       }
     }
   }

@@ -77,6 +77,10 @@ export class Match {
   get restart(): RestartInfo | null {
     return this._restart;
   }
+  get goalCelebrationTime(): number {
+    return this.timing.goalCelebrationTime;
+  }
+
   get timeInPhase(): number {
     return this.phaseTime;
   }
@@ -96,7 +100,7 @@ export class Match {
   }
 
   get isRestartPhase(): boolean {
-    return this._restart !== null && (this._phase === 'kickOff' || this._phase === 'kickIn' || this._phase === 'corner' || this._phase === 'goalClearance');
+    return this._restart !== null;
   }
 
   pause(): void {
@@ -141,24 +145,15 @@ export class Match {
   }
 
   /** Advances clock and phase timers by simulation time. */
-  tick(dt: number): MatchTransition | null {
+  tick(dt: number, waitForPenalty = false): MatchTransition | null {
     if (this._paused) return null;
     this.phaseTime += dt;
     if (CLOCK_RUNNING_PHASES.has(this._phase)) {
       this.clock = Math.min(this.timing.halfDurationSeconds, this.clock + dt);
-      if (this.clock >= this.timing.halfDurationSeconds) {
-        this.phaseTime = 0;
-        this._restart = null;
-        if (this._half === 1) {
-          this._phase = 'halfTime';
-          return 'halfTimeReached';
-        }
-        this._phase = 'fullTime';
-        return 'fullTimeReached';
-      }
+      if (this.clock >= this.timing.halfDurationSeconds && !waitForPenalty) return this.endHalf();
     }
     if (this._phase === 'goal' && this.phaseTime >= this.timing.goalCelebrationTime) {
-      return 'goalCelebrationOver';
+      return this.clock >= this.timing.halfDurationSeconds ? this.endHalf() : 'goalCelebrationOver';
     }
     if (this._phase === 'halfTime' && this.phaseTime >= this.timing.halfTimeDuration) {
       this._half = 2;
@@ -167,6 +162,17 @@ export class Match {
       return 'secondHalfStart';
     }
     return null;
+  }
+
+  private endHalf(): MatchTransition {
+    this.phaseTime = 0;
+    this._restart = null;
+    if (this._half === 1) {
+      this._phase = 'halfTime';
+      return 'halfTimeReached';
+    }
+    this._phase = 'fullTime';
+    return 'fullTimeReached';
   }
 
   /** Full reset for a rematch. */
