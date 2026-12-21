@@ -230,8 +230,8 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '트릭',
-    body: 'X만 톡: 바디 페인트. X+옆 엘라스티코, X+뒤 룰렛, X+앞 레인보우 플릭(수비가 바로 앞이면 솜브레로). 수비가 붙어 있을 때 SHIFT+앞은 알까기, X+D는 라보나. 두 가지를 해 보세요.',
-    keys: ['X', '+ 방향키', 'X + D'],
+    body: 'SHIFT 기술에 이어서 방향키: 사이드스텝 뒤 반대쪽은 엘라스티코, 드래그백 뒤 옆은 룰렛, 드래그백 뒤 앞은 레인보우 플릭(수비가 앞이면 솜브레로). SHIFT 두 번은 바디 페인트, SHIFT+D는 라보나. 두 가지를 해 보세요.',
+    keys: ['SHIFT', '+ 방향키 → 방향키', 'SHIFT + D'],
     setup(s) {
       s.place(s.me, -2, 0, FACE_GOAL);
       s.ball(s.me.position.x + 0.4, 0, s.me);

@@ -27,7 +27,6 @@ const BUTTONS: readonly ButtonSpec[] = [
   { action: 'throughPass', cls: 'b-through', attack: '스루', defend: '키퍼', keeper: '스루' },
   { action: 'loftedPass', cls: 'b-lob', attack: '로빙', defend: '슬라이딩', keeper: '롱킥' },
   { action: 'skill', cls: 'b-skill', attack: '스킬', defend: '' },
-  { action: 'trick', cls: 'b-trick', attack: '트릭', defend: '' },
   { action: 'precise', cls: 'b-ctrl', attack: '컨트롤', defend: '견제' },
 ];
 

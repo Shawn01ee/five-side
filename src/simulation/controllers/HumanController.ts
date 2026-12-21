@@ -35,10 +35,12 @@ export class HumanController implements IPlayerController {
   /** The buffered pass or shot waits for a ball still on its way (played first time). */
   private prepared = false;
   private heldSince = -1;
-  /** The trick key was used with a direction or a kick key since it went down (no body feint on release). */
-  private trickUsed = false;
-  /** The shot being charged is a rabona (X was held when D went down). */
+  /** The shot being charged is a rabona (Shift was held with D). */
   private chargeRabona = false;
+  /** The Shift move just started, which a quick follow-up input can turn into another. */
+  private combo: { base: SkillMove; at: number; facing: number; sector: Sector | null } | null = null;
+  /** Direction of the input last step, relative to the body (to see a new direction on a stick too). */
+  private lastSector: Sector | null = null;
   private previewId: PlayerId | null = null;
   /** How well the highlighted teammate lines up with the stick (1 = straight ahead). */
   private previewAlign = 0;
@@ -77,6 +79,7 @@ export class HumanController implements IPlayerController {
     this.buffered = null;
     this.prepared = false;
     this.chargeRabona = false;
+    this.combo = null;
     this.chargeStart = -1;
     this.charge = 0;
     this.previewId = null;
@@ -145,9 +148,8 @@ export class HumanController implements IPlayerController {
         intent = { kind: 'skill', move: 'fakeShot', dir: aim ?? NO_DIRECTION };
         this.chargeStart = -1;
       } else if (input.wasPressed('shortPass') || input.wasPressed('throughPass') || input.wasPressed('loftedPass')) {
-        // X held with a pass key: a rabona.
-        const rabona = hasBall && input.isHeld('trick');
-        if (rabona) this.trickUsed = true;
+        // Shift held with a pass key: a rabona.
+        const rabona = hasBall && input.isHeld('skill');
         if (input.wasPressed('shortPass')) intent = this.pass(modifier ? 'driven' : 'ground', aim, teammate, rabona);
         else if (input.wasPressed('throughPass')) intent = this.pass(teammate ? 'loftedThrough' : 'through', aim, false, rabona);
         else intent = this.pass('lofted', aim, false, rabona);
@@ -155,23 +157,42 @@ export class HumanController implements IPlayerController {
       // Q alone asks a teammate to run; with S the passer runs instead (see pass()).
       if (input.wasPressed('teammate')) cmd.requestTeammateRun = true;
 
-      // Shift + direction: skill moves while in close control.
-      const skillPressed = input.wasPressed('skill') || (input.isHeld('skill') && ARROWS.some((a) => input.wasPressed(a)));
-      if (!intent && hasBall && skillPressed && this.chargeStart < 0) {
-        intent = { kind: 'skill', move: skillFor(self, aim), dir: aim ?? NO_DIRECTION };
+      // Shift: every skill move. Shift + direction (relative to the body) starts one; a quick
+      // follow-up turns it into the trick that grows out of it, the way the real moves are done:
+      //   side-step, then the other side  -> elastico (out one way, snapped back)
+      //   drag-back, then a side          -> roulette (spin away round the ball)
+      //   drag-back, then forward         -> rainbow flick (a sombrero over a close defender)
+      //   step-over, then Shift again     -> body feint
+      // Shift + forward into a defender right in front is a nutmeg; Shift + a kick key a rabona.
+      const skillHeld = input.isHeld('skill');
+      if (this.combo && time - this.combo.at > COMBO_WINDOW) this.combo = null;
+      const sector = sectorOf(aim, this.combo ? this.combo.facing : self.facing);
+      const newDirection = sector !== null && (sector !== this.lastSector || ARROWS.some((a) => input.wasPressed(a)));
+      this.lastSector = sector;
+      if (!intent && hasBall && this.chargeStart < 0 && this.combo) {
+        const base = this.combo.base;
+        let next: SkillMove | null = null;
+        let dir: Vec2 = aim ?? NO_DIRECTION;
+        if (base === 'stepOver' && input.wasPressed('skill')) next = 'bodyFeint';
+        else if (skillHeld && newDirection && aim && sector) {
+          const sideways = sector === 'left' || sector === 'right';
+          if (base === 'sideStep' && sideways && sector !== this.combo.sector) next = 'elastico';
+          else if (base === 'dragBack' && sideways) next = 'roulette';
+          else if (base === 'dragBack' && sector === 'fwd') {
+            next = 'rainbow';
+            dir = new Vec2(Math.cos(this.combo.facing), Math.sin(this.combo.facing));
+          }
+        }
+        if (next) {
+          intent = { kind: 'skill', move: next, dir, from: base };
+          this.combo = null;
+        }
       }
-
-      // X: tricks. With a direction (relative to the body): forward = rainbow flick (a
-      // sombrero over a close opponent), side = elastico, back = roulette. Tapped alone it is
-      // a body feint, on release, so that X + a kick key can still become a rabona.
-      if (input.wasPressed('trick')) this.trickUsed = false;
-      const trickArrow = input.isHeld('trick') && ARROWS.some((a) => input.wasPressed(a));
-      if (!intent && hasBall && aim && (input.wasPressed('trick') || trickArrow) && this.chargeStart < 0) {
-        intent = { kind: 'skill', move: trickFor(self, aim), dir: aim };
-        this.trickUsed = true;
-      }
-      if (!intent && hasBall && input.wasReleased('trick') && !this.trickUsed && this.chargeStart < 0) {
-        intent = { kind: 'skill', move: 'bodyFeint', dir: NO_DIRECTION };
+      const skillPressed = input.wasPressed('skill') || (skillHeld && ARROWS.some((a) => input.wasPressed(a)));
+      if (!intent && hasBall && skillPressed && this.chargeStart < 0 && !this.combo) {
+        const move = skillFor(self, aim);
+        intent = { kind: 'skill', move, dir: aim ?? NO_DIRECTION };
+        this.combo = { base: move, at: time, facing: self.facing, sector: sectorOf(aim, self.facing) };
       }
 
       // D strikes an airborne ball at once. Shift + D deliberately attempts an overhead kick.
@@ -186,15 +207,15 @@ export class HumanController implements IPlayerController {
       } else if (input.wasPressed('shoot')) {
         this.chargeStart = time;
         this.charge = 0;
-        this.chargeRabona = hasBall && input.isHeld('trick');
-        if (this.chargeRabona) this.trickUsed = true;
+        this.chargeRabona = hasBall && skillHeld;
       }
       if (this.chargeStart >= 0) {
         this.charge = Math.min(1, (time - this.chargeStart) / this.shooting.fullChargeTime);
         if (input.wasReleased('shoot') || !input.isHeld('shoot')) {
           const style: ShotStyle = modifier ? 'finesse' : teammate ? 'chip' : 'normal';
           const power = Math.max(this.charge, this.shooting.minPower);
-          intent = this.chargeRabona ? { kind: 'shoot', style, power, aim, rabona: true } : { kind: 'shoot', style, power, aim };
+          const rabona = this.chargeRabona || (hasBall && skillHeld);
+          intent = rabona ? { kind: 'shoot', style, power, aim, rabona: true } : { kind: 'shoot', style, power, aim };
           this.chargeStart = -1;
           this.chargeRabona = false;
         }
@@ -335,12 +356,21 @@ const ballComingTo = (s: MatchSnapshot, self: PlayerSnapshot): boolean => {
   return Math.abs(dx * rvz - dz * rvx) / speed < GameplayConfig.oneTouch.approachLane;
 };
 
-/** X + direction relative to the body: ahead = rainbow flick, back = roulette, side = elastico. */
-const trickFor = (self: PlayerSnapshot, aim: Vec2): SkillMove => {
-  const along = aim.x * Math.cos(self.facing) + aim.z * Math.sin(self.facing);
-  if (along > 0.55) return 'rainbow';
-  if (along < -0.4) return 'roulette';
-  return 'elastico';
+/** How long after a Shift move a follow-up input can still turn it into a trick (s). */
+const COMBO_WINDOW = 0.32;
+
+type Sector = 'fwd' | 'back' | 'left' | 'right';
+
+/** Which way an input points relative to a body heading (the same split as skillFor). */
+const sectorOf = (aim: Vec2 | null, facing: number): Sector | null => {
+  if (!aim) return null;
+  const fx = Math.cos(facing);
+  const fz = Math.sin(facing);
+  const along = aim.x * fx + aim.z * fz;
+  if (along > 0.55) return 'fwd';
+  if (along < -0.4) return 'back';
+  // The body's right is (-sin, cos).
+  return -aim.x * fz + aim.z * fx >= 0 ? 'right' : 'left';
 };
 
 /** Direction relative to the body picks the move: ahead = burst, back = drag-back, side = side-step. */

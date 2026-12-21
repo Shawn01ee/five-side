@@ -64,8 +64,13 @@ export class ActionResolver {
       this.startSkill(player, intent, time);
       return;
     }
-    if (!player.canStartAction()) return;
     const { possession, ball } = this.world;
+    // Shift + a kick key: the Shift press may already have begun a step-over; the rabona wins.
+    if ((intent.kind === 'pass' || intent.kind === 'shoot') && intent.rabona && player.action.kind === 'skill') {
+      const m = player.action.skillMove;
+      if (m === 'stepOver' || m === 'bodyFeint') player.cancelAction();
+    }
+    if (!player.canStartAction()) return;
     switch (intent.kind) {
       case 'pass':
       case 'shoot': {
@@ -175,6 +180,8 @@ export class ActionResolver {
       player.cancelAction();
     }
     if (intent.move === 'rabona') return; // a way of kicking, not a move of its own
+    // A follow-up turns the move just started into the trick that grows out of it.
+    if (intent.from && a.kind === 'skill' && a.skillMove === intent.from) player.cancelAction();
     if (!player.canStartAction() || !possession.isOwner(player.id) || possession.state !== 'controlled') return;
     const skills = this.tuning.skills;
     const fx = Math.cos(player.facing);
@@ -190,16 +197,24 @@ export class ActionResolver {
       dx = ahead ? fx : -fz * away;
       dz = ahead ? fz : fx * away;
     }
-    // The same input means something else with an opponent right in front of him.
-    const blocker = this.opponentAhead(player, Math.max(skills.nutmegReach, skills.sombreroReach));
+    // The same input means something else with an opponent right in front of him (in the
+    // direction of the move: a flick after a drag-back may not be the way he faces yet).
+    const blocker = this.opponentAhead(player, Math.max(skills.nutmegReach, skills.sombreroReach), dx, dz);
     const gap = blocker ? Math.hypot(blocker.position.x - player.position.x, blocker.position.z - player.position.z) : Infinity;
     if (move === 'burst' && gap < skills.nutmegReach) move = 'nutmeg';
     else if (move === 'rainbow' && gap < skills.sombreroReach) move = 'sombrero';
     if (move === 'roulette') {
-      // Slide round the ball sideways, away from the nearest opponent.
-      const away = this.awaySide(player);
-      dx = -fz * away;
-      dz = fx * away;
+      // Slide round the ball the way asked (after a drag-back the body may already have
+      // turned, so the pressed direction itself, not "his side"); else away from the nearest
+      // opponent.
+      if (Math.hypot(intent.dir.x, intent.dir.z) > 0.1) {
+        dx = intent.dir.x;
+        dz = intent.dir.z;
+      } else {
+        const side = this.awaySide(player);
+        dx = -fz * side;
+        dz = fx * side;
+      }
     }
     if (!player.startSkill(move, dx, dz, skills[move])) return;
     const len = Math.hypot(dx, dz) || 1;
@@ -233,14 +248,24 @@ export class ActionResolver {
     const skills = this.tuning.skills;
     const rainbow = a.skillMove === 'rainbow';
     const along = Math.max(0, player.velocity.x * a.dirX + player.velocity.z * a.dirZ);
-    const speed = (rainbow ? skills.rainbowSpeed : skills.sombreroSpeed) + 0.5 * along;
+    let speed = (rainbow ? skills.rainbowSpeed : skills.sombreroSpeed) + 0.5 * along;
+    if (!rainbow) {
+      // Paced so the ball peaks right over the defender's head, wherever he stands.
+      const blocker = this.opponentAhead(player, skills.sombreroReach + 0.6, a.dirX, a.dirZ);
+      if (blocker) {
+        const { ball } = this.world;
+        const gap = (blocker.position.x - ball.position.x) * a.dirX + (blocker.position.z - ball.position.z) * a.dirZ;
+        speed = clamp(gap / (skills.sombreroLift / PhysicsConfig.gravity), 2, 4.5);
+      }
+    }
     this.dribbling.knockOn(player, a.dirX, a.dirZ, speed, skills.burstFree, time, rainbow ? skills.rainbowLift : skills.sombreroLift);
   }
 
-  /** The nearest opponent standing in front of the player within `reach`, if any. */
-  private opponentAhead(player: Player, reach: number): Player | null {
-    const fx = Math.cos(player.facing);
-    const fz = Math.sin(player.facing);
+  /** The nearest opponent standing in front of the player (along dirX, dirZ) within `reach`, if any. */
+  private opponentAhead(player: Player, reach: number, dirX: number, dirZ: number): Player | null {
+    const len = Math.hypot(dirX, dirZ) || 1;
+    const fx = dirX / len;
+    const fz = dirZ / len;
     let best: Player | null = null;
     let bestD = reach;
     for (const o of this.world.players) {

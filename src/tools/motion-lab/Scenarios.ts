@@ -300,27 +300,30 @@ export const SCENARIOS: readonly Scenario[] = [
     reference: 'skill',
     referenceLabel: 's from start',
   }),
-  // --- tricks (X key, and Shift + forward into a close defender) -------------------
-  scripted('elastico', 'Elastico (X + side)', 'tricks', {
+  // --- tricks: Shift follow-ups (and Shift + forward into a close defender) ---------
+  scripted('elastico', 'Elastico (Shift + side, then the other side)', 'tricks', {
     seed: 20,
     steps: [
-      [0, 'hold', ['up', 'trick']],
-      [DT, 'release', ['trick']],
-      [0.5, 'release', ['up']],
+      [0, 'hold', ['up', 'skill']],
+      [0.1, 'release', ['up']],
+      [0.12, 'hold', ['down']],
+      [0.35, 'release', ['down', 'skill']],
     ],
-    duration: 0.9,
-    instants: [0, 0.07, 0.15, 0.22, 0.32, 0.45],
+    duration: 1,
+    instants: [0, 0.08, 0.16, 0.24, 0.34, 0.48],
     reference: 'skill',
     referenceLabel: 's from start',
   }),
-  scripted('roulette', 'Roulette (X + back)', 'tricks', {
+  scripted('roulette', 'Roulette (Shift + back, then a side)', 'tricks', {
     seed: 21,
     steps: [
-      [0, 'hold', ['left', 'trick']],
-      [DT, 'release', ['trick', 'left']],
+      [0, 'hold', ['left', 'skill']],
+      [0.08, 'release', ['left']],
+      [0.1, 'hold', ['up']],
+      [0.2, 'release', ['up', 'skill']],
     ],
-    duration: 1,
-    instants: [0, 0.12, 0.24, 0.36, 0.48, 0.62],
+    duration: 1.1,
+    instants: [0, 0.14, 0.28, 0.42, 0.56, 0.72],
     reference: 'skill',
     referenceLabel: 's from start',
     arrange: (rt, subject) => {
@@ -328,36 +331,42 @@ export const SCENARIOS: readonly Scenario[] = [
       return subject;
     },
   }),
-  scripted('bodyFeint', 'Body feint (X tapped)', 'tricks', {
+  scripted('bodyFeint', 'Body feint (Shift twice)', 'tricks', {
     seed: 22,
     steps: [
-      [0, 'hold', ['trick']],
-      [0.06, 'release', ['trick']],
+      [0, 'hold', ['skill']],
+      [DT, 'release', ['skill']],
+      [0.1, 'hold', ['skill']],
+      [0.1 + DT, 'release', ['skill']],
     ],
     duration: 0.8,
-    instants: [0, 0.05, 0.1, 0.15, 0.22, 0.3],
+    instants: [0, 0.08, 0.14, 0.2, 0.28, 0.38],
     reference: 'skill',
     referenceLabel: 's from start',
   }),
-  scripted('rainbow', 'Rainbow flick (X + forward)', 'tricks', {
+  scripted('rainbow', 'Rainbow flick (Shift + back, then forward)', 'tricks', {
     seed: 23,
     steps: [
-      [0, 'hold', ['right', 'trick']],
-      [DT, 'release', ['trick']],
+      [0, 'hold', ['left', 'skill']],
+      [0.06, 'release', ['left']],
+      [0.08, 'hold', ['right']],
+      [0.25, 'release', ['skill']],
     ],
-    duration: 1.6,
-    instants: [0, 0.07, 0.14, 0.3, 0.6, 0.95],
+    duration: 1.8,
+    instants: [0, 0.1, 0.2, 0.4, 0.7, 1.05],
     reference: 'skill',
     referenceLabel: 's from start',
   }),
-  scripted('sombrero', 'Sombrero (X + forward, defender close)', 'tricks', {
+  scripted('sombrero', 'Sombrero (rainbow input, defender close)', 'tricks', {
     seed: 24,
     steps: [
-      [0, 'hold', ['right', 'trick']],
-      [DT, 'release', ['trick']],
+      [0, 'hold', ['left', 'skill']],
+      [0.06, 'release', ['left']],
+      [0.08, 'hold', ['right']],
+      [0.25, 'release', ['skill']],
     ],
-    duration: 1.6,
-    instants: [0, 0.05, 0.1, 0.3, 0.6, 0.95],
+    duration: 1.8,
+    instants: [0, 0.1, 0.2, 0.4, 0.7, 1.05],
     reference: 'skill',
     referenceLabel: 's from start',
     arrange: (rt, subject) => {
@@ -380,11 +389,11 @@ export const SCENARIOS: readonly Scenario[] = [
       return subject;
     },
   }),
-  scripted('rabona', 'Rabona shot (X + D)', 'tricks', {
+  scripted('rabona', 'Rabona shot (Shift + D)', 'tricks', {
     seed: 26,
     steps: [
-      [0, 'hold', ['trick', 'shoot']],
-      [0.25, 'release', ['shoot', 'trick']],
+      [0, 'hold', ['skill', 'shoot']],
+      [0.25, 'release', ['shoot', 'skill']],
     ],
     duration: 1,
     instants: [-0.2, -0.12, -0.06, 0, 0.08, 0.2],
