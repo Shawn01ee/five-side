@@ -1,5 +1,5 @@
 import { PCFShadowMap, Scene, Vector3, WebGLRenderer } from 'three';
-import { QualityPresets, type GraphicsSettings } from '../config/GraphicsConfig';
+import { QualityPresets, RenderModes, type GraphicsSettings, type PitchStyle } from '../config/GraphicsConfig';
 import { PhysicsConfig } from '../config/PhysicsConfig';
 import type { IEventSubscriber } from '../domain/events/EventBus';
 import type { MatchSnapshot } from '../domain/models/MatchSnapshot';
@@ -61,6 +61,7 @@ export class GameRenderer {
   private readonly textures: TextureFactory;
   private readonly materials = new RigMaterialCache();
   private readonly pitchView: PitchView;
+  private pitchStyle: PitchStyle;
   private readonly goals: GoalView;
   private readonly stadium: StadiumView;
   private readonly environment: EnvironmentView;
@@ -78,7 +79,7 @@ export class GameRenderer {
 
   constructor(
     canvas: HTMLCanvasElement,
-    pitch: PitchGeometry,
+    private readonly pitch: PitchGeometry,
     teams: Readonly<Record<TeamSide, TeamSetup>>,
     settings: GraphicsSettings,
   ) {
@@ -91,7 +92,8 @@ export class GameRenderer {
     this.textures = new TextureFactory(Math.min(8, this.renderer.capabilities.getMaxAnisotropy()));
     this.lighting = new Lighting(this.scene, settings.quality, pitch);
     this.environment = new EnvironmentView(this.scene, pitch, this.textures.paving());
-    this.pitchView = new PitchView(pitch, this.textures.turf(pitch));
+    this.pitchStyle = RenderModes[settings.renderMode].pitch;
+    this.pitchView = new PitchView(pitch, this.textures.pitchSurface(pitch, this.pitchStyle));
     this.goals = new GoalView(pitch, this.textures.net());
     this.stadium = new StadiumView(pitch, this.textures.advertising());
     this.crowd = new CrowdView(this.stadium.seats, QualityPresets[settings.quality].crowdDensity);
@@ -174,6 +176,11 @@ export class GameRenderer {
     this.settings = { ...settings };
     if (!settings.screenShake) this.shake.reset();
     this.pipeline = settings.renderMode === 'raw' ? this.raw : this.pixel;
+    const surface = RenderModes[settings.renderMode].pitch;
+    if (surface !== this.pitchStyle) {
+      this.pitchStyle = surface;
+      this.pitchView.setSurface(this.textures.pitchSurface(this.pitch, surface));
+    }
     this.pixel.applySettings(this.settings);
     this.lighting.setQuality(settings.quality);
     if (qualityChanged) {

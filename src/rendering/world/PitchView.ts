@@ -16,6 +16,14 @@ export class PitchView {
     this.mesh.updateMatrix();
   }
 
+  /** Swaps the playing surface (the old texture is released). */
+  setSurface(turf: Texture): void {
+    const old = this.material.map;
+    this.material.map = turf;
+    this.material.needsUpdate = true;
+    if (old && old !== turf) old.dispose();
+  }
+
   dispose(): void {
     this.mesh.geometry.dispose();
     this.material.dispose();

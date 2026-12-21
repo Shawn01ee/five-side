@@ -2,6 +2,7 @@ import { CanvasTexture, ClampToEdgeWrapping, RepeatWrapping, SRGBColorSpace, typ
 import { hash2 } from '../../domain/math/SeededRandom';
 import { clamp, smoothstep } from '../../domain/math/Vec';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
+import type { PitchStyle } from '../../config/GraphicsConfig';
 
 /** Fictional sponsors for the advertising boards. */
 const SPONSORS: ReadonlyArray<{ text: string; bg: string; fg: string }> = [
@@ -43,6 +44,58 @@ export class TextureFactory {
     private readonly maxAnisotropy: number,
     private readonly seed = 7,
   ) {}
+
+  /** The playing surface in the given style (see `PitchStyle`). */
+  pitchSurface(pitch: PitchGeometry, style: PitchStyle): CanvasTexture {
+    return style === 'mowed' ? this.mowed(pitch) : this.turf(pitch);
+  }
+
+  /**
+   * Grass mowed in two directions: a soft checkerboard of four close olive tones, faint
+   * blade texture and no wear, under crisp markings (the "Wide Classic" look).
+   */
+  mowed(pitch: PitchGeometry, pixelsPerMetre = 40): CanvasTexture {
+    const BL = pitch.boardsHalfLength;
+    const BW = pitch.boardsHalfWidth;
+    const L = pitch.halfLength;
+    const W = pitch.halfWidth;
+    const width = Math.round(BL * 2 * pixelsPerMetre);
+    const height = Math.round(BW * 2 * pixelsPerMetre);
+    const canvas = this.canvas(width, height);
+    const ctx = canvas.getContext('2d')!;
+    const image = ctx.createImageData(width, height);
+    const data = image.data;
+    const grass = rgb(0x7b9a45);
+    const runOff = rgb(0x617d37);
+    const square = 4; // metres per mowing pass
+    for (let py = 0; py < height; py++) {
+      const z = py / pixelsPerMetre - BW;
+      for (let px = 0; px < width; px++) {
+        const x = px / pixelsPerMetre - BL;
+        const inside = Math.abs(x) <= L + 0.6 && Math.abs(z) <= W + 0.6;
+        const base = inside ? grass : runOff;
+        // Lengthwise passes are the stronger pattern, the crosswise ones softer.
+        const along = Math.floor((x + L) / square) % 2 === 0 ? 1.07 : 0.93;
+        const across = Math.floor((z + W) / square) % 2 === 0 ? 1.03 : 0.97;
+        const drift = 0.97 + 0.06 * valueNoise(x * 0.3, z * 0.3, this.seed);
+        const blade = 0.98 + 0.04 * hash2(px >> 1, py, this.seed + 1);
+        const f = (inside ? along * across : 1) * drift * blade;
+        const i = (py * width + px) * 4;
+        data[i] = clamp(base[0] * f, 0, 255);
+        data[i + 1] = clamp(base[1] * f, 0, 255);
+        data[i + 2] = clamp(base[2] * f, 0, 255);
+        data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+    this.drawMarkings(ctx, pitch, pixelsPerMetre);
+    const tex = this.track(new CanvasTexture(canvas));
+    tex.colorSpace = SRGBColorSpace;
+    tex.anisotropy = this.maxAnisotropy;
+    tex.wrapS = ClampToEdgeWrapping;
+    tex.wrapT = ClampToEdgeWrapping;
+    return tex;
+  }
 
   /** Striped artificial turf with grass flecks, wear and futsal markings. */
   turf(pitch: PitchGeometry, pixelsPerMetre = 40): CanvasTexture {

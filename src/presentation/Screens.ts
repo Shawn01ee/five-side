@@ -1,6 +1,6 @@
 import { CameraConfig, type CameraPresetId } from '../config/CameraConfig';
 import { DIFFICULTY_ORDER, Difficulty, type DifficultyId } from '../config/DifficultyConfig';
-import { GraphicsLimits, QualityPresets, RenderModes, type GraphicsSettings, type QualityPresetId, type RenderModeId } from '../config/GraphicsConfig';
+import { GraphicsLimits, QualityPresets, RenderModes, ScreenStyles, type GraphicsSettings, type QualityPresetId, type RenderModeId, type ScreenStyleId } from '../config/GraphicsConfig';
 import type { GoalRecord } from '../domain/entities/Match';
 import type { TeamSetup } from '../domain/models/TeamSetup';
 import type { TeamSide } from '../domain/models/Types';
@@ -404,12 +404,16 @@ export interface SettingsCallbacks {
   readonly onCamera: (preset: CameraPresetId) => void;
 }
 
+/** The screen style a render mode belongs to (Raw 3D and Soft Pixel count as the default look). */
+const lookOf = (mode: RenderModeId): ScreenStyleId => (mode === 'classic' ? 'wideClassic' : 'broadcast');
+
 /** Graphics and camera settings. Every control shown here works. */
 export class SettingsPanel {
   readonly root = el('div', 'settings');
   private settings: GraphicsSettings;
   private readonly camera: HTMLSelectElement;
   private readonly mode: HTMLSelectElement;
+  private readonly look: HTMLSelectElement;
 
   /**
    * What players need up front (camera, graphics, sound, shake); the pixel-art tuning
@@ -418,6 +422,18 @@ export class SettingsPanel {
   constructor(initial: GraphicsSettings, camera: CameraPresetId, private readonly callbacks: SettingsCallbacks) {
     this.settings = { ...initial };
     const root = this.root;
+    // The overall look: a render mode with the camera that suits it (both stay adjustable).
+    this.look = this.select(
+      root,
+      '화면 스타일',
+      (Object.keys(ScreenStyles) as ScreenStyleId[]).map((id) => [id, ScreenStyles[id].label]),
+      lookOf(initial.renderMode),
+      (v) => {
+        const style = ScreenStyles[v as ScreenStyleId];
+        this.change({ renderMode: style.renderMode });
+        this.callbacks.onCamera(style.camera);
+      },
+    );
     this.camera = this.select(
       root,
       '카메라',
@@ -456,6 +472,7 @@ export class SettingsPanel {
   sync(settings: GraphicsSettings, camera: CameraPresetId): void {
     this.settings = { ...settings };
     this.mode.value = settings.renderMode;
+    this.look.value = lookOf(settings.renderMode);
     this.camera.value = camera;
   }
 
