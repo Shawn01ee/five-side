@@ -237,6 +237,13 @@ export const GameplayConfig = {
   },
 
   passing: {
+    /** A pass key let go within this is a tap: the assisted power, exactly as before. */
+    tapTime: 0.15,
+    /** Held this much longer, the gauge is full. */
+    fullPowerTime: 0.75,
+    /** A full gauge: ground passes this much faster, lofted ones this much longer (overhit). */
+    powerSpeedGain: 0.9,
+    powerDistanceGain: 0.8,
     windup: 0.1,
     followThrough: 0.2,
     groundArrivalSpeed: 7.4,
