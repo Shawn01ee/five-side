@@ -155,6 +155,23 @@ export const GameplayConfig = {
     humanRange: 1.9,
   },
 
+  /**
+   * First-time passes and shots. A press made while the ball is still on its way is kept
+   * until it arrives and played without a controlling touch (pre-input, as in console games).
+   */
+  oneTouch: {
+    /** The kick starts when the ball will be this close to him at the strike. */
+    strikeDistance: 0.8,
+    /** The press is kept until the ball's expected arrival plus this… */
+    holdAfterArrival: 0.45,
+    /** …and never longer than this. */
+    maxHold: 2.5,
+    /** A loose ball counts as coming to him if it passes this close. */
+    approachLane: 1.2,
+    /** Extra aim error per m/s of incoming ball speed, scaled by (1.2 - first touch). */
+    errorPerSpeed: 0.06,
+  },
+
   reception: {
     radiusBase: 0.72,
     radiusFirstTouch: 0.18,

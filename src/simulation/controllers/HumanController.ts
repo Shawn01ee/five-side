@@ -1,8 +1,8 @@
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { IHumanInput, IScreenDirectionMapper } from '../../domain/interfaces/IHumanInput';
 import type { ControllerContext, ControllerKind, IPlayerController } from '../../domain/interfaces/IPlayerController';
-import { Vec2 } from '../../domain/math/Vec';
-import type { PlayerSnapshot } from '../../domain/models/MatchSnapshot';
+import { Vec2, clamp } from '../../domain/math/Vec';
+import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import { PlayerCommand, type ActionIntent, type PassStyle, type ShotStyle, type SkillMove } from '../../domain/models/PlayerCommand';
 import type { PlayerId } from '../../domain/models/Types';
 import { evaluatePassOptions } from '../actions/PassingSystem';
@@ -32,6 +32,8 @@ export class HumanController implements IPlayerController {
   private charge = 0;
   private buffered: ActionIntent | null = null;
   private bufferedUntil = 0;
+  /** The buffered pass or shot waits for a ball still on its way (played first time). */
+  private prepared = false;
   private heldSince = -1;
   private previewId: PlayerId | null = null;
   /** How well the highlighted teammate lines up with the stick (1 = straight ahead). */
@@ -56,6 +58,12 @@ export class HumanController implements IPlayerController {
     return this.chargeStart >= 0 ? this.charge : 0;
   }
 
+  /** A pass or shot pressed for a ball still coming to him, else null. */
+  get oneTouchReady(): 'pass' | 'shoot' | null {
+    const b = this.buffered;
+    return this.prepared && b !== null && (b.kind === 'pass' || b.kind === 'shoot') ? b.kind : null;
+  }
+
   get controlledId(): PlayerId | null {
     return this.playerId;
   }
@@ -63,6 +71,7 @@ export class HumanController implements IPlayerController {
   onAttach(playerId: PlayerId): void {
     this.playerId = playerId;
     this.buffered = null;
+    this.prepared = false;
     this.chargeStart = -1;
     this.charge = 0;
     this.previewId = null;
@@ -71,6 +80,7 @@ export class HumanController implements IPlayerController {
   onDetach(): void {
     this.playerId = null;
     this.buffered = null;
+    this.prepared = false;
     this.chargeStart = -1;
     this.charge = 0;
   }
@@ -97,18 +107,27 @@ export class HumanController implements IPlayerController {
 
     const poss = s.possession;
     const hasBall = poss.ownerId === self.id;
-    this.updatePreview(s, self, hasBall, aim);
-    if (hasBall && self.isGoalkeeper && poss.state === 'gkHeld') return this.keeperHands(cmd, time, aim);
-    this.heldSince = -1;
     const ballDist = Math.hypot(s.ball.x - self.x, s.ball.z - self.z);
     const loose = poss.state === 'free' || poss.state === 'pass' || poss.state === 'shot';
     const incoming = poss.state === 'pass' && poss.intendedReceiverId === self.id;
+    // The ball is on its way to him: a press now is kept and played first time when it arrives.
+    const coming = !hasBall && s.phase === 'inPlay' && (incoming || (loose && ballComingTo(s, self)));
+    this.updatePreview(s, self, hasBall || coming, aim);
+    if (hasBall && self.isGoalkeeper && poss.state === 'gkHeld') return this.keeperHands(cmd, time, aim);
+    this.heldSince = -1;
     const attacking = hasBall || poss.teamInPossession === self.side || incoming || (loose && ballDist < 2.2);
 
     // A buffered request is dropped once the simulation has accepted it.
     const b = this.buffered;
     if (b && ((b.kind === 'skill' && self.action === 'skill') || ((b.kind === 'pass' || b.kind === 'shoot') && self.action === 'kick'))) {
       this.buffered = null;
+      this.prepared = false;
+    }
+    if (this.prepared) {
+      // Received it after all: the press is played at once, as an ordinary buffered press.
+      if (hasBall) this.prepared = false;
+      // Someone else got there first (an interception, a teammate), or play stopped.
+      else if (s.phase !== 'inPlay' || poss.state === 'controlled' || poss.state === 'gkHeld') this.clearBuffer();
     }
 
     if (attacking) {
@@ -157,10 +176,18 @@ export class HumanController implements IPlayerController {
       }
       if (intent) {
         this.buffered = intent;
-        this.bufferedUntil = time + BUFFER_TIME;
+        this.prepared = coming && (intent.kind === 'pass' || intent.kind === 'shoot');
+        // A press for a ball still coming lasts until it arrives; otherwise only briefly.
+        const ot = GameplayConfig.oneTouch;
+        const hold = this.prepared ? clamp(findInterception(self, s.ball, 6.6).time + ot.holdAfterArrival, BUFFER_TIME, ot.maxHold) : BUFFER_TIME;
+        this.bufferedUntil = time + hold;
+      } else if (this.prepared && steering && this.buffered?.kind === 'pass') {
+        // While it comes, the arrow still picks who the one-touch pass goes to.
+        const p = this.buffered;
+        this.buffered = this.pass(p.style, aim, p.andRun);
       }
       if (this.buffered && time <= this.bufferedUntil) cmd.action = this.buffered;
-      else this.buffered = null;
+      else this.clearBuffer();
 
       // A pass played to us: run to meet it automatically; the arrow only chooses
       // where the first touch takes the ball (so a held direction never runs the
@@ -173,7 +200,7 @@ export class HumanController implements IPlayerController {
       }
     } else {
       this.chargeStart = -1;
-      this.buffered = null;
+      this.clearBuffer();
       if (input.wasPressed('shortPass')) {
         cmd.requestSwitch = true;
         cmd.switchHint.copy(cmd.move);
@@ -185,6 +212,11 @@ export class HumanController implements IPlayerController {
       if (cmd.precise) cmd.setFaceTarget(s.ball.x, s.ball.z);
     }
     return cmd;
+  }
+
+  private clearBuffer(): void {
+    this.buffered = null;
+    this.prepared = false;
   }
 
   /**
@@ -214,9 +246,15 @@ export class HumanController implements IPlayerController {
    * Which teammate a short pass would reach: the arrow (or, with no arrow, the way the
    * player faces) picks him, and he stays picked unless another is clearly better.
    */
-  private updatePreview(s: ControllerContext['snapshot'], self: PlayerSnapshot, hasBall: boolean, aim: Vec2 | null): void {
-    if (!hasBall || !this.pitch || s.phase === 'goal') {
+  private updatePreview(s: ControllerContext['snapshot'], self: PlayerSnapshot, active: boolean, aim: Vec2 | null): void {
+    if (!active || !this.pitch || s.phase === 'goal') {
       this.previewId = null;
+      return;
+    }
+    // A one-touch pass already chosen stays highlighted until the arrow picks another.
+    const b = this.buffered;
+    if (this.prepared && !aim && b?.kind === 'pass' && b.targetId !== null) {
+      this.previewId = b.targetId;
       return;
     }
     const plan = evaluatePassOptions({
@@ -251,6 +289,23 @@ export class HumanController implements IPlayerController {
     return { kind: 'pass', style, aim: aim ? Vec2.from(this.aim) : null, targetId, andRun };
   }
 }
+
+/**
+ * A loose ball rolling toward him that will pass within reach (a rebound, a pass into his
+ * path), as opposed to one merely nearby.
+ */
+const ballComingTo = (s: MatchSnapshot, self: PlayerSnapshot): boolean => {
+  const b = s.ball;
+  const rvx = b.vx - self.vx;
+  const rvz = b.vz - self.vz;
+  const speed = Math.hypot(rvx, rvz);
+  if (speed < 1.5 || b.y > GameplayConfig.aerial.headerMaxHeight + 1) return false;
+  const dx = self.x - b.x;
+  const dz = self.z - b.z;
+  const along = (dx * rvx + dz * rvz) / speed;
+  if (along <= 0 || along > speed * GameplayConfig.oneTouch.maxHold) return false;
+  return Math.abs(dx * rvz - dz * rvx) / speed < GameplayConfig.oneTouch.approachLane;
+};
 
 /** Direction relative to the body picks the move: ahead = burst, back = drag-back, side = side-step. */
 const skillFor = (self: PlayerSnapshot, aim: Vec2 | null): SkillMove => {

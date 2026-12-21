@@ -4,6 +4,7 @@ import { Vec2, Vec3, clamp, type ReadonlyVec2 } from '../../domain/math/Vec';
 import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import type { PassStyle } from '../../domain/models/PlayerCommand';
 import type { AerialKind, AttackDirection, PlayerId } from '../../domain/models/Types';
+import { firstTimeErrorFactor } from '../../domain/rules/FirstTime';
 import { usesWeakFoot, weakFootPenalty } from '../../domain/rules/Footedness';
 import { nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
 import { groundSpeedForDistance, solveLofted } from '../physics/TrajectorySolver';
@@ -181,6 +182,10 @@ export class PassingSystem {
     const misalign = 1 - (Math.cos(passer.facing) * Math.cos(heading) + Math.sin(passer.facing) * Math.sin(heading));
     errorDeg += this.cfg.orientationErrorDeg * misalign * 0.5;
     if (aerial) errorDeg *= aerial === 'volley' ? GameplayConfig.aerial.volleyErrorFactor : GameplayConfig.aerial.headerErrorFactor;
+    else if (!possession.isOwner(passer.id)) {
+      // Played first time: the incoming pace makes it harder to place.
+      errorDeg *= firstTimeErrorFactor(Math.hypot(ball.velocity.x - passer.velocity.x, ball.velocity.z - passer.velocity.z), passer.attributes.firstTouch01);
+    }
     if (usesWeakFoot(passer.facing, dx, dz, passer.identity.preferredFoot, (this.cfg.weakFootAngleDeg * Math.PI) / 180)) {
       errorDeg += this.cfg.weakFootErrorDeg * weakFootPenalty(passer.attributes.weakFoot01);
     }

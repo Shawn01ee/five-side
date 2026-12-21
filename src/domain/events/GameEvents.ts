@@ -15,6 +15,8 @@ export type Technique =
   | 'fakeShot'
   | 'volley'
   | 'header'
+  | 'oneTouch'
+  | 'firstTime'
   | 'keeperRush';
 
 export interface ScoreLine {

@@ -14,6 +14,7 @@ export interface SnapshotExtras {
   readonly humanSide: TeamSide | null;
   readonly shotCharge: number;
   readonly passPreviewId?: PlayerId | null;
+  readonly oneTouch?: 'pass' | 'shoot' | null;
   /** Dribble touch timing, so the foot can be animated onto the ball. */
   readonly touches?: TouchTimeline;
   /** The owner's control phase. */
@@ -100,6 +101,7 @@ export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, m
   out.humanSide = extras.humanSide;
   out.shotCharge = extras.shotCharge;
   out.passPreviewId = extras.passPreviewId ?? null;
+  out.oneTouch = extras.oneTouch ?? null;
   out.tactics.home = extras.tactics?.home.phase ?? 'stoppage';
   out.tactics.away = extras.tactics?.away.phase ?? 'stoppage';
 };

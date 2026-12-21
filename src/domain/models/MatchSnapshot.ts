@@ -88,6 +88,8 @@ export interface MatchSnapshotState {
   shotCharge: number;
   /** The teammate the user's short pass would go to (highlighted), if any. */
   passPreviewId: number | null;
+  /** A pass or shot the user pressed for a ball still on its way (played first time on arrival). */
+  oneTouch: 'pass' | 'shoot' | null;
   /** Each team's phase of play (TeamTactics). */
   tactics: { home: TacticalPhase; away: TacticalPhase };
 }
@@ -155,6 +157,7 @@ export const createMatchSnapshot = (playerCount: number): MatchSnapshotState => 
   humanSide: null,
   shotCharge: 0,
   passPreviewId: null,
+  oneTouch: null,
   tactics: { home: 'stoppage', away: 'stoppage' },
 });
 
@@ -181,6 +184,7 @@ export const copyMatchSnapshot = (src: MatchSnapshot, dst: MatchSnapshotState): 
   dst.humanSide = src.humanSide;
   dst.shotCharge = src.shotCharge;
   dst.passPreviewId = src.passPreviewId;
+  dst.oneTouch = src.oneTouch;
   dst.tactics.home = src.tactics.home;
   dst.tactics.away = src.tactics.away;
 };
