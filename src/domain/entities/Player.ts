@@ -147,9 +147,9 @@ export class Player {
     return !this.actions.isBusy;
   }
 
-  startKick(intent: KickIntent, kickKind: KickKind, dirX: number, dirZ: number, windup: number, followThrough: number): boolean {
+  startKick(intent: KickIntent, kickKind: KickKind, dirX: number, dirZ: number, windup: number, followThrough: number, rabona = false): boolean {
     if (!this.canStartAction()) return false;
-    this.actions.startKick(intent, kickKind, dirX, dirZ, windup, followThrough);
+    this.actions.startKick(intent, kickKind, dirX, dirZ, windup, followThrough, rabona);
     return true;
   }
 

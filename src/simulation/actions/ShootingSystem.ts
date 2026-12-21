@@ -86,7 +86,9 @@ export class ShootingSystem {
     if (power > cfg.overPowerFrom) errorDeg += ((power - cfg.overPowerFrom) / (1 - cfg.overPowerFrom)) * cfg.overPowerErrorDeg;
     if (this.isPressured(shooter)) errorDeg += cfg.pressureErrorDeg * shooter.attributes.pressureFactor;
     // The weak foot: less accurate and less pace, more so for a poor weak-foot rating.
-    if (aerial !== 'overhead' && usesWeakFoot(shooter.facing, tgx, tgz, shooter.identity.preferredFoot, (cfg.weakFootAngleDeg * Math.PI) / 180)) {
+    const rabona = shooter.action.skillMove === 'rabona';
+    if (rabona) errorDeg *= GameplayConfig.skills.rabonaErrorFactor;
+    else if (aerial !== 'overhead' && usesWeakFoot(shooter.facing, tgx, tgz, shooter.identity.preferredFoot, (cfg.weakFootAngleDeg * Math.PI) / 180)) {
       const penalty = weakFootPenalty(shooter.attributes.weakFoot01);
       errorDeg += cfg.weakFootErrorDeg * penalty;
       speed *= 1 - cfg.weakFootPaceLoss * penalty;

@@ -54,6 +54,7 @@ export class ActionResolver {
     for (const player of this.world.players) {
       const event = player.updateAction(dt);
       if (event === 'strike' && this.strike(player, snapshot, time)) this.strikes.push(player.id);
+      else if (event === 'activeStart' && player.action.kind === 'skill') this.skillContact(player, time);
     }
     return this.strikes;
   }
@@ -83,7 +84,9 @@ export class ActionResolver {
         const aerial = owns ? null : aerialKindAt(ball.position.y, air);
         const p = this.tuning.passing;
         const s = this.tuning.shooting;
-        const windup = aerial ? air.windup : intent.kind === 'shoot' ? s.windup : p.windup;
+        // A rabona (only off a ball at his feet) takes longer to wrap the leg round.
+        const rabona = owns && intent.rabona === true && possession.state === 'controlled';
+        const windup = aerial ? air.windup : rabona ? this.tuning.skills.rabonaWindup : intent.kind === 'shoot' ? s.windup : p.windup;
         // First-time kicks on a loose ball: within reach now, or arriving to meet the swing.
         if (!owns && !(loose && possession.canTouch(player.id, time) && this.meetsStrike(player, windup))) return;
         if (!owns && ball.position.y > air.headerMaxHeight) return;
@@ -97,17 +100,19 @@ export class ActionResolver {
           if (aerial && this.isSideVolley(player, goalX)) kickKind = 'sideVolley';
           else kickKind = aerial === 'header' ? 'header' : intent.style === 'chip' ? 'chip' : 'shot';
           const follow = aerial ? air.followThrough : s.followThrough;
-          if (player.startKick(intent, kickKind, dirX, dirZ, windup, follow) && intent.style !== 'normal') {
-            this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.style });
+          if (player.startKick(intent, kickKind, dirX, dirZ, windup, follow, rabona)) {
+            if (rabona) this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: 'rabona' });
+            else if (intent.style !== 'normal') this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.style });
           }
         } else {
           dirX = intent.aim ? intent.aim.x : Math.cos(player.facing);
           dirZ = intent.aim ? intent.aim.z : Math.sin(player.facing);
           const lofted = intent.style === 'lofted' || intent.style === 'loftedThrough';
           kickKind = possession.state === 'gkHeld' ? 'throw' : aerial === 'header' ? 'header' : lofted ? 'lofted' : 'pass';
-          if (player.startKick(intent, kickKind, dirX, dirZ, windup, aerial ? air.followThrough : p.followThrough)) {
+          if (player.startKick(intent, kickKind, dirX, dirZ, windup, aerial ? air.followThrough : p.followThrough, rabona)) {
             const events = this.world.events;
-            if (intent.andRun) events.publish('TechniqueUsed', { playerId: player.id, technique: 'passAndRun' });
+            if (rabona) events.publish('TechniqueUsed', { playerId: player.id, technique: 'rabona' });
+            else if (intent.andRun) events.publish('TechniqueUsed', { playerId: player.id, technique: 'passAndRun' });
             else if (intent.style === 'driven' || intent.style === 'loftedThrough') {
               events.publish('TechniqueUsed', { playerId: player.id, technique: intent.style });
             }
@@ -169,25 +174,106 @@ export class ActionResolver {
     if (intent.move === 'fakeShot' && a.kind === 'kick' && a.phase === 'windup' && (a.kickKind === 'shot' || a.kickKind === 'chip')) {
       player.cancelAction();
     }
+    if (intent.move === 'rabona') return; // a way of kicking, not a move of its own
     if (!player.canStartAction() || !possession.isOwner(player.id) || possession.state !== 'controlled') return;
     const skills = this.tuning.skills;
+    const fx = Math.cos(player.facing);
+    const fz = Math.sin(player.facing);
     let dx = intent.dir.x;
     let dz = intent.dir.z;
+    let move = intent.move;
     if (Math.hypot(dx, dz) < 1e-3) {
-      // No direction given: step-overs keep facing, cuts go to the player's right.
-      dx = intent.move === 'stepOver' ? Math.cos(player.facing) : -Math.sin(player.facing);
-      dz = intent.move === 'stepOver' ? Math.sin(player.facing) : Math.cos(player.facing);
+      // No direction given: step-overs, flicks and the nutmeg keep facing; cuts and spins
+      // go away from the nearest opponent (to the right when nobody is near).
+      const ahead = move === 'stepOver' || move === 'burst' || move === 'rainbow';
+      const away = ahead ? 1 : this.awaySide(player);
+      dx = ahead ? fx : -fz * away;
+      dz = ahead ? fz : fx * away;
     }
-    if (!player.startSkill(intent.move, dx, dz, skills[intent.move])) return;
-    if (intent.move === 'burst') {
+    // The same input means something else with an opponent right in front of him.
+    const blocker = this.opponentAhead(player, Math.max(skills.nutmegReach, skills.sombreroReach));
+    const gap = blocker ? Math.hypot(blocker.position.x - player.position.x, blocker.position.z - player.position.z) : Infinity;
+    if (move === 'burst' && gap < skills.nutmegReach) move = 'nutmeg';
+    else if (move === 'rainbow' && gap < skills.sombreroReach) move = 'sombrero';
+    if (move === 'roulette') {
+      // Slide round the ball sideways, away from the nearest opponent.
+      const away = this.awaySide(player);
+      dx = -fz * away;
+      dz = fx * away;
+    }
+    if (!player.startSkill(move, dx, dz, skills[move])) return;
+    const len = Math.hypot(dx, dz) || 1;
+    const along = Math.max(0, (player.velocity.x * dx + player.velocity.z * dz) / len);
+    const top = speedProfile(player.attributes, this.tuning.movement).sprint * skills.burstSpeedFactor;
+    if (move === 'burst') {
       // Struck faster than he can run, so it leads him all the way and he chases it down.
-      const len = Math.hypot(dx, dz) || 1;
-      const along = Math.max(0, (player.velocity.x * dx + player.velocity.z * dz) / len);
-      const top = speedProfile(player.attributes, this.tuning.movement).sprint * skills.burstSpeedFactor;
       this.dribbling.knockOn(player, dx, dz, Math.max(top * skills.burstBallFactor, along + 3.5), skills.burstFree, time);
       player.consumeStamina(skills.burstStamina);
+    } else if (move === 'nutmeg' && blocker) {
+      // Through his legs: firm enough to run past him, and he cannot get a foot to it if he
+      // is caught flat (more often against a poor defender, or one still coming forward).
+      const toX = blocker.position.x - player.position.x;
+      const toZ = blocker.position.z - player.position.z;
+      this.dribbling.knockOn(player, toX, toZ, Math.max(skills.nutmegSpeed, along + 2.5), skills.burstFree, time);
+      const closing = -(blocker.velocity.x * toX + blocker.velocity.z * toZ) / (Math.hypot(toX, toZ) || 1);
+      const odds = clamp(0.5 + 0.35 * player.attributes.dribbling01 - 0.4 * blocker.attributes.defending01 + 0.08 * Math.max(0, closing), 0.15, 0.9);
+      if (this.world.rng.chance(odds)) this.world.possession.ignorePlayer(blocker.id, time + skills.nutmegIgnore);
+      player.consumeStamina(skills.trickStamina);
+    } else if (move !== 'stepOver' && move !== 'fakeShot' && move !== 'dragBack' && move !== 'sideStep') {
+      player.consumeStamina(skills.trickStamina);
     }
-    this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.move });
+    this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: move });
+  }
+
+  /** The moment a flick leaves the foot (end of its wind-up): the ball is lifted. */
+  private skillContact(player: Player, time: number): void {
+    const a = player.action;
+    if (a.skillMove !== 'rainbow' && a.skillMove !== 'sombrero') return;
+    if (!this.world.possession.isOwner(player.id) || this.world.possession.state !== 'controlled') return;
+    const skills = this.tuning.skills;
+    const rainbow = a.skillMove === 'rainbow';
+    const along = Math.max(0, player.velocity.x * a.dirX + player.velocity.z * a.dirZ);
+    const speed = (rainbow ? skills.rainbowSpeed : skills.sombreroSpeed) + 0.5 * along;
+    this.dribbling.knockOn(player, a.dirX, a.dirZ, speed, skills.burstFree, time, rainbow ? skills.rainbowLift : skills.sombreroLift);
+  }
+
+  /** The nearest opponent standing in front of the player within `reach`, if any. */
+  private opponentAhead(player: Player, reach: number): Player | null {
+    const fx = Math.cos(player.facing);
+    const fz = Math.sin(player.facing);
+    let best: Player | null = null;
+    let bestD = reach;
+    for (const o of this.world.players) {
+      if (o.side === player.side) continue;
+      const kind = o.action.kind;
+      if (kind === 'slide' || kind === 'dive' || kind === 'stumble') continue;
+      const dx = o.position.x - player.position.x;
+      const dz = o.position.z - player.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d < bestD && (dx * fx + dz * fz) > 0.8 * d) {
+        best = o;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  /** +1 when the nearest opponent is on the player's left (so he goes right), else -1. */
+  private awaySide(player: Player): 1 | -1 {
+    let best = Infinity;
+    let side: 1 | -1 = 1;
+    for (const o of this.world.players) {
+      if (o.side === player.side) continue;
+      const dx = o.position.x - player.position.x;
+      const dz = o.position.z - player.position.z;
+      const d = Math.hypot(dx, dz);
+      if (d < best) {
+        best = d;
+        // Right of the body is (-sin, cos); positive = the opponent is on the right.
+        side = -Math.sin(player.facing) * dx + Math.cos(player.facing) * dz > 0 ? -1 : 1;
+      }
+    }
+    return side;
   }
 
   private isSideVolley(player: Player, goalX: number): boolean {

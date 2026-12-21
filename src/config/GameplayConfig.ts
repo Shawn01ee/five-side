@@ -120,6 +120,36 @@ export const GameplayConfig = {
     // Lasts until he catches the knocked-on ball (DribblingSystem cancels it then).
     burst: { windup: 0, active: 1.6, recover: 0.05 },
     fakeShot: { windup: 0.15, active: 0, recover: 0.3 },
+    elastico: { windup: 0, active: 0.42, recover: 0.08 },
+    roulette: { windup: 0, active: 0.62, recover: 0.08 },
+    bodyFeint: { windup: 0, active: 0.3, recover: 0.06 },
+    // Flicks and the nutmeg last until he collects the ball again (DribblingSystem ends them).
+    rainbow: { windup: 0.14, active: 1.8, recover: 0.05 },
+    sombrero: { windup: 0.1, active: 1.8, recover: 0.05 },
+    nutmeg: { windup: 0, active: 1.4, recover: 0.05 },
+    /** Elastico: the snap back across, then the burst away that way (m/s). */
+    elasticoSpeed: 5.2,
+    /** Roulette: how fast he slides sideways round the ball while spinning. */
+    rouletteSpeed: 1.9,
+    /** A tackle on a player in a roulette is this much less likely to win the ball. */
+    rouletteProtection: 0.22,
+    /** Rainbow flick: ball speed forward and up (m/s): lands about 4 m ahead. */
+    rainbowSpeed: 4.4,
+    rainbowLift: 4.9,
+    /** Sombrero: shorter and higher, over a defender's head (apex about 2 m). */
+    sombreroSpeed: 3.1,
+    sombreroLift: 6.2,
+    /** A defender this close in front turns the flick into a sombrero… */
+    sombreroReach: 2.4,
+    /** …and Shift + forward into a nutmeg when he is this close. */
+    nutmegReach: 1.7,
+    nutmegSpeed: 6.4,
+    /** The beaten defender cannot touch the ball for this long (it is between his legs). */
+    nutmegIgnore: 0.5,
+    trickStamina: 0.03,
+    /** Rabona: a longer wind-up and a little less accurate, but always the strong foot. */
+    rabonaWindup: 0.2,
+    rabonaErrorFactor: 1.2,
     sideStepSpeed: 4.6,
     fakeCutSpeed: 3.4,
     burstSpeedFactor: 1.12,

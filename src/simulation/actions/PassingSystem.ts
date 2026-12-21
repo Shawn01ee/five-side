@@ -186,7 +186,10 @@ export class PassingSystem {
       // Played first time: the incoming pace makes it harder to place.
       errorDeg *= firstTimeErrorFactor(Math.hypot(ball.velocity.x - passer.velocity.x, ball.velocity.z - passer.velocity.z), passer.attributes.firstTouch01);
     }
-    if (usesWeakFoot(passer.facing, dx, dz, passer.identity.preferredFoot, (this.cfg.weakFootAngleDeg * Math.PI) / 180)) {
+    // A rabona is struck with the strong foot wrapped behind: no weak foot, a little less true.
+    const rabona = passer.action.skillMove === 'rabona';
+    if (rabona) errorDeg *= GameplayConfig.skills.rabonaErrorFactor;
+    else if (usesWeakFoot(passer.facing, dx, dz, passer.identity.preferredFoot, (this.cfg.weakFootAngleDeg * Math.PI) / 180)) {
       errorDeg += this.cfg.weakFootErrorDeg * weakFootPenalty(passer.attributes.weakFoot01);
     }
     heading += ((errorDeg * Math.PI) / 180) * rng.gaussian() * 0.6;

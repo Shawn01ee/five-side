@@ -8,6 +8,13 @@ import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import type { PlayerAttributes } from '../../domain/models/PlayerAttributes';
 import type { PlayerCommand } from '../../domain/models/PlayerCommand';
 import type { PlayerId } from '../../domain/models/Types';
+import type { ReadonlyVec3 } from '../../domain/math/Vec';
+
+/** What the movement step needs to know about the ball. */
+export interface BallState {
+  readonly position: ReadonlyVec3;
+  readonly velocity: ReadonlyVec3;
+}
 
 type MovementTuning = typeof GameplayConfig.movement;
 type StaminaTuning = typeof GameplayConfig.stamina;
@@ -52,7 +59,21 @@ export class MovementSystem {
    * `anchoredId`: a player who must not be pushed (the taker standing over a dead ball);
    * anyone bumping into him is moved aside instead.
    */
-  update(players: readonly Player[], commands: readonly PlayerCommand[], ownerId: PlayerId | null, dt: number, anchoredId: PlayerId | null = null): void {
+  /** Roulette turning direction per player, fixed when the spin starts (0 = none yet). */
+  private readonly spin = new Int8Array(64);
+
+  /** The ball this step (for running on to a flicked or slipped ball); null in bare tests. */
+  private ball: BallState | null = null;
+
+  update(
+    players: readonly Player[],
+    commands: readonly PlayerCommand[],
+    ownerId: PlayerId | null,
+    dt: number,
+    anchoredId: PlayerId | null = null,
+    ball: BallState | null = null,
+  ): void {
+    this.ball = ball;
     for (const player of players) {
       const command = commands[player.id];
       if (command) this.movePlayer(player, command, player.id === ownerId, dt);
@@ -234,6 +255,73 @@ export class MovementSystem {
           player.drive(a.dirX * s, a.dirZ * s, dt);
           player.turnToward(heading, turnRate * 1.8, dt);
         }
+        return;
+      }
+      case 'elastico': {
+        // A small dip the wrong way while the outside of the foot pushes, then away hard.
+        const out = p < 0.35;
+        const s = out ? -1.2 : this.skills.elasticoSpeed * (1 - 0.4 * (p - 0.35));
+        player.drive(a.dirX * s, a.dirZ * s, dt);
+        return;
+      }
+      case 'roulette': {
+        // A full turn over the ball while sliding sideways round it.
+        const s = a.phase === 'active' ? this.skills.rouletteSpeed : 0.8;
+        player.drive(a.dirX * s, a.dirZ * s, dt);
+        if (a.phase === 'active') {
+          // The way round is fixed on the first step (the side he slides to: + = his right =
+          // heading increasing); recomputing it from the turning body would flip it halfway.
+          if (p * this.skills.roulette.active <= dt + 1e-9 || this.spin[player.id] === 0) {
+            this.spin[player.id] = -Math.sin(player.facing) * a.dirX + Math.cos(player.facing) * a.dirZ >= 0 ? 1 : -1;
+          }
+          const step = ((Math.PI * 2) / this.skills.roulette.active) * dt;
+          player.turnToward(player.facing + this.spin[player.id]! * step, step / Math.max(dt, 1e-6), dt);
+        }
+        return;
+      }
+      case 'bodyFeint': {
+        // A sway toward the feint side and straight back (no net sideways movement), while
+        // the run forward eases off.
+        const sway = a.phase === 'active' ? 1.8 * Math.sin(Math.PI * 2 * p) : 0;
+        const fx = Math.cos(player.facing);
+        const fz = Math.sin(player.facing);
+        const forward = Math.max(0, player.velocity.x * fx + player.velocity.z * fz) * Math.exp(-2.5 * dt);
+        player.drive(fx * forward + a.dirX * sway, fz * forward + a.dirZ * sway, dt);
+        return;
+      }
+      case 'rainbow':
+      case 'sombrero':
+      case 'nutmeg': {
+        if (a.phase === 'windup') {
+          const decay = Math.exp(-4 * dt);
+          player.drive(player.velocity.x * decay, player.velocity.z * decay, dt);
+          return;
+        }
+        // Run to where the ball will come down (or be, if it is rolling), easing in so he
+        // meets it rather than overtaking it; round the defender's shoulder first for a
+        // nutmeg or a sombrero.
+        let tx = player.position.x + a.dirX * 4;
+        let tz = player.position.z + a.dirZ * 4;
+        const b = this.ball;
+        if (b) {
+          const g = PhysicsConfig.gravity;
+          const h = Math.max(0, b.position.y - PhysicsConfig.ball.radius);
+          const t = b.position.y > PhysicsConfig.ball.radius + 0.05 ? (b.velocity.y + Math.sqrt(b.velocity.y * b.velocity.y + 2 * g * h)) / g : 0.35;
+          tx = b.position.x + b.velocity.x * (t + 0.1);
+          tz = b.position.z + b.velocity.z * (t + 0.1);
+        }
+        const elapsed = p * this.skills[a.skillMove].active;
+        if (a.skillMove !== 'rainbow' && elapsed < 0.35) {
+          const side = player.id % 2 === 0 ? 1 : -1;
+          tx += -a.dirZ * 1.1 * side;
+          tz += a.dirX * 1.1 * side;
+        }
+        const dx = tx - player.position.x;
+        const dz = tz - player.position.z;
+        const d = Math.hypot(dx, dz) || 1;
+        const speed = Math.min(profile.sprint * (a.skillMove === 'nutmeg' ? 1.05 : 0.95), 1 + 3 * d);
+        this.steerTo(player, (dx / d) * speed, (dz / d) * speed, attrs, dt, turnRate, true);
+        player.turnToward(headingOf(dx, dz), turnRate * 2, dt);
         return;
       }
       default:

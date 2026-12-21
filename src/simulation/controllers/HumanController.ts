@@ -35,6 +35,10 @@ export class HumanController implements IPlayerController {
   /** The buffered pass or shot waits for a ball still on its way (played first time). */
   private prepared = false;
   private heldSince = -1;
+  /** The trick key was used with a direction or a kick key since it went down (no body feint on release). */
+  private trickUsed = false;
+  /** The shot being charged is a rabona (X was held when D went down). */
+  private chargeRabona = false;
   private previewId: PlayerId | null = null;
   /** How well the highlighted teammate lines up with the stick (1 = straight ahead). */
   private previewAlign = 0;
@@ -72,6 +76,7 @@ export class HumanController implements IPlayerController {
     this.playerId = playerId;
     this.buffered = null;
     this.prepared = false;
+    this.chargeRabona = false;
     this.chargeStart = -1;
     this.charge = 0;
     this.previewId = null;
@@ -139,12 +144,13 @@ export class HumanController implements IPlayerController {
         // D then S: sell the shot, then cut away with the ball.
         intent = { kind: 'skill', move: 'fakeShot', dir: aim ?? NO_DIRECTION };
         this.chargeStart = -1;
-      } else if (input.wasPressed('shortPass')) {
-        intent = this.pass(modifier ? 'driven' : 'ground', aim, teammate);
-      } else if (input.wasPressed('throughPass')) {
-        intent = this.pass(teammate ? 'loftedThrough' : 'through', aim);
-      } else if (input.wasPressed('loftedPass')) {
-        intent = this.pass('lofted', aim);
+      } else if (input.wasPressed('shortPass') || input.wasPressed('throughPass') || input.wasPressed('loftedPass')) {
+        // X held with a pass key: a rabona.
+        const rabona = hasBall && input.isHeld('trick');
+        if (rabona) this.trickUsed = true;
+        if (input.wasPressed('shortPass')) intent = this.pass(modifier ? 'driven' : 'ground', aim, teammate, rabona);
+        else if (input.wasPressed('throughPass')) intent = this.pass(teammate ? 'loftedThrough' : 'through', aim, false, rabona);
+        else intent = this.pass('lofted', aim, false, rabona);
       }
       // Q alone asks a teammate to run; with S the passer runs instead (see pass()).
       if (input.wasPressed('teammate')) cmd.requestTeammateRun = true;
@@ -153,6 +159,19 @@ export class HumanController implements IPlayerController {
       const skillPressed = input.wasPressed('skill') || (input.isHeld('skill') && ARROWS.some((a) => input.wasPressed(a)));
       if (!intent && hasBall && skillPressed && this.chargeStart < 0) {
         intent = { kind: 'skill', move: skillFor(self, aim), dir: aim ?? NO_DIRECTION };
+      }
+
+      // X: tricks. With a direction (relative to the body): forward = rainbow flick (a
+      // sombrero over a close opponent), side = elastico, back = roulette. Tapped alone it is
+      // a body feint, on release, so that X + a kick key can still become a rabona.
+      if (input.wasPressed('trick')) this.trickUsed = false;
+      const trickArrow = input.isHeld('trick') && ARROWS.some((a) => input.wasPressed(a));
+      if (!intent && hasBall && aim && (input.wasPressed('trick') || trickArrow) && this.chargeStart < 0) {
+        intent = { kind: 'skill', move: trickFor(self, aim), dir: aim };
+        this.trickUsed = true;
+      }
+      if (!intent && hasBall && input.wasReleased('trick') && !this.trickUsed && this.chargeStart < 0) {
+        intent = { kind: 'skill', move: 'bodyFeint', dir: NO_DIRECTION };
       }
 
       // D strikes an airborne ball at once. Shift + D deliberately attempts an overhead kick.
@@ -167,13 +186,17 @@ export class HumanController implements IPlayerController {
       } else if (input.wasPressed('shoot')) {
         this.chargeStart = time;
         this.charge = 0;
+        this.chargeRabona = hasBall && input.isHeld('trick');
+        if (this.chargeRabona) this.trickUsed = true;
       }
       if (this.chargeStart >= 0) {
         this.charge = Math.min(1, (time - this.chargeStart) / this.shooting.fullChargeTime);
         if (input.wasReleased('shoot') || !input.isHeld('shoot')) {
           const style: ShotStyle = modifier ? 'finesse' : teammate ? 'chip' : 'normal';
-          intent = { kind: 'shoot', style, power: Math.max(this.charge, this.shooting.minPower), aim };
+          const power = Math.max(this.charge, this.shooting.minPower);
+          intent = this.chargeRabona ? { kind: 'shoot', style, power, aim, rabona: true } : { kind: 'shoot', style, power, aim };
           this.chargeStart = -1;
+          this.chargeRabona = false;
         }
       }
       if (intent) {
@@ -282,7 +305,7 @@ export class HumanController implements IPlayerController {
   }
 
   /** Short passes go to exactly the highlighted teammate (what you see is what you get). */
-  private pass(style: PassStyle, aim: Vec2 | null, andRun = false): ActionIntent {
+  private pass(style: PassStyle, aim: Vec2 | null, andRun = false, rabona = false): ActionIntent {
     if (aim) this.aim.copy(aim);
     // Through balls also go to the highlighted runner when he is in the aimed direction;
     // otherwise they look for the best run that way.
@@ -290,7 +313,8 @@ export class HumanController implements IPlayerController {
       style === 'ground' || style === 'driven' || ((style === 'through' || style === 'loftedThrough') && this.previewAlign >= 0.3)
         ? this.previewId
         : null;
-    return { kind: 'pass', style, aim: aim ? Vec2.from(this.aim) : null, targetId, andRun };
+    const intent = { kind: 'pass', style, aim: aim ? Vec2.from(this.aim) : null, targetId, andRun } as const;
+    return rabona ? { ...intent, rabona: true } : intent;
   }
 }
 
@@ -309,6 +333,14 @@ const ballComingTo = (s: MatchSnapshot, self: PlayerSnapshot): boolean => {
   const along = (dx * rvx + dz * rvz) / speed;
   if (along <= 0 || along > speed * GameplayConfig.oneTouch.maxHold) return false;
   return Math.abs(dx * rvz - dz * rvx) / speed < GameplayConfig.oneTouch.approachLane;
+};
+
+/** X + direction relative to the body: ahead = rainbow flick, back = roulette, side = elastico. */
+const trickFor = (self: PlayerSnapshot, aim: Vec2): SkillMove => {
+  const along = aim.x * Math.cos(self.facing) + aim.z * Math.sin(self.facing);
+  if (along > 0.55) return 'rainbow';
+  if (along < -0.4) return 'roulette';
+  return 'elastico';
 };
 
 /** Direction relative to the body picks the move: ahead = burst, back = drag-back, side = side-step. */

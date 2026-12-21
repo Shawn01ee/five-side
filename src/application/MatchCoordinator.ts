@@ -221,7 +221,7 @@ export class MatchCoordinator {
           const possession = world.possession;
           // A set-piece taker stands his ground: a teammate running through cannot push him off the ball.
           const anchored = match.isRestartPhase && this.sys.restarts.ready ? this.sys.restarts.takerId : null;
-          this.sys.movement.update(world.players, this.commands, possession.state === 'controlled' ? possession.ownerId : null, c.dt, anchored);
+          this.sys.movement.update(world.players, this.commands, possession.state === 'controlled' ? possession.ownerId : null, c.dt, anchored, world.ball);
           this.keepKeeperInArea();
           if (match.isRestartPhase) this.sys.restarts.enforceExclusion();
         }),
