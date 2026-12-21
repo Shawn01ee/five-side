@@ -24,6 +24,8 @@ import { GoalView } from './world/GoalView';
 import { PitchView } from './world/PitchView';
 import { StadiumView } from './world/StadiumView';
 import { TextureFactory } from './world/TextureFactory';
+import { ImpactBurst } from './views/ImpactBurst';
+import { LandingMarker } from './views/LandingMarker';
 
 
 export interface ScreenPoint {
@@ -57,6 +59,8 @@ export class GameRenderer {
   private readonly shake = new CameraShake();
   /** Who a short pass would go to: a ball-yellow ring under that teammate. */
   private readonly passTarget = new ControlRing(0.55, { rim: 0xffd23f, discOpacity: 0.18, notch: false });
+  private readonly landing = new LandingMarker();
+  private readonly bursts = new ImpactBurst();
   private readonly lighting: Lighting;
   private readonly textures: TextureFactory;
   private readonly materials = new RigMaterialCache();
@@ -98,7 +102,7 @@ export class GameRenderer {
     this.stadium = new StadiumView(pitch, this.textures.advertising());
     this.crowd = new CrowdView(this.stadium.seats, QualityPresets[settings.quality].crowdDensity);
     this.ball = new BallView(PhysicsConfig.ball.radius);
-    this.scene.add(this.environment.group, this.pitchView.mesh, this.goals.group, this.stadium.group, this.crowd.group, this.ball.group, this.ring.group, this.passTarget.group);
+    this.scene.add(this.environment.group, this.pitchView.mesh, this.goals.group, this.stadium.group, this.crowd.group, this.ball.group, this.ring.group, this.passTarget.group, this.landing.group, this.bursts.group);
     this.buildPlayers(teams);
 
     this.broadcast = new BroadcastCamera();
@@ -157,11 +161,21 @@ export class GameRenderer {
         if ((e.kind === 'shot' || e.kind === 'chip') && e.speed > 18) {
           this.kick(Math.min(0.6, ((e.speed - 18) / 11) * 0.6));
           this.ball.startTrail((e.speed - 16) / 12);
+        } else if (e.kind === 'pass' && e.speed > 14) {
+          // A fizzed pass gets a faint trail too, so its pace reads.
+          this.ball.startTrail(0.3);
         }
       }),
-      events.on('BallHitPost', (e) => this.kick(Math.min(0.5, 0.2 + e.speed / 50))),
+      events.on('BallHitPost', (e) => {
+        this.kick(Math.min(0.5, 0.2 + e.speed / 50));
+        const b = this.ball.rendered;
+        this.bursts.spawn(b.x, b.y, b.z, e.speed / 20, 0xffffff);
+      }),
       events.on('ShotSaved', (e) => {
         if (e.diving && e.speed > 15) this.kick(0.15);
+        const b = this.ball.rendered;
+        // A parry flares brighter than a catch: the ball is coming back out.
+        this.bursts.spawn(b.x, b.y, b.z, e.caught ? 0.25 : e.speed / 22, e.caught ? 0xd9f2ff : 0xfff4c2);
       }),
     );
   }
@@ -228,6 +242,9 @@ export class GameRenderer {
     this.ring.update(controlled?.rendered.x ?? 0, controlled?.rendered.z ?? 0, controlled?.rendered.facing ?? 0, controlled !== undefined && this.view === 'broadcast');
     const target = curr.passPreviewId !== null ? this.players[curr.passPreviewId] : undefined;
     this.passTarget.update(target?.rendered.x ?? 0, target?.rendered.z ?? 0, 0, target !== undefined && this.view === 'broadcast');
+    const l = curr.landing;
+    this.landing.update(l.x, l.z, l.t, l.active && this.view === 'broadcast');
+    this.bursts.update(dt, this.broadcast.camera);
 
     this.renderer.info.reset();
     if (this.view === 'diorama') {
@@ -287,6 +304,8 @@ export class GameRenderer {
     this.ball.dispose();
     this.ring.dispose();
     this.passTarget.dispose();
+    this.landing.dispose();
+    this.bursts.dispose();
     this.crowd.dispose();
     this.goals.dispose();
     this.stadium.dispose();

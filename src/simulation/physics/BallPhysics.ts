@@ -1,6 +1,6 @@
 import { PhysicsConfig } from '../../config/PhysicsConfig';
 import type { Ball } from '../../domain/entities/Ball';
-import { Vec3, clamp } from '../../domain/math/Vec';
+import { Vec3, clamp, type ReadonlyVec3 } from '../../domain/math/Vec';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 
 export type BallContactType = 'post' | 'crossbar' | 'net' | 'bounce' | 'board';
@@ -275,3 +275,55 @@ export class BallPhysics {
     }
   }
 }
+
+/**
+ * Where a ball in flight first touches the ground, integrating the same air model as
+ * `BallPhysics` (gravity, quadratic drag, Magnus lift and curl, spin decay) without
+ * collisions. Returns false if it is not airborne or stays up beyond `horizon` seconds.
+ */
+export const predictLanding = (
+  position: ReadonlyVec3,
+  velocity: ReadonlyVec3,
+  spin: ReadonlyVec3,
+  out: { x: number; z: number; t: number },
+  config: BallPhysicsConfig = PhysicsConfig,
+  horizon = 4,
+): boolean => {
+  const cfg = config.ball;
+  const r = cfg.radius;
+  let px = position.x;
+  let py = position.y;
+  let pz = position.z;
+  let vx = velocity.x;
+  let vy = velocity.y;
+  let vz = velocity.z;
+  let wx = spin.x;
+  let wy = spin.y;
+  let wz = spin.z;
+  if (py <= r + 1e-3 && vy <= 0.05) return false;
+  const h = 1 / 240;
+  const decay = Math.exp(-cfg.airSpinDecay * h);
+  for (let t = 0; t < horizon; t += h) {
+    const drag = cfg.airDrag * Math.hypot(vx, vy, vz);
+    const mx = cfg.magnus * (wy * vz - wz * vy);
+    const my = cfg.magnus * (wz * vx - wx * vz);
+    const mz = cfg.magnus * (wx * vy - wy * vx);
+    vx += (-drag * vx + mx) * h;
+    vy += (-drag * vy + my - config.gravity) * h;
+    vz += (-drag * vz + mz) * h;
+    px += vx * h;
+    py += vy * h;
+    pz += vz * h;
+    wx *= decay;
+    wy *= decay;
+    wz *= decay;
+    if (py <= r) {
+      out.x = px;
+      out.z = pz;
+      out.t = t + h;
+      return true;
+    }
+  }
+  return false;
+};
+
