@@ -4,6 +4,7 @@ import { createPlayerSnapshot } from '../domain/models/MatchSnapshot';
 import type { PlayerId, TacticalPhase, TeamSide } from '../domain/models/Types';
 import type { ControlPhaseSource, TouchTimeline } from './actions/DribblingSystem';
 import type { SimulationWorld } from './SimulationWorld';
+import { predictLanding } from './physics/BallPhysics';
 
 export interface SnapshotExtras {
   readonly time: number;
@@ -103,6 +104,23 @@ export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, m
   out.shotCharge = extras.shotCharge;
   out.passPreviewId = extras.passPreviewId ?? null;
   out.oneTouch = extras.oneTouch ?? null;
+  writeLanding(out, world);
   out.tactics.home = extras.tactics?.home.phase ?? 'stoppage';
   out.tactics.away = extras.tactics?.away.phase ?? 'stoppage';
+};
+
+/**
+ * Where a ball in the air will come down, from the ball's own flight model (drag and spin
+ * included), for the landing marker: lofted passes, chips, clearances and flicks. Not for
+ * a ball on the ground, one about to land, or one in the keeper's hands.
+ */
+const writeLanding = (out: MatchSnapshotState, world: SimulationWorld): void => {
+  const l = out.landing;
+  const state = out.possession.state;
+  const b = world.ball;
+  if (b.position.y < 0.5 || state === 'gkHeld' || state === 'dead' || out.phase !== 'inPlay' || !predictLanding(b.position, b.velocity, b.spin, l) || l.t < 0.15) {
+    l.active = false;
+    return;
+  }
+  l.active = true;
 };

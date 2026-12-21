@@ -91,6 +91,8 @@ export interface MatchSnapshotState {
   passPreviewId: number | null;
   /** A pass or shot the user pressed for a ball still on its way (played first time on arrival). */
   oneTouch: 'pass' | 'shoot' | null;
+  /** Where a ball in the air will come down, and in how many seconds (inactive on the ground). */
+  landing: { active: boolean; x: number; z: number; t: number };
   /** Each team's phase of play (TeamTactics). */
   tactics: { home: TacticalPhase; away: TacticalPhase };
 }
@@ -160,6 +162,7 @@ export const createMatchSnapshot = (playerCount: number): MatchSnapshotState => 
   shotCharge: 0,
   passPreviewId: null,
   oneTouch: null,
+  landing: { active: false, x: 0, z: 0, t: 0 },
   tactics: { home: 'stoppage', away: 'stoppage' },
 });
 
@@ -187,6 +190,7 @@ export const copyMatchSnapshot = (src: MatchSnapshot, dst: MatchSnapshotState): 
   dst.shotCharge = src.shotCharge;
   dst.passPreviewId = src.passPreviewId;
   dst.oneTouch = src.oneTouch;
+  Object.assign(dst.landing, src.landing);
   dst.tactics.home = src.tactics.home;
   dst.tactics.away = src.tactics.away;
 };
