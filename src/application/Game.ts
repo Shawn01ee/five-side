@@ -1,3 +1,4 @@
+import { ratePlayer } from '../domain/rules/PlayerRating';
 import { DEFAULT_DIFFICULTY, isDifficultyId, type DifficultyId } from '../config/DifficultyConfig';
 import type { GameEventMap } from '../domain/events/GameEvents';
 import { cuesForEvent, crowdTension, SnapshotSoundTracker, type SoundCue } from '../audio/SoundCues';
@@ -19,6 +20,7 @@ import {
   MainMenu,
   PauseMenu,
   ResultsScreen,
+  type PlayerRatingRow,
   SettingsPanel,
   SettingsScreen,
   SetupScreen,
@@ -527,7 +529,39 @@ export class Game {
       goals: c.match.goals,
       stats: { home: c.stats.home, away: c.stats.away },
       possession: { home: c.stats.possessionShare('home'), away: c.stats.possessionShare('away') },
+      ratings: this.matchRatings(),
     });
+  }
+
+  /** Each player's rating for the finished match; the best of the match gets the star. */
+  private matchRatings(): PlayerRatingRow[] {
+    const { world, match, stats } = this.runtime.coordinator;
+    const rows = world.players.map((p) => {
+      const s = stats.playerStats(p.id);
+      const gf = match.score[p.side];
+      const ga = match.score[p.side === 'home' ? 'away' : 'home'];
+      const notes: string[] = [];
+      if (s.goals) notes.push(`⚽${s.goals}`);
+      if (s.assists) notes.push(`🅰${s.assists}`);
+      if (s.saves) notes.push(`세이브 ${s.saves}`);
+      if (s.ownGoals) notes.push('자책');
+      if (s.red) notes.push('🟥');
+      else if (s.yellow) notes.push('🟨');
+      return {
+        id: p.id,
+        side: p.side,
+        name: p.identity.displayName,
+        number: p.identity.shirtNumber,
+        role: p.identity.role,
+        rating: ratePlayer(s, { role: p.identity.role, goalsFor: gf, goalsAgainst: ga }),
+        mom: false,
+        notes: notes.join(' '),
+      };
+    });
+    const best = rows.reduce((a, b) => (b.rating > a.rating ? b : a), rows[0]!);
+    // A star only for a clearly good showing, and not on a tie at the top.
+    const clear = best.rating >= 7 && rows.filter((r) => r.rating === best.rating).length === 1;
+    return rows.map((r) => ({ ...r, mom: clear && r.id === best.id })).sort((a, b) => b.rating - a.rating);
   }
 
   private clockText(): { half: string; time: string } {

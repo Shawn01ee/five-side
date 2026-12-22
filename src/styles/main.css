@@ -2912,3 +2912,54 @@ details.howto summary {
 .ms-replay:hover {
   border-color: var(--sky);
 }
+
+.res-rate {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 14px;
+  text-align: left;
+}
+
+.res-rate h3 {
+  margin: 0 0 4px;
+  font: 700 12px var(--display);
+  letter-spacing: 0.1em;
+  color: var(--cyan);
+}
+
+.res-rate .row {
+  display: grid;
+  grid-template-columns: 22px 1fr auto 34px;
+  gap: 6px;
+  align-items: baseline;
+  padding: 2px 0;
+  font: 400 13px var(--hangul);
+}
+
+.res-rate .row .no {
+  opacity: 0.6;
+  text-align: right;
+}
+
+.res-rate .row .nt {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.res-rate .row b {
+  text-align: right;
+  font: 700 14px var(--display);
+}
+
+.res-rate .row b.hi {
+  color: #7be08b;
+}
+
+.res-rate .row b.lo {
+  color: #ff8a7a;
+}
+
+.res-rate .row.mom {
+  color: #ffd23f;
+}

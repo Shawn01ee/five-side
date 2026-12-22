@@ -634,6 +634,20 @@ export interface ResultsData {
   readonly goals: readonly GoalRecord[];
   readonly stats: Readonly<Record<TeamSide, Readonly<SideStats>>>;
   readonly possession: Readonly<Record<TeamSide, number>>;
+  /** Every player's match rating, best first within a team. */
+  readonly ratings: readonly PlayerRatingRow[];
+}
+
+export interface PlayerRatingRow {
+  readonly id: number;
+  readonly side: TeamSide;
+  readonly name: string;
+  readonly number: number;
+  readonly role: string;
+  readonly rating: number;
+  readonly mom: boolean;
+  /** Short notes: goals, assists, saves, cards. */
+  readonly notes: string;
 }
 
 export class ResultsScreen extends Screen {
@@ -688,7 +702,19 @@ export class ResultsScreen extends Screen {
       tr.append(el('td', '', String(h)), el('td', '', label), el('td', '', String(a)));
       table.append(tr);
     }
-    this.body.replaceChildren(score, scorers, table);
+    const ratings = el('div', 'res-rate');
+    for (const side of ['home', 'away'] as const) {
+      const col = el('div', side === 'away' ? 'r' : '');
+      col.append(el('h3', '', `${data.teams[side].name} 평점`));
+      for (const r of data.ratings.filter((x) => x.side === side)) {
+        const row = el('div', r.mom ? 'row mom' : 'row');
+        const tone = r.rating >= 8 ? 'hi' : r.rating < 5.5 ? 'lo' : '';
+        row.append(el('span', 'no', String(r.number)), el('span', 'nm', `${r.mom ? '★ ' : ''}${r.name}`), el('span', 'nt', r.notes), el('b', tone, r.rating.toFixed(1)));
+        col.append(row);
+      }
+      ratings.append(col);
+    }
+    this.body.replaceChildren(score, scorers, table, ratings);
     this.open();
   }
 }
