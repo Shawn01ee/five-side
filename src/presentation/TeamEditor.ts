@@ -14,7 +14,7 @@ import {
   type RosterIssue,
 } from '../domain/rules/RosterRules';
 import type { Rosters } from '../infrastructure/LocalRosterRepository';
-import { HAIR_COLORS, SKIN_TONES } from '../rendering/views/PlayerLooks';
+import { HAIR_COLORS, HAIR_STYLE_NAMES, SKIN_TONES } from '../rendering/views/PlayerLooks';
 import { el, hex } from './dom';
 import { portrait } from './Portrait';
 import { Screen } from './Screens';
@@ -34,7 +34,7 @@ export interface TeamEditorContext {
   readonly onBack: () => void;
 }
 
-const HAIR_STYLES = ['짧은 머리', '버즈컷', '긴 머리', '곱슬'];
+const HAIR_STYLES = HAIR_STYLE_NAMES;
 const HAIR_COLOR_NAMES = ['검정', '흑갈색', '갈색', '밤색', '금발'];
 const SKIN_NAMES = ['밝은', '중간 밝은', '중간', '어두운', '아주 어두운'];
 const ATTR_LABELS: Readonly<Record<(typeof ATTRIBUTE_KEYS)[number], string>> = {
