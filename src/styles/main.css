@@ -1488,9 +1488,9 @@ details.howto summary {
   white-space: pre;
 }
 
-@media (min-width: 1060px) {
+@media (min-width: 1060px), (min-width: 920px) and (pointer: fine) {
   .su-opts:has(.opt-wide) {
-    grid-template-columns: 2fr 1fr 0.9fr;
+    grid-template-columns: 2fr 1.3fr 0.85fr;
   }
   .su-opts .opt-wide {
     grid-column: auto;
@@ -2205,7 +2205,9 @@ details.howto summary {
 .touch-device .sb {
   top: calc(8px + var(--safe-top));
   left: calc(8px + var(--safe-left));
-  width: clamp(168px, 20.5vw, 192px);
+  /* Grow around the score when fouls, dismissals or a second digit need space. */
+  width: max-content;
+  min-width: clamp(168px, 20.5vw, 192px);
   background: #0e1b20cb;
   border: 1px solid var(--ink);
   box-shadow: 0 2px 4px #0003;
@@ -2256,6 +2258,11 @@ details.howto summary {
   font-size: 8px;
   margin-left: 3px;
   vertical-align: 1px;
+}
+
+.touch-device .sb .fl {
+  padding-inline: 3px;
+  text-align: right;
 }
 
 .touch-device .sb .pt {
@@ -2813,7 +2820,7 @@ details.howto summary {
 .touch-device:has(.tut:not(.hidden, .covered)) .sb {
   left: auto;
   right: calc(8px + var(--safe-right) + max(12px, 2vmin) + clamp(44px, 9vmin, 56px));
-  width: 116px;
+  min-width: 136px;
   transform-origin: top right;
 }
 

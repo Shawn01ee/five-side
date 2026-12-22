@@ -433,6 +433,11 @@ export class SetupScreen extends Screen {
       btn('KICK OFF ▶', () => this.kickOff(), 'btn go'),
     );
     this.body.replaceChildren(grid, opts, acts);
+    // WebKit can skip buttons during Tab navigation unless tabindex is explicit.
+    // Pitch markers already have equivalent rows and stay out of the tab order.
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>('button:not([tabindex])')) {
+      button.tabIndex = 0;
+    }
   }
 }
 
