@@ -1,3 +1,4 @@
+import type { PlayStyleId } from '../rules/PlayStyleTraits';
 import { ActionStateMachine, type ActionEvent, type KickIntent, type PhaseTimings, type ReadonlyActionState } from '../components/ActionStateMachine';
 import { PlayerMovement, type MovementParams } from '../components/PlayerMovement';
 import { Stamina } from '../components/Stamina';
@@ -14,6 +15,8 @@ export interface PlayerParams {
   readonly side: TeamSide;
   readonly identity: PlayerIdentity;
   readonly attributes: PlayerAttributes;
+  /** The play style (signature trait and synergies); absent = hand-edited ratings only. */
+  readonly playStyle?: PlayStyleId;
   /** The AI controller this player returns to whenever the human lets go of it. */
   readonly defaultController: IPlayerController;
 }
@@ -28,6 +31,7 @@ export class Player {
   readonly side: TeamSide;
   readonly identity: PlayerIdentity;
   readonly attributes: PlayerAttributes;
+  readonly playStyle: PlayStyleId;
 
   private readonly movement = new PlayerMovement();
   private readonly staminaComponent = new Stamina();
@@ -42,6 +46,7 @@ export class Player {
     this.side = params.side;
     this.identity = params.identity;
     this.attributes = params.attributes;
+    this.playStyle = params.playStyle ?? 'custom';
     this.defaultController = params.defaultController;
     this.activeController = params.defaultController;
     this.activeController.onAttach(this.id);

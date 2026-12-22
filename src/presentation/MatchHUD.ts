@@ -36,6 +36,7 @@ interface BannerRequest {
 const TECHNIQUE_NAMES: Readonly<Record<Technique, string>> = {
   finesse: '감아차기',
   weakFoot: '약발',
+  synergy: '콤비 플레이',
   chip: '칩슛',
   driven: '드리븐 패스',
   loftedThrough: '로빙 스루',

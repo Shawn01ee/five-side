@@ -1,3 +1,4 @@
+import { traitOf } from '../../domain/rules/PlayStyleTraits';
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { Player } from '../../domain/entities/Player';
 import { Vec3, clamp, lerp, type ReadonlyVec2 } from '../../domain/math/Vec';
@@ -94,6 +95,7 @@ export class ShootingSystem {
       errorDeg += cfg.weakFootErrorDeg * penalty;
       speed *= 1 - cfg.weakFootPaceLoss * penalty;
     }
+    errorDeg *= traitOf(shooter.playStyle).shotError;
     if (style === 'finesse') errorDeg *= cfg.finesseErrorFactor;
     if (aerial === 'overhead') {
       speed *= air.overhead.shotSpeedFactor;

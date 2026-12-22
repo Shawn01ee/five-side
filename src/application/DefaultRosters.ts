@@ -8,7 +8,7 @@ import type { PlayerRole } from '../domain/models/Types';
  * the game. The team editor replaces them with the user's friends.
  */
 
-const player = (
+export const player = (
   name: string,
   nickname: string,
   shirtNumber: number,
@@ -28,6 +28,7 @@ const player = (
     hairColor: look.hairColor,
     preferredFoot: look.foot ?? 'right',
     attributes: a.toValues(),
+    playStyle: preset,
   };
 };
 

@@ -1,3 +1,4 @@
+import { passSynergy, traitOf } from '../../domain/rules/PlayStyleTraits';
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { Player } from '../../domain/entities/Player';
 import { Vec2, Vec3, clamp, type ReadonlyVec2 } from '../../domain/math/Vec';
@@ -202,6 +203,15 @@ export class PassingSystem {
     else if (usesWeakFoot(passer.facing, dx, dz, passer.identity.preferredFoot, (this.cfg.weakFootAngleDeg * Math.PI) / 180)) {
       if (passer.isHumanControlled) this.world.events.publish('TechniqueUsed', { playerId: passer.id, technique: 'weakFoot' });
       errorDeg += this.cfg.weakFootErrorDeg * weakFootPenalty(passer.attributes.weakFoot01);
+    }
+    // Play style: his own trait, and the synergy with the team-mate he is playing it to.
+    errorDeg *= traitOf(passer.playStyle).passError;
+    if (plan.receiverId !== null) {
+      const link = passSynergy(passer.playStyle, this.world.player(plan.receiverId).playStyle);
+      if (link) {
+        errorDeg *= link.factor;
+        if (passer.isHumanControlled) events.publish('TechniqueUsed', { playerId: passer.id, technique: 'synergy' });
+      }
     }
     errorDeg *= this.world.aimErrorScale(passer); // difficulty
     heading += ((errorDeg * Math.PI) / 180) * rng.gaussian() * 0.6;

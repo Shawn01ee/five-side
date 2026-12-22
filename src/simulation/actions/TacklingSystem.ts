@@ -1,3 +1,4 @@
+import { traitOf } from '../../domain/rules/PlayStyleTraits';
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { Player } from '../../domain/entities/Player';
 import { Vec3, clamp, type ReadonlyVec2 } from '../../domain/math/Vec';
@@ -88,7 +89,7 @@ export class TacklingSystem {
       // Mid-roulette his body is between the ball and the tackle.
       const spinning = owner.action.kind === 'skill' && owner.action.skillMove === 'roulette' ? GameplayConfig.skills.rouletteProtection : 0;
       const chance = clamp(
-        this.cfg.baseChance + 0.5 * tackler.attributes.defending01 - 0.35 * owner.attributes.dribbling01 + (slide ? 0.08 : 0) - (behind ? 0.25 : 0) - momentum - tight + phaseMod - spinning,
+        this.cfg.baseChance + 0.5 * tackler.attributes.defending01 - 0.35 * owner.attributes.dribbling01 + traitOf(tackler.playStyle).tackleWin - traitOf(owner.playStyle).tackleResist + (slide ? 0.08 : 0) - (behind ? 0.25 : 0) - momentum - tight + phaseMod - spinning,
         0.1,
         0.85,
       );
