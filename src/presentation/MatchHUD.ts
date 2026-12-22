@@ -70,6 +70,9 @@ export class MatchHUD {
   private readonly clockHalf = el('span');
   private readonly clockTime = el('span', 'clk');
   private readonly scores: Record<TeamSide, HTMLSpanElement> = { home: el('span'), away: el('span') };
+  /** Per team: accumulated fouls this half, and a man-short marker. */
+  private readonly foulCells: Record<TeamSide, HTMLTableCellElement> = { home: el('td', 'fl'), away: el('td', 'fl') };
+  private lastFouls = '';
   private readonly youTags: Record<TeamSide, HTMLElement> = { home: el('span', 'you', 'YOU'), away: el('span', 'you', 'YOU') };
   private readonly tag = el('div', 'ptag');
   private readonly tech = el('div', 'tech');
@@ -109,7 +112,7 @@ export class MatchHUD {
       const pt = el('td', 'pt');
       this.scores[side].textContent = '0';
       pt.append(this.scores[side]);
-      tr.append(chip, nm, pt);
+      tr.append(chip, nm, this.foulCells[side], pt);
       table.append(tr);
     }
     sb.append(head, table);
@@ -187,9 +190,18 @@ export class MatchHUD {
       events.on('TackleWon', (e) => this.show({ text: 'TACKLE!', sub: name(e.tacklerId), seconds: 1.1, priority: 1 })),
       events.on('FoulCalled', (e) => {
         const reason = e.reason === 'fromBehind' ? '뒤에서 걸기' : e.reason === 'dangerousSlide' ? '위험한 슬라이딩' : '늦은 태클';
-        const text = e.restart === 'penalty' ? '페널티킥' : '직접 프리킥';
-        this.show({ text, sub: `${reason} · ${name(e.tacklerId)}`, seconds: 2.2, priority: 2 });
+        const text = e.restart === 'penalty' ? '페널티킥' : e.tenMetre ? '10 m 프리킥' : '직접 프리킥';
+        const count = e.tenMetre ? ` · 누적 파울 ${e.fouls}` : '';
+        const late = e.afterAdvantage ? '어드밴티지 취소 · ' : '';
+        this.show({ text, sub: `${late}${reason} · ${name(e.tacklerId)}${count}`, seconds: 2.2, priority: 2 });
       }),
+      events.on('AdvantagePlayed', () => this.show({ text: '어드밴티지', sub: '계속 진행', seconds: 1.4, priority: 1 })),
+      events.on('CardShown', (e) => {
+        const text = e.color === 'red' ? '🟥 레드카드' : '🟨 옐로카드';
+        const sub = e.secondYellow ? `${name(e.playerId)} · 경고 누적 퇴장` : name(e.playerId);
+        this.show({ text, sub, seconds: 2.4, priority: 3 });
+      }),
+      events.on('PlayerReturned', (e) => this.show({ text: '인원 복귀', sub: name(e.playerId), seconds: 1.4, priority: 1 })),
       events.on('BallOutOfPlay', (e) => {
         const label = e.restart === 'corner' ? 'CORNER' : e.restart === 'kickIn' ? 'KICK IN' : 'GOAL CLEARANCE';
         this.show({ text: label, sub: this.ctx.teams[e.side].abbreviation, seconds: 1.3, priority: 1 });
@@ -231,6 +243,17 @@ export class MatchHUD {
       this.scores.away.textContent = String(s.score.away);
       this.youTags.home.classList.toggle('hidden', s.humanSide !== 'home');
       this.youTags.away.classList.toggle('hidden', s.humanSide !== 'away');
+    }
+    const foulKey = `${s.fouls.home}-${s.fouls.away}-${s.players.filter((p) => p.sentOff).map((p) => p.side[0]).join('')}`;
+    if (foulKey !== this.lastFouls) {
+      this.lastFouls = foulKey;
+      for (const side of ['home', 'away'] as const) {
+        const short = s.players.filter((p) => p.side === side && p.sentOff).length;
+        const cell = this.foulCells[side];
+        cell.textContent = `파울 ${s.fouls[side]}${short > 0 ? ` · −${short}` : ''}`;
+        // The next foul is already a 10 m kick.
+        cell.classList.toggle('hot', s.fouls[side] >= GameplayConfig.discipline.foulsAllowed);
+      }
     }
     const clock = this.ctx.clock();
     if (this.clockHalf.textContent !== clock.half) this.clockHalf.textContent = clock.half;

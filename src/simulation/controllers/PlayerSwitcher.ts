@@ -58,7 +58,7 @@ export class PlayerSwitcher {
     let best: PlayerId | null = null;
     let bestScore = Infinity;
     for (const p of snapshot.players) {
-      if (p.side !== this.humanSide || p.isGoalkeeper) continue;
+      if (p.side !== this.humanSide || p.isGoalkeeper || p.sentOff) continue;
       if (excludeCurrent && p.id === this._controlledId) continue;
       const t = findInterception(p, ball, 6.6).time;
       const goalSide = (p.x - ball.x) * ownGoalSign > 0 ? -0.25 : 0.15;

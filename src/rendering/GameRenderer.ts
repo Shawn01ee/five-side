@@ -221,7 +221,10 @@ export class GameRenderer {
   /** Draws one frame from two snapshots and the interpolation factor. */
   render(prev: MatchSnapshot, curr: MatchSnapshot, alpha: number, dt: number, snapCamera = false): void {
     this.ball.update(prev, curr, alpha);
-    for (const view of this.players) view.update(prev, curr, alpha, dt, this.ball.rendered);
+    for (const view of this.players) {
+      view.update(prev, curr, alpha, dt, this.ball.rendered);
+      view.rig.root.visible = !curr.players[view.playerId]?.sentOff;
+    }
     this.goals.update(dt);
     this.crowd.update(dt);
 

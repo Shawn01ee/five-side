@@ -35,6 +35,7 @@ export class Player {
   private readonly defaultController: IPlayerController;
   private activeController: IPlayerController;
   private _sprinting = false;
+  private _sentOff = false;
 
   constructor(params: PlayerParams) {
     this.id = params.id;
@@ -127,6 +128,22 @@ export class Player {
     this.movement.teleport(x, z, facing);
     this.actions.cancel();
     this._sprinting = false;
+  }
+
+  /** Shown a red card: out of the match, waiting at (x, z) beyond the boards, in no contest. */
+  get sentOff(): boolean {
+    return this._sentOff;
+  }
+
+  sendOff(x: number, z: number): void {
+    this._sentOff = true;
+    this.placeAt(x, z, 0);
+    this.restoreDefaultController();
+  }
+
+  /** Back on: no longer sent off (the caller places him on the pitch). */
+  returnToPlay(): void {
+    this._sentOff = false;
   }
 
   // --- stamina ----------------------------------------------------------------

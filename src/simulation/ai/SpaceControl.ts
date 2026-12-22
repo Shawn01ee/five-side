@@ -47,6 +47,7 @@ export class SpaceControl {
     this.tHome.fill(Infinity);
     this.tAway.fill(Infinity);
     for (const p of s.players) {
+      if (p.sentOff) continue;
       const speed = p.isGoalkeeper ? KEEPER_SPEED : OUTFIELD_SPEED;
       const t = p.side === 'home' ? this.tHome : this.tAway;
       for (let r = 0; r < this.rows; r++) {

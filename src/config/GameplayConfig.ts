@@ -340,6 +340,20 @@ export const GameplayConfig = {
     },
   },
 
+  /** Accumulated fouls, cards and advantage (the match clock runs 20 display minutes in 180 s). */
+  discipline: {
+    /** Fouls a team may commit per half before the next one is a direct kick from the second penalty mark. */
+    foulsAllowed: 5,
+    /** A player's repeated fouls: the 3rd earns a yellow card. */
+    persistentFouls: 3,
+    /** A sent-off player's team is a player short for this long (clock seconds) or until it concedes. */
+    redCardSeconds: 60,
+    /** After a foul the fouled team keeps the ball: play on this long before the foul is called back. */
+    advantageSeconds: 2.4,
+    /** Where a sent-off player waits, beyond the boards (never in any contest or camera shot). */
+    parkingZ: 30,
+  },
+
   goalkeeper: {
     reactionDelayMax: 0.32,
     reactionDelayMin: 0.14,
@@ -411,7 +425,8 @@ export const GameplayConfig = {
     outOfPlayDelay: 0.9,
     kickOffAIDelay: 0.9,
     setPieceAIDelay: 0.75,
-    restartExclusionRadius: 3.5,
+    /** Corner, kick-in and goal-clearance: opponents stay 5 m away (futsal law), as for free kicks. */
+    restartExclusionRadius: 5,
     foulRestartExclusionRadius: 5,
     halfTimeDuration: 4.0,
   },

@@ -16,6 +16,8 @@ export interface RestartInfo {
   readonly side: TeamSide;
   readonly spotX: number;
   readonly spotZ: number;
+  /** A free kick from the second penalty mark: no wall, only the keeper defends (accumulated fouls). */
+  readonly tenMetre?: boolean;
 }
 
 export type MatchTransition = 'goalCelebrationOver' | 'halfTimeReached' | 'secondHalfStart' | 'fullTimeReached';
@@ -136,11 +138,11 @@ export class Match {
     return true;
   }
 
-  awardRestart(type: Exclude<RestartType, 'kickOff'>, side: TeamSide, spotX: number, spotZ: number): boolean {
+  awardRestart(type: Exclude<RestartType, 'kickOff'>, side: TeamSide, spotX: number, spotZ: number, tenMetre = false): boolean {
     if (this._phase !== 'inPlay') return false;
     this._phase = type;
     this.phaseTime = 0;
-    this._restart = { type, side, spotX, spotZ };
+    this._restart = tenMetre ? { type, side, spotX, spotZ, tenMetre } : { type, side, spotX, spotZ };
     return true;
   }
 

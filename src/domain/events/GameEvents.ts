@@ -1,4 +1,4 @@
-import type { TackleFoulReason, TeamSide } from '../models/Types';
+import type { CardColor, TackleFoulReason, TeamSide } from '../models/Types';
 import type { RestartType, PossessionStateId, KickKind } from '../models/MatchSnapshot';
 
 /** Named techniques the HUD can call out when the user performs them. */
@@ -44,7 +44,23 @@ export interface GameEventMap {
   BallHitPost: { readonly speed: number; readonly crossbar: boolean };
   NetImpact: { readonly goalSign: 1 | -1; readonly x: number; readonly y: number; readonly z: number; readonly speed: number };
   BallOutOfPlay: { readonly restart: RestartType; readonly side: TeamSide };
-  FoulCalled: { readonly tacklerId: number; readonly victimId: number; readonly reason: TackleFoulReason; readonly restart: 'freeKick' | 'penalty' };
+  FoulCalled: {
+    readonly tacklerId: number;
+    readonly victimId: number;
+    readonly reason: TackleFoulReason;
+    readonly restart: 'freeKick' | 'penalty';
+    /** The offender's team's fouls this half, this one included. */
+    readonly fouls: number;
+    /** A direct kick from the second penalty mark (the team is past its allowed fouls). */
+    readonly tenMetre: boolean;
+    /** The whistle came after a spell of advantage that did not pay off. */
+    readonly afterAdvantage: boolean;
+  };
+  /** The fouled team keeps the ball: play goes on (the foul is called back if it loses it). */
+  AdvantagePlayed: { readonly tacklerId: number; readonly victimId: number };
+  CardShown: { readonly playerId: number; readonly side: TeamSide; readonly color: CardColor; readonly secondYellow: boolean };
+  /** A sent-off player's team is back to full strength. */
+  PlayerReturned: { readonly playerId: number; readonly side: TeamSide };
   TackleWon: { readonly tacklerId: number; readonly victimId: number; readonly slide: boolean };
   KickOffTaken: { readonly side: TeamSide };
   HalfTimeReached: { readonly score: ScoreLine };

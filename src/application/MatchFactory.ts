@@ -24,6 +24,7 @@ import { PassingSystem } from '../simulation/actions/PassingSystem';
 import { PossessionManager } from '../simulation/actions/PossessionManager';
 import { ShootingSystem } from '../simulation/actions/ShootingSystem';
 import { TacklingSystem } from '../simulation/actions/TacklingSystem';
+import { DisciplineSystem } from '../simulation/DisciplineSystem';
 import { FormationSystem } from '../simulation/ai/FormationSystem';
 import { TeamTactics } from '../simulation/ai/TeamTactics';
 import { AIController, type AiTuning } from '../simulation/controllers/AIController';
@@ -142,6 +143,7 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
     dribbling,
     ballControl: new BallControlSystem(world, dribbling),
     tackling: new TacklingSystem(world, undefined, dribbling),
+    discipline: new DisciplineSystem(world),
     goalkeeperSaves: new GoalkeeperSaveSystem(world),
     actions: new ActionResolver(world, passing, shooting, dribbling),
     tactics,

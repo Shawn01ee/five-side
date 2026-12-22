@@ -6,8 +6,7 @@ import { otherSide, type AttackDirection, type TeamSide } from '../models/Types'
 /**
  * Futsal-inspired rules for a 40 × 20 m pitch.
  *
- * Simplifications (documented in DEVELOPMENT.md): no offside; no accumulated fouls,
- * cards or substitutions; the goalkeeper restarts with a throw for goal clearances.
+ * Simplifications (documented in DEVELOPMENT.md): no offside; no substitutions; the goalkeeper restarts with a throw for goal clearances.
  *
  * Boundary decisions use the swept ball path between two simulation steps, so a fast
  * ball can never skip over a line between frames.
@@ -15,11 +14,18 @@ import { otherSide, type AttackDirection, type TeamSide } from '../models/Types'
 export class FutsalRules implements IMatchRules {
   constructor(private readonly pitch: PitchGeometry) {}
 
-  evaluateTackleFoul(offenderSide: TeamSide, ownGoalSign: AttackDirection, spot: ReadonlyVec2): TackleRestart {
+  evaluateTackleFoul(offenderSide: TeamSide, ownGoalSign: AttackDirection, spot: ReadonlyVec2, accumulated = false): TackleRestart {
     const side = otherSide(offenderSide);
     const at = this.pitch.clampToPlayable(spot.x, spot.z, 0);
     if (this.pitch.isInPenaltyArea(at, ownGoalSign)) {
       return { type: 'penalty', side, spotX: ownGoalSign * (this.pitch.halfLength - this.pitch.penaltyMarkDistance), spotZ: 0 };
+    }
+    if (accumulated) {
+      // From the 6th foul: a direct kick from the second penalty mark, or from the spot of the
+      // foul when that is nearer the goal. Only the keeper may defend it.
+      const mark = this.pitch.halfLength - this.pitch.secondPenaltyMarkDistance;
+      if (at.x * ownGoalSign < mark) return { type: 'freeKick', side, spotX: ownGoalSign * mark, spotZ: 0, tenMetre: true };
+      return { type: 'freeKick', side, spotX: at.x, spotZ: at.z, tenMetre: true };
     }
     return { type: 'freeKick', side, spotX: at.x, spotZ: at.z };
   }

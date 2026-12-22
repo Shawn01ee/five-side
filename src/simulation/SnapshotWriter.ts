@@ -20,6 +20,8 @@ export interface SnapshotExtras {
   readonly touches?: TouchTimeline;
   /** The owner's control phase. */
   readonly control?: ControlPhaseSource;
+  /** Fouls committed this half, per team. */
+  readonly fouls?: Readonly<Record<TeamSide, number>>;
   /** Each team's phase of play. */
   readonly tactics?: Readonly<Record<TeamSide, { readonly phase: TacticalPhase }>>;
 }
@@ -62,6 +64,7 @@ export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, m
     s.diveHeight = a.height;
     s.hasBall = possession.isOwner(p.id);
     s.isHumanControlled = p.isHumanControlled;
+    s.sentOff = p.sentOff;
     const touches = extras.touches;
     s.touchIn = touches && s.hasBall ? touches.nextTouchAt(p.id) - extras.time : 99;
     s.sinceTouch = touches ? extras.time - touches.lastTouchAt(p.id) : 99;
@@ -98,6 +101,7 @@ export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, m
   out.restart.spotZ = r ? r.spotZ : 0;
   out.restart.takerId = extras.takerId;
   out.restart.takerReady = extras.takerReady;
+  out.restart.tenMetre = r?.tenMetre === true;
 
   out.controlledPlayerId = extras.controlledId;
   out.humanSide = extras.humanSide;
@@ -105,6 +109,8 @@ export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, m
   out.passPreviewId = extras.passPreviewId ?? null;
   out.oneTouch = extras.oneTouch ?? null;
   writeLanding(out, world);
+  out.fouls.home = extras.fouls?.home ?? 0;
+  out.fouls.away = extras.fouls?.away ?? 0;
   out.tactics.home = extras.tactics?.home.phase ?? 'stoppage';
   out.tactics.away = extras.tactics?.away.phase ?? 'stoppage';
 };

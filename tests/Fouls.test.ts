@@ -93,7 +93,9 @@ describe('Foul restarts in a match', () => {
     for (const human of [true, false]) {
       const { rt, fouls, tackler, victim } = playFoul(-4, human);
       const { coordinator, world } = rt;
-      expect(fouls).toEqual([{ tacklerId: tackler.id, victimId: victim.id, reason: 'fromBehind', restart: 'freeKick' }]);
+      expect(fouls).toEqual([
+        { tacklerId: tackler.id, victimId: victim.id, reason: 'fromBehind', restart: 'freeKick', fouls: 1, tenMetre: false, afterAdvantage: false },
+      ]);
       expect(cuesForEvent({ name: 'FoulCalled', payload: fouls[0]! })[0]?.kind).toBe('whistle');
       expect(coordinator.match.restart).toMatchObject({ type: 'freeKick', side: 'away', spotX: -4 });
       expect(world.ball.speed).toBe(0);

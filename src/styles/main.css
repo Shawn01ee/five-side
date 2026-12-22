@@ -1097,6 +1097,19 @@ details.howto summary {
   vertical-align: 2px;
 }
 
+.sb .fl {
+  padding: 0 6px;
+  font: 400 11px var(--hangul);
+  white-space: nowrap;
+  color: var(--chalk);
+  opacity: 0.8;
+}
+
+.sb .fl.hot {
+  color: #ffd23f;
+  opacity: 1;
+}
+
 .sb .pt {
   width: 44px;
   padding: 0 6px 0 4px;

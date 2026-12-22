@@ -4,14 +4,18 @@ import type { IMatchRules } from '../domain/interfaces/IMatchRules';
 import type { IRandom } from '../domain/math/SeededRandom';
 import { Vec3 } from '../domain/math/Vec';
 import { createMatchSnapshot, type MatchSnapshot, type MatchSnapshotState } from '../domain/models/MatchSnapshot';
+import type { Player } from '../domain/entities/Player';
 import type { PlayerCommand } from '../domain/models/PlayerCommand';
-import { otherSide, type CelebrationStyle, type PlayerId, type TeamSide } from '../domain/models/Types';
+import { otherSide, type CelebrationStyle, type PlayerId, type TackleFoulReason, type TeamSide } from '../domain/models/Types';
+import type { TackleRestart } from '../domain/interfaces/IMatchRules';
+import { GameplayConfig } from '../config/GameplayConfig';
 import type { ActionResolver } from '../simulation/actions/ActionResolver';
 import type { BallControlSystem } from '../simulation/actions/BallControlSystem';
 import type { DribblingSystem } from '../simulation/actions/DribblingSystem';
 import type { GoalkeeperSaveSystem } from '../simulation/actions/GoalkeeperSaveSystem';
 import type { TackleFoul, TacklingSystem } from '../simulation/actions/TacklingSystem';
 import type { TeamTactics } from '../simulation/ai/TeamTactics';
+import type { DisciplineSystem } from '../simulation/DisciplineSystem';
 import type { HumanController } from '../simulation/controllers/HumanController';
 import type { PlayerSwitcher } from '../simulation/controllers/PlayerSwitcher';
 import type { MovementSystem } from '../simulation/movement/MovementSystem';
@@ -35,6 +39,7 @@ export interface MatchSystems {
   readonly dribbling: DribblingSystem;
   readonly ballControl: BallControlSystem;
   readonly tackling: TacklingSystem;
+  readonly discipline: DisciplineSystem;
   readonly goalkeeperSaves: GoalkeeperSaveSystem;
   readonly actions: ActionResolver;
   readonly tactics: Readonly<Record<TeamSide, TeamTactics>>;
@@ -42,6 +47,17 @@ export interface MatchSystems {
   readonly switcher: PlayerSwitcher;
   readonly human: HumanController | null;
   readonly stats: MatchStats;
+}
+
+interface PendingAdvantage {
+  readonly tacklerId: PlayerId;
+  readonly victimId: PlayerId;
+  readonly victimSide: TeamSide;
+  readonly reason: TackleFoulReason;
+  readonly spot: { x: number; z: number };
+  readonly decision: TackleRestart;
+  readonly fouls: number;
+  readonly until: number;
 }
 
 /** Seconds of reach-time advantage another defender needs before control auto-switches. */
@@ -74,6 +90,7 @@ export class MatchCoordinator {
   private readonly perceive = (delay: number): MatchSnapshot => this.perception.view(this.time, delay) ?? this.current;
   private keeperRushing = false;
   private penaltyShotUntil = 0;
+  private advantage: PendingAdvantage | null = null;
   private lastCelebration: CelebrationStyle | null = null;
 
   constructor(private readonly sys: MatchSystems) {
@@ -139,6 +156,8 @@ export class MatchCoordinator {
     this.sys.tactics.home.reset();
     this.sys.tactics.away.reset();
     this.sys.restarts.reset();
+    this.sys.discipline.reset();
+    this.advantage = null;
     this.sys.stats.reset();
     this.sys.events.clear();
     this.lastTeamInPossession = null;
@@ -202,6 +221,10 @@ export class MatchCoordinator {
       .add(
         system('controllers', (c) => {
           for (const p of world.players) {
+            if (p.sentOff) {
+              this.commands[p.id]?.reset();
+              continue;
+            }
             const self = c.snapshot.players[p.id]!;
             this.commands[p.id] = p.decide({ snapshot: c.snapshot, self, dt: c.dt, time: c.time, perceive: this.perceive });
           }
@@ -227,8 +250,9 @@ export class MatchCoordinator {
         }),
       )
       .add(system('ball', (c) => this.updateBall(c.dt, c.time)))
-      .add(system('rules', () => this.applyRules()))
+      .add(system('rules', (c) => { this.applyRules(); this.resolveAdvantage(c.time); }))
       .add(system('clock', (c) => this.advanceMatch(c.dt)))
+      .add(system('discipline', (c) => this.updateDiscipline(c.dt, c.time)))
       .add(
         system('restarts', (c) => {
           const wasReady = this.sys.restarts.ready;
@@ -330,11 +354,9 @@ export class MatchCoordinator {
         if (possession.state === 'controlled') this.sys.ballControl.updateContest(owner, this.commands, time);
       }
       for (const p of world.players) {
+        if (p.sentOff) continue;
         const foul = this.sys.tackling.update(p, time, dt);
-        if (foul) {
-          this.awardTackleFoul(p.id, foul);
-          return;
-        }
+        if (foul && this.awardTackleFoul(p.id, foul, time)) return;
       }
       for (const p of world.players) if (p.isGoalkeeper) this.sys.goalkeeperSaves.update(p, time);
       const state = possession.state;
@@ -359,17 +381,121 @@ export class MatchCoordinator {
     }
   }
 
-  private awardTackleFoul(tacklerId: PlayerId, foul: TackleFoul): void {
-    const { world, match, rules, events, restarts } = this.sys;
-    const offenderSide = world.player(tacklerId).side;
-    const decision = rules.evaluateTackleFoul(offenderSide, world.ownGoalSign(offenderSide), foul.spot);
-    if (!match.awardRestart(decision.type, decision.side, decision.spotX, decision.spotZ)) return;
+  /**
+   * A foul is called. The offender's team's count and any card are settled at once; then
+   * either play stops for the kick, or, if the fouled team keeps a useful ball, play goes
+   * on for `advantageSeconds` and the foul is called back if that team loses the ball.
+   * Returns true when play stopped.
+   */
+  private awardTackleFoul(tacklerId: PlayerId, foul: TackleFoul, time: number): boolean {
+    const { world, match, rules, events, discipline } = this.sys;
+    if (match.phase !== 'inPlay') return false;
+    this.advantage = null;
+    const offender = world.player(tacklerId);
+    // One tackle is one foul: the slide ends here even when play goes on.
+    offender.cancelAction();
+    const record = discipline.record(offender, foul.severity);
+    if (record.card) {
+      events.publish('CardShown', { playerId: tacklerId, side: offender.side, color: record.card, secondYellow: record.secondYellow });
+      if (record.card === 'red') this.afterSendOff(tacklerId);
+    }
+    const decision = rules.evaluateTackleFoul(offender.side, world.ownGoalSign(offender.side), foul.spot, record.accumulated);
+    const pending: PendingAdvantage = {
+      tacklerId,
+      victimId: foul.victim.id,
+      victimSide: foul.victim.side,
+      reason: foul.reason,
+      spot: { x: foul.spot.x, z: foul.spot.z },
+      decision,
+      fouls: record.fouls,
+      until: time + GameplayConfig.discipline.advantageSeconds,
+    };
+    if (record.card !== 'red' && this.advantageWorthIt(pending)) {
+      this.advantage = pending;
+      events.publish('AdvantagePlayed', { tacklerId, victimId: foul.victim.id });
+      return false;
+    }
+    return this.stopForFoul(pending, false);
+  }
 
+  /** Whistle: the ball goes dead at the spot of the foul and the kick is set up. */
+  private stopForFoul(f: PendingAdvantage, afterAdvantage: boolean): boolean {
+    const { world, match, events, restarts } = this.sys;
+    const d = f.decision;
+    if (!match.awardRestart(d.type, d.side, d.spotX, d.spotZ, d.tenMetre === true)) return false;
     for (const player of world.players) player.cancelAction();
     world.possession.loseControl();
-    world.ball.placeAt(foul.spot.x, foul.spot.z);
+    world.ball.placeAt(f.spot.x, f.spot.z);
     restarts.beginSetPiece();
-    events.publish('FoulCalled', { tacklerId, victimId: foul.victim.id, reason: foul.reason, restart: decision.type });
+    events.publish('FoulCalled', {
+      tacklerId: f.tacklerId,
+      victimId: f.victimId,
+      reason: f.reason,
+      restart: d.type,
+      fouls: f.fouls,
+      tenMetre: d.tenMetre === true,
+      afterAdvantage,
+    });
+    return true;
+  }
+
+  /** Advantage only when the fouled side already has the ball, clear of defenders, and the foul is an ordinary kick. */
+  private advantageWorthIt(f: PendingAdvantage): boolean {
+    if (f.decision.type !== 'freeKick' || f.decision.tenMetre) return false;
+    const { world } = this.sys;
+    const poss = world.possession;
+    if (poss.state !== 'controlled' || poss.ownerId === null || poss.ownerSide !== f.victimSide) return false;
+    const owner = world.player(poss.ownerId);
+    const dir = world.attackDirection(f.victimSide);
+    if (owner.position.x * dir < -4) return false;
+    for (const o of world.players) {
+      if (o.side === f.victimSide || o.sentOff || o.isGoalkeeper || o.id === f.tacklerId) continue;
+      if (Math.hypot(o.position.x - owner.position.x, o.position.z - owner.position.z) < 2.2) return false;
+    }
+    return true;
+  }
+
+  /** Each step while an advantage runs: call the foul back if the fouled team has lost the ball. */
+  private resolveAdvantage(time: number): void {
+    const f = this.advantage;
+    if (!f) return;
+    const { match, world } = this.sys;
+    if (match.phase !== 'inPlay') {
+      this.advantage = null;
+      return;
+    }
+    const poss = world.possession;
+    const lost =
+      (poss.state === 'controlled' && poss.ownerSide !== f.victimSide) ||
+      (poss.state === 'gkHeld' && poss.ownerSide !== f.victimSide) ||
+      poss.lastTouchSide === otherSide(f.victimSide);
+    if (lost) {
+      this.advantage = null;
+      this.stopForFoul(f, true);
+    } else if (time >= f.until) {
+      this.advantage = null;
+    }
+  }
+
+  /** A red card: the human steps over to a team-mate if it was his player. */
+  private afterSendOff(playerId: PlayerId): void {
+    const { switcher } = this.sys;
+    if (switcher.controlledId !== playerId) return;
+    const next = switcher.chooseDefender(this.current, null, true);
+    if (next !== null) switcher.switchTo(next);
+  }
+
+  private updateDiscipline(dt: number, time: number): void {
+    void time;
+    for (const p of this.sys.discipline.update(dt, this.sys.match.isClockRunning)) this.bringBack(p);
+  }
+
+  /** A sent-off player's team is at full strength again: he steps on at the halfway line. */
+  private bringBack(p: Player): void {
+    const { world, events } = this.sys;
+    const z = (p.side === 'home' ? 1 : -1) * (world.pitch.halfWidth - 0.3);
+    p.placeAt(0, z, p.side === 'home' ? -Math.PI / 2 : Math.PI / 2);
+    events.publish('PlayerReturned', { playerId: p.id, side: p.side });
   }
 
   private applyRules(): void {
@@ -398,6 +524,9 @@ export class MatchCoordinator {
           score: { home: match.score.home, away: match.score.away },
         });
         if (scorerId !== null && !ownGoal) this.celebrateGoal(scorerId);
+        this.advantage = null;
+        // The side that conceded gets its sent-off player back.
+        for (const p of this.sys.discipline.onGoal(decision.scoringSide)) this.bringBack(p);
       }
       return;
     }
@@ -458,6 +587,7 @@ export class MatchCoordinator {
         events.publish('HalfTimeReached', { score });
         break;
       case 'secondHalfStart':
+        this.sys.discipline.newHalf();
         world.home.switchEnds();
         world.away.switchEnds();
         for (const p of world.players) p.refillStamina();
@@ -558,6 +688,7 @@ export class MatchCoordinator {
       touches: this.sys.dribbling,
       control: this.sys.dribbling,
       tactics: this.sys.tactics,
+      fouls: this.sys.discipline.count,
       passPreviewId: human?.passPreviewId ?? null,
       oneTouch: human?.oneTouchReady ?? null,
     });

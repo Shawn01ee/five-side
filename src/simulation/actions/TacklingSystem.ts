@@ -1,7 +1,7 @@
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { Player } from '../../domain/entities/Player';
 import { Vec3, clamp, type ReadonlyVec2 } from '../../domain/math/Vec';
-import type { TackleFoulReason } from '../../domain/models/Types';
+import type { FoulSeverity, TackleFoulReason } from '../../domain/models/Types';
 import type { SimulationWorld } from '../SimulationWorld';
 import type { ControlPhaseSource } from './DribblingSystem';
 
@@ -9,6 +9,8 @@ export interface TackleFoul {
   readonly victim: Player;
   readonly spot: ReadonlyVec2;
   readonly reason: TackleFoulReason;
+  /** A card follows `reckless` (yellow) and `violent` (red). */
+  readonly severity: FoulSeverity;
 }
 
 /** First overlap on a moving relative segment, expressed as a fraction of the step. */
@@ -130,7 +132,15 @@ export class TacklingSystem {
       const spot = { x: victim.position.x - victim.velocity.x * dt * (1 - hit), z: victim.position.z - victim.velocity.z * dt * (1 - hit) };
       if (!pitch.isOnPitch(spot)) continue;
       earliest = hit;
-      decision = { victim, spot, reason: behind ? 'fromBehind' : dangerous ? 'dangerousSlide' : 'lateContact' };
+      // A slide from behind at full tilt is violent (red); any other dangerous or from-behind
+      // tackle is reckless (yellow); a standing tackle, however late, is an ordinary foul.
+      const violent = slide && behind && closing >= foul.excessiveSlideSpeed;
+      decision = {
+        victim,
+        spot,
+        reason: behind ? 'fromBehind' : dangerous ? 'dangerousSlide' : 'lateContact',
+        severity: violent ? 'violent' : slide && (dangerous || behind) ? 'reckless' : 'minor',
+      };
     }
     if (ballTime !== Infinity) this.ballPlayed[tackler.id] = 1;
     return decision;

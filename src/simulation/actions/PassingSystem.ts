@@ -44,13 +44,13 @@ export const evaluatePassOptions = (q: PassQuery, cfg: PassingTuning = GameplayC
   const { snapshot, passer, aim, style } = q;
   const w = cfg.weights;
   const a2 = cfg.aimedWeights;
-  const opponents = snapshot.players.filter((p) => p.side !== passer.side);
+  const opponents = snapshot.players.filter((p) => p.side !== passer.side && !p.sentOff);
   const facingX = Math.cos(passer.facing);
   const facingZ = Math.sin(passer.facing);
   let best: PassPlan | null = null;
 
   for (const mate of snapshot.players) {
-    if (mate.side !== passer.side || mate.id === passer.id) continue;
+    if (mate.side !== passer.side || mate.id === passer.id || mate.sentOff) continue;
     if (q.onlyId !== undefined && mate.id !== q.onlyId) continue;
     const dist = Math.hypot(mate.x - passer.x, mate.z - passer.z);
     if (q.onlyId === undefined && (dist < 2 || dist > cfg.maxDistance)) continue;
