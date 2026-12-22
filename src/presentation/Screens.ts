@@ -7,6 +7,8 @@ import type { TeamSide } from '../domain/models/Types';
 import { ROLE_NAMES } from '../domain/rules/RosterRules';
 import type { SideStats } from '../application/MatchStats';
 import { el, hex } from './dom';
+import type { TouchSettings } from './TouchSettings';
+import { LineupPicker } from './LineupPicker';
 import { portraitImg } from './Portrait';
 
 // ---------------------------------------------------------------------------
@@ -54,9 +56,29 @@ const CONTROLS: ReadonlyArray<readonly [string, string] | string> = [
   ['M', '소리 켜기 / 끄기'],
 ];
 
+const isTouchDevice = (): boolean => document.documentElement.classList.contains('touch-device');
+
+const TOUCH_CONTROLS: typeof CONTROLS = [
+  '왼손은 이동 · 오른손은 네 버튼',
+  ['왼쪽 스틱', '방향을 정하고 움직입니다. 손을 떼면 멈춥니다.'],
+  ['버튼의 화살표', '누른 채 화살표 방향으로 밀면 다른 기술을 씁니다.'],
+  '공격',
+  ['패스', '짧은 패스 · 공이 오기 전에 누르면 논스톱 패스'],
+  ['스루', '짧게 탭하면 스루 패스 · 위로 밀면 로빙 패스'],
+  ['슛', '누른 만큼 힘을 모읍니다. 위로 밀고 놓으면 감아차기'],
+  ['대시', '누르면 달리기 · 위로 밀면 스킬 · 왼쪽으로 밀어 유지하면 볼 컨트롤'],
+  '수비',
+  ['전환 · 대시', '조작 선수 바꾸기 · 빠르게 달리기'],
+  ['태클', '탭하면 태클 · 아래로 밀면 슬라이딩'],
+  ['견제', '누르면 상대를 견제합니다. 위로 밀어 유지하면 골키퍼 전진'],
+  '골키퍼가 공을 잡았을 때',
+  ['굴리기 · 스루', '가까운 동료에게 굴리거나 달려갈 공간으로 던집니다.'],
+  ['롱킥 · 시야', '멀리 차거나 시야를 누르고 있는 동안 경기장을 넓게 봅니다.'],
+];
+
 export const controlsList = (): HTMLDListElement => {
   const dl = el('dl', 'ms-keys');
-  for (const row of CONTROLS) {
+  for (const row of isTouchDevice() ? TOUCH_CONTROLS : CONTROLS) {
     if (typeof row === 'string') {
       dl.append(el('div', 'sec', row));
     } else {
@@ -137,7 +159,7 @@ export class TitleScreen extends Screen {
     logo.append(el('div', 't-top', 'FIVE SIDE'), open, el('div', 't-sub', '5 VS 5 · NIGHT FUTSAL'));
     const foot = el('div', 't-foot');
     foot.append(el('span', '', '10 PLAYERS · 40 × 20 M · ONE BALL'), el('span', '', 'FIVE SIDE'));
-    this.root.append(el('div', 'fe-shade'), logo, el('div', 't-press', 'PRESS ENTER'), foot);
+    this.root.append(el('div', 'fe-shade'), logo, el('div', 't-press', isTouchDevice() ? '화면을 탭해 시작' : 'PRESS ENTER'), foot);
     this.root.addEventListener('click', () => this.onStart());
   }
 
@@ -186,7 +208,8 @@ export class MainMenu extends Screen {
     MENU_ITEMS.forEach(([id, title, desc], i) => {
       const b = el('button');
       b.type = 'button';
-      b.append(el('i', '', '▶'), el('b', '', title), el('small', '', desc));
+      const detail = id === 'settings' && isTouchDevice() ? '버튼 크기와 투명도, 카메라, 그래픽, 소리.' : desc;
+      b.append(el('i', '', '▶'), el('b', '', title), el('small', '', detail));
       b.addEventListener('mouseenter', () => this.highlight(i));
       b.addEventListener('click', () => {
         this.highlight(i);
@@ -252,7 +275,7 @@ export class MainMenu extends Screen {
       }
       const ul = el('ul');
       for (const [b, text] of [
-        ['5 VS 5', '골키퍼 1 + 필드 4, 포메이션은 팀 에디터에서'],
+        ['5 VS 5', '골키퍼 1 + 필드 4, 경기 전에 포메이션 선택'],
         ['40 × 20 M', '인조잔디 풋살장, 오프사이드 없음'],
         ['3분 × 2', '하프타임에 진영 교체 (준비 화면에서 변경)'],
       ] as const) {
@@ -302,6 +325,7 @@ export interface MatchChoice {
 }
 
 export class SetupScreen extends Screen {
+  private lineups!: Record<TeamSide, LineupPicker>;
   private choice: MatchChoice;
   private readonly body = el('div', 's-body');
 
@@ -310,16 +334,23 @@ export class SetupScreen extends Screen {
     private readonly teams: () => Readonly<Record<TeamSide, TeamSetup>>,
     /** The last choice (difficulty is remembered between visits). */
     private readonly initial: () => MatchChoice,
-    private readonly onStart: (choice: MatchChoice) => void,
+    private readonly onStart: (choice: MatchChoice, teams: Readonly<Record<TeamSide, TeamSetup>>) => void,
     private readonly onBack: () => void,
   ) {
-    super(parent, 'fe');
+    super(parent, 'fe su-screen');
     this.choice = initial();
-    this.root.append(el('div', 'fe-shade'), header('QUICK MATCH', onBack), this.body);
+    const head = header('QUICK MATCH', onBack);
+    head.append(el('span', 'su-hint', isTouchDevice()
+      ? '같은 팀 두 선수를 눌러 자리 교체'
+      : '같은 팀 선수 두 명을 차례로 눌러 자리를 바꾸세요.'));
+    this.root.append(el('div', 'fe-shade'), head, this.body);
   }
 
   override open(): void {
+    const teams = this.teams();
+    this.lineups = { home: new LineupPicker(teams.home), away: new LineupPicker(teams.away) };
     super.open();
+    this.root.scrollTop = 0;
     this.choice = this.initial();
     this.render();
   }
@@ -331,10 +362,19 @@ export class SetupScreen extends Screen {
       const next = DIFFICULTY_ORDER[Math.max(0, Math.min(DIFFICULTY_ORDER.length - 1, i + (code === 'ArrowUp' ? 1 : -1)))]!;
       this.update({ difficulty: next });
     } else if (code === 'ArrowLeft' || code === 'ArrowRight') this.update({ humanSide: this.choice.humanSide === 'home' ? 'away' : 'home' });
-    else if (code === 'Enter') this.onStart(this.choice);
+    else if (code === 'Enter') this.kickOff();
     else if (code === 'Escape') this.onBack();
     else return false;
     return true;
+  }
+
+  private kickOff(): void {
+    this.onStart(this.choice, { home: this.lineups.home.team, away: this.lineups.away.team });
+  }
+
+  private resetLineups(): void {
+    this.lineups.home.reset();
+    this.lineups.away.reset();
   }
 
   private update(patch: Partial<MatchChoice>): void {
@@ -343,20 +383,17 @@ export class SetupScreen extends Screen {
   }
 
   private render(): void {
-    const teams = this.teams();
     const grid = el('div', 'su-grid');
     const card = (side: TeamSide): HTMLElement => {
-      const t = teams[side];
+      const lineup = this.lineups[side];
+      const team = lineup.team;
       const you = side === this.choice.humanSide;
       const c = el('section', `su-card panel${you ? ' you' : ''}`);
-      c.addEventListener('click', () => this.update({ humanSide: side }));
-      const list = el('ol');
-      for (const p of t.players) {
-        const li = el('li');
-        li.append(el('span', 'num', String(p.shirtNumber)), el('span', 'pos', p.role.replace('_L', '').replace('_R', '')), el('span', '', p.name));
-        list.append(li);
-      }
-      c.append(el('span', 'tag', you ? 'YOU' : 'CPU'), kit(t), el('div', 'tname', t.name), list);
+      c.setAttribute('aria-label', team.name);
+      const header = btn('', () => this.update({ humanSide: side }), 'su-heading');
+      header.setAttribute('aria-pressed', String(you));
+      header.append(kit(team), el('span', 'tname', team.name), el('span', 'tag', you ? 'YOU' : 'CPU'));
+      c.append(header, lineup.root);
       return c;
     };
     const mid = el('div', 'su-mid');
@@ -378,7 +415,7 @@ export class SetupScreen extends Screen {
       return o;
     };
     const level = seg(
-      'DIFFICULTY  ↑↓',
+      isTouchDevice() ? 'DIFFICULTY' : 'DIFFICULTY  ↑↓',
       DIFFICULTY_ORDER.map((id) => [id, Difficulty[id].label] as const),
       this.choice.difficulty,
       (v) => this.update({ difficulty: v }),
@@ -391,8 +428,16 @@ export class SetupScreen extends Screen {
       seg('SESSION', [['night', 'NIGHT'], ['day', 'DAY']] as const, this.choice.session, (v) => this.update({ session: v })),
     );
     const acts = el('div', 'su-acts');
-    acts.append(btn('KICK OFF ▶', () => this.onStart(this.choice), 'btn go'));
+    acts.append(
+      btn('배치 초기화', () => this.resetLineups(), 'btn su-reset'),
+      btn('KICK OFF ▶', () => this.kickOff(), 'btn go'),
+    );
     this.body.replaceChildren(grid, opts, acts);
+    // WebKit can skip buttons during Tab navigation unless tabindex is explicit.
+    // Pitch markers already have equivalent rows and stay out of the tab order.
+    for (const button of this.root.querySelectorAll<HTMLButtonElement>('button:not([tabindex])')) {
+      button.tabIndex = 0;
+    }
   }
 }
 
@@ -401,6 +446,7 @@ export class SetupScreen extends Screen {
 // ---------------------------------------------------------------------------
 
 export interface SettingsCallbacks {
+  readonly touch?: TouchSettings;
   readonly onGraphics: (settings: GraphicsSettings) => void;
   readonly onCamera: (preset: CameraPresetId) => void;
 }
@@ -422,7 +468,11 @@ export class SettingsPanel {
    */
   constructor(initial: GraphicsSettings, camera: CameraPresetId, private readonly callbacks: SettingsCallbacks) {
     this.settings = { ...initial };
-    const root = this.root;
+    const root = callbacks.touch ? el('div', 'settings') : this.root;
+    if (callbacks.touch) {
+      this.root.className = 'touch-settings';
+      this.root.append(callbacks.touch.createPanel(), root);
+    }
     // The overall look: a render mode with the camera that suits it (both stay adjustable).
     this.look = this.select(
       root,
@@ -509,10 +559,8 @@ export class SettingsPanel {
 
 export class SettingsScreen extends Screen {
   constructor(parent: HTMLElement, panel: SettingsPanel, private readonly onBack: () => void) {
-    super(parent, 'fe');
+    super(parent, 'fe settings-screen');
     const box = el('div', 's-body panel');
-    box.style.width = 'min(620px, 100%)';
-    box.style.padding = '18px 20px';
     box.append(panel.root);
     this.root.append(el('div', 'fe-shade'), header('SETTINGS', onBack), box);
   }
@@ -535,7 +583,7 @@ export class HowToPlayScreen extends Screen {
     box.style.width = 'min(760px, 100%)';
     box.style.padding = '18px 22px';
     box.append(controlsList());
-    const replay = el('button', 'ms-replay', 'P  프롤로그 다시 보기 (처음 배우는 사람용 안내)');
+    const replay = el('button', 'ms-replay', isTouchDevice() ? '프롤로그 다시 보기' : 'P  프롤로그 다시 보기 (처음 배우는 사람용 안내)');
     replay.type = 'button';
     replay.addEventListener('click', () => this.onPrologue());
     this.root.append(el('div', 'fe-shade'), header('HOW TO PLAY', onBack), box, replay);
@@ -700,6 +748,11 @@ export class PrologueScreen extends Screen {
       const s = el('span');
       s.append(el('kbd', '', k), label);
       keys.append(s);
+    }
+    if (isTouchDevice()) {
+      const menu = btn('메뉴로', this.onBack);
+      menu.addEventListener('click', (e) => e.stopPropagation());
+      keys.replaceChildren(el('span', '', '화면을 탭해 다음으로'), menu);
     }
     box.append(el('span', 'pr-tag', 'PROLOGUE'), this.line, this.sub, this.dots);
     this.root.append(el('div', 'fe-shade'), box, keys);

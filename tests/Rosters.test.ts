@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DefaultAwayTeam, DefaultHomeTeam } from '../src/application/DefaultRosters';
 import type { TeamSetup } from '../src/domain/models/TeamSetup';
-import { checkTeam, checkTeams, repairTeam } from '../src/domain/rules/RosterRules';
+import { assignRole, checkTeam, checkTeams, repairTeam } from '../src/domain/rules/RosterRules';
 import { LocalRosterRepository, type KeyValueStore } from '../src/infrastructure/LocalRosterRepository';
 
 const defaults = { home: DefaultHomeTeam, away: DefaultAwayTeam };
@@ -90,6 +90,19 @@ describe('Roster storage', () => {
 });
 
 describe('Roster rules', () => {
+  it('swaps the selected roles without reordering players or changing the saved roster', () => {
+    const players = DefaultHomeTeam.players.map((player) => ({ ...player }));
+    const keeper = players.find((p) => p.role === 'GK')!;
+    const pivot = players.find((p) => p.role === 'PIV')!;
+    assignRole(players, pivot, 'GK');
+    expect(keeper.role).toBe('PIV');
+    expect(pivot.role).toBe('GK');
+    expect(players.map((p) => p.name)).toEqual(DefaultHomeTeam.players.map((p) => p.name));
+    expect(checkTeam({ ...DefaultHomeTeam, players }, '홈')).toEqual([]);
+    assignRole(players, keeper, 'GK');
+    expect(players).toEqual(DefaultHomeTeam.players);
+  });
+
   it('accepts the default teams', () => {
     expect(checkTeams(DefaultHomeTeam, DefaultAwayTeam).filter((i) => i.level === 'error')).toEqual([]);
   });

@@ -1,36 +1,12 @@
-import type { ControlAction } from '../domain/interfaces/IHumanInput';
-import type { SystemCommand } from '../infrastructure/InputManager';
 import { el } from './dom';
+import { PadPress, TOUCH_PAD, type PadInput, type PadSlot, type TouchContext } from './TouchPad';
 
-/** What the touch overlay drives: the same logical input the keyboard feeds. */
-export interface TouchInputSink {
+export type { TouchContext } from './TouchPad';
+
+export interface TouchInputSink extends PadInput {
   setStick(x: number, y: number): void;
   clearStick(): void;
-  pressAction(action: ControlAction): void;
-  releaseAction(action: ControlAction): void;
-  triggerSystem(command: SystemCommand): void;
 }
-
-interface ButtonSpec {
-  readonly action: ControlAction;
-  readonly cls: string;
-  /** Label with the ball, and while defending. */
-  readonly attack: string;
-  readonly defend: string;
-  readonly keeper?: string;
-}
-
-const BUTTONS: readonly ButtonSpec[] = [
-  { action: 'sprint', cls: 'b-dash', attack: '대시', defend: '대시' },
-  { action: 'shortPass', cls: 'b-pass', attack: '패스', defend: '전환', keeper: '굴리기' },
-  { action: 'shoot', cls: 'b-shoot', attack: '슛', defend: '태클', keeper: '롱킥' },
-  { action: 'throughPass', cls: 'b-through', attack: '스루', defend: '키퍼', keeper: '스루' },
-  { action: 'loftedPass', cls: 'b-lob', attack: '로빙', defend: '슬라이딩', keeper: '롱킥' },
-  { action: 'skill', cls: 'b-skill', attack: '스킬', defend: '' },
-  { action: 'precise', cls: 'b-ctrl', attack: '컨트롤', defend: '견제' },
-];
-
-export type TouchContext = 'attack' | 'defend' | 'keeper';
 
 /**
  * On-screen controls for phones and tablets, in the layout of mobile football games:
@@ -44,12 +20,12 @@ export class TouchControls {
   private readonly zone = el('div', 't-zone');
   private readonly base = el('div', 't-stick');
   private readonly knob = el('div', 't-knob');
-  private readonly labels: Array<{ spec: ButtonSpec; label: HTMLElement; button: HTMLElement }> = [];
+  private readonly buttons: HTMLButtonElement[] = [];
   private stickPointer: number | null = null;
   private originX = 0;
   private originY = 0;
   private context: TouchContext = 'attack';
-  private readonly buttonPointers = new Map<number, ControlAction>();
+  private readonly presses = new Map<number, { button: HTMLButtonElement; slot: PadSlot; press: PadPress }>();
 
   constructor(
     parent: HTMLElement,
@@ -58,19 +34,22 @@ export class TouchControls {
     this.base.append(this.knob);
     this.zone.append(this.base);
     const pad = el('div', 't-pad');
-    for (const spec of BUTTONS) {
-      const button = el('button', `t-btn ${spec.cls}`);
+    for (const slot of TOUCH_PAD) {
+      const button = el('button', 't-btn ' + slot.cls);
       button.type = 'button';
-      const label = el('span', '', spec.attack);
-      button.append(label);
-      this.bindButton(button, spec.action);
+      this.buttons.push(button);
+      this.bindButton(button, slot);
       pad.append(button);
-      this.labels.push({ spec, label, button });
     }
+    this.updateLabels();
     const pause = el('button', 't-pause', 'Ⅱ');
     pause.type = 'button';
     pause.setAttribute('aria-label', '일시정지');
+    // Opening the menu on primary pointerdown sends the following click
+    // through to RESUME. A second finger holding the stick won't emit a click.
+    pause.addEventListener('click', () => this.sink.triggerSystem('pause'));
     pause.addEventListener('pointerdown', (e) => {
+      if (e.isPrimary) return;
       e.preventDefault();
       this.sink.triggerSystem('pause');
     });
@@ -82,6 +61,8 @@ export class TouchControls {
     this.zone.addEventListener('pointermove', this.onStickMove);
     this.zone.addEventListener('pointerup', this.onStickUp);
     this.zone.addEventListener('pointercancel', this.onStickUp);
+    this.zone.addEventListener('lostpointercapture', this.onStickUp);
+    window.addEventListener('blur', this.releaseAll);
   }
 
   /** Touch-first device (phone/tablet), as opposed to a PC with a mouse or trackpad. */
@@ -97,36 +78,66 @@ export class TouchControls {
   /** Relabels the buttons for attacking, defending or the keeper holding the ball. */
   setContext(context: TouchContext): void {
     if (context === this.context) return;
-    this.context = context;
-    for (const { spec, label, button } of this.labels) {
-      const text = context === 'keeper' ? (spec.keeper ?? '') : context === 'defend' ? spec.defend : spec.attack;
-      label.textContent = text;
-      button.classList.toggle('idle', text === '');
+    // Don't turn a pending through ball into a keeper rush after losing the ball.
+    for (const [id, { press, slot }] of this.presses) {
+      if (!press.continueSprint(slot[context])) this.finish(id, true);
     }
+    this.context = context;
+    this.updateLabels();
+  }
+
+  private updateLabels(): void {
+    this.buttons.forEach((button, i) => {
+      const binding = TOUCH_PAD[i]![this.context];
+      button.textContent = binding.label;
+      button.classList.toggle('flick-up', !!binding.up);
+      button.classList.toggle('flick-down', !!binding.down);
+      button.classList.toggle('flick-left', !!binding.left);
+    });
   }
 
   dispose(): void {
+    window.removeEventListener('blur', this.releaseAll);
     this.releaseAll();
     this.root.remove();
   }
 
-  private bindButton(button: HTMLElement, action: ControlAction): void {
+  private bindButton(button: HTMLButtonElement, slot: PadSlot): void {
     button.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      button.setPointerCapture?.(e.pointerId);
+      if (button.classList.contains('down')) return;
+      button.setPointerCapture(e.pointerId);
       button.classList.add('down');
-      this.buttonPointers.set(e.pointerId, action);
-      this.sink.pressAction(action);
+      const threshold = Math.min(24, Math.max(15, button.clientWidth * 0.30));
+      const press = new PadPress(this.sink, slot[this.context], e.clientX, e.clientY, threshold);
+      this.presses.set(e.pointerId, { button, slot, press });
     });
-    const up = (e: PointerEvent): void => {
-      if (this.buttonPointers.get(e.pointerId) !== action) return;
-      this.buttonPointers.delete(e.pointerId);
-      button.classList.remove('down');
-      this.sink.releaseAction(action);
-    };
-    button.addEventListener('pointerup', up);
-    button.addEventListener('pointercancel', up);
+    button.addEventListener('pointermove', (e) => {
+      const active = this.presses.get(e.pointerId);
+      const label = active?.press.move(e.clientX, e.clientY);
+      if (label) {
+        button.textContent = label;
+        button.classList.add('swiped');
+      }
+    });
+    button.addEventListener('pointerup', (e) => {
+      // A quick flick can end before the browser dispatches a move.
+      this.presses.get(e.pointerId)?.press.move(e.clientX, e.clientY);
+      this.finish(e.pointerId, false);
+    });
+    const cancel = (e: PointerEvent): void => this.finish(e.pointerId, true);
+    button.addEventListener('pointercancel', cancel);
+    button.addEventListener('lostpointercapture', cancel);
     button.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  private finish(id: number, cancelled: boolean): void {
+    const active = this.presses.get(id);
+    if (!active) return;
+    this.presses.delete(id);
+    active.press.end(cancelled);
+    active.button.classList.remove('down', 'swiped');
+    active.button.textContent = active.slot[this.context].label;
   }
 
   // --- Floating stick: it appears where the thumb lands on the left half. ---
@@ -171,22 +182,24 @@ export class TouchControls {
 
   private readonly onStickUp = (e: PointerEvent): void => {
     if (e.pointerId !== this.stickPointer) return;
+    this.resetStick();
+  };
+
+  private resetStick(): void {
     this.stickPointer = null;
     this.base.classList.remove('live');
+    this.base.style.removeProperty('left');
+    this.base.style.removeProperty('top');
     this.moveKnob(0, 0);
     this.sink.clearStick();
-  };
+  }
 
   private moveKnob(dx: number, dy: number): void {
     this.knob.style.transform = `translate(calc(-50% + ${Math.round(dx)}px), calc(-50% + ${Math.round(dy)}px))`;
   }
 
-  private releaseAll(): void {
-    for (const action of this.buttonPointers.values()) this.sink.releaseAction(action);
-    this.buttonPointers.clear();
-    for (const { button } of this.labels) button.classList.remove('down');
-    this.stickPointer = null;
-    this.base.classList.remove('live');
-    this.sink.clearStick();
-  }
+  readonly releaseAll = (): void => {
+    for (const id of this.presses.keys()) this.finish(id, true);
+    this.resetStick();
+  };
 }

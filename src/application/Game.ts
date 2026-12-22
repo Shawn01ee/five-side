@@ -2,12 +2,13 @@ import { DEFAULT_DIFFICULTY, isDifficultyId, type DifficultyId } from '../config
 import type { GameEventMap } from '../domain/events/GameEvents';
 import { cuesForEvent, crowdTension, SnapshotSoundTracker, type SoundCue } from '../audio/SoundCues';
 import type { IGameAudio } from '../audio/AudioManager';
+import { TouchSettings } from '../presentation/TouchSettings';
 import type { TouchContext, TouchControls } from '../presentation/TouchControls';
 import { CameraConfig, type CameraPresetId } from '../config/CameraConfig';
 import { QualityPresets, RenderModes, defaultGraphicsSettings, type GraphicsSettings } from '../config/GraphicsConfig';
 import { copyMatchSnapshot, createMatchSnapshot, type MatchSnapshot, type MatchSnapshotState } from '../domain/models/MatchSnapshot';
 import type { InputManager, SystemCommand } from '../infrastructure/InputManager';
-import type { IRosterRepository, Rosters } from '../infrastructure/LocalRosterRepository';
+import { browserStore, type IRosterRepository, type Rosters } from '../infrastructure/LocalRosterRepository';
 import { MatchHUD } from '../presentation/MatchHUD';
 import { TutorialHUD } from '../presentation/TutorialHUD';
 import { TutorialDirector } from './Tutorial';
@@ -33,8 +34,8 @@ import { createMatch, type MatchRuntime } from './MatchFactory';
 
 type Mode = 'title' | 'menu' | 'setup' | 'teams' | 'settings' | 'howto' | 'prologue' | 'playing' | 'paused' | 'results';
 
-/** Music loudness: only the prologue has music, loud for the story and lower under the lessons. */
-const MUSIC_LEVEL = { off: 0, story: 1, lesson: 0.6 } as const;
+/** The same track moves from the front end to the prologue without restarting. */
+const MUSIC_LEVEL = { off: 0, menu: 0.42, story: 1, lesson: 0.6 } as const;
 
 export interface GameDependencies {
   readonly window: Window;
@@ -108,6 +109,7 @@ export class Game {
     r.setTeams(this.teams);
 
     const settingsCallbacks = {
+      touch: deps.touch ? new TouchSettings(deps.uiRoot, browserStore()) : undefined,
       onGraphics: (s: GraphicsSettings) => this.applyGraphics(s),
       onCamera: (id: CameraPresetId) => {
         r.broadcast.setPreset(id);
@@ -137,7 +139,7 @@ export class Game {
       ui,
       () => this.teams,
       () => this.choice,
-      (choice) => this.startMatch(choice),
+      (choice, teams) => this.startMatch(choice, teams),
       () => this.go('menu'),
     );
     this.editor = new TeamEditor(ui, {
@@ -149,10 +151,13 @@ export class Game {
     this.settingsScreen = new SettingsScreen(ui, screenSettings, () => this.go('menu'));
     this.howto = new HowToPlayScreen(ui, () => this.go('menu'), () => this.go('prologue'));
     this.prologue = new PrologueScreen(ui, () => this.startTutorial(), () => this.go('menu'));
-    this.tutorialHud = new TutorialHUD(ui);
+    this.tutorialHud = new TutorialHUD(ui, deps.touch ? () => this.tutorial?.skip() : undefined);
     this.pauseMenu = new PauseMenu(ui, { onResume: () => this.resume(), onRestart: () => this.restart(), onQuit: () => this.toMenu() }, pauseSettings);
     // A rematch is a fresh match (new seed) with the same choices.
-    this.results = new ResultsScreen(ui, { onRematch: () => this.startMatch(this.choice), onMenu: () => this.toMenu() });
+    this.results = new ResultsScreen(ui, {
+      onRematch: () => this.startMatch(this.choice, this.runtime.setups),
+      onMenu: () => this.toMenu(),
+    });
 
     this.loop = new GameLoop({ step: (dt) => this.step(dt), render: (alpha, frame) => this.render(alpha, frame) });
     deps.input.onSystem((c) => this.onSystem(c));
@@ -176,6 +181,7 @@ export class Game {
     this.deps.window.removeEventListener('resize', this.onResize);
     this.deps.window.removeEventListener('keydown', this.onMenuKey, true);
     this.deps.document.removeEventListener('visibilitychange', this.onVisibility);
+    this.deps.touch?.dispose();
     this.deps.input.dispose();
     this.hud.dispose();
     this.deps.renderer.dispose();
@@ -216,7 +222,7 @@ export class Game {
     this.endTutorial();
     this.mode = mode;
     if (mode === 'prologue') this.markPrologueSeen();
-    this.deps.audio?.setMusicLevel(mode === 'prologue' ? MUSIC_LEVEL.story : MUSIC_LEVEL.off);
+    this.deps.audio?.setMusicLevel(mode === 'prologue' ? MUSIC_LEVEL.story : MUSIC_LEVEL.menu);
     if (mode === 'settings') this.syncSettings();
     this.screenFor(mode)?.open();
     this.deps.renderer.setView('diorama');
@@ -275,6 +281,12 @@ export class Game {
     }
     if (this.mode === 'playing' || e.repeat) return;
     const t = e.target;
+    // Let the browser focus and activate individual formation and lineup controls.
+    const activatingButton = t instanceof HTMLButtonElement && (e.code === 'Enter' || e.code === 'Space');
+    if (this.mode === 'setup' && (e.code === 'Tab' || activatingButton)) {
+      e.stopPropagation();
+      return;
+    }
     const typing = t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement;
     if (typing && e.code !== 'Escape') return;
     const screen = this.screenFor(this.mode);
@@ -291,7 +303,6 @@ export class Game {
   private saveTeams(rosters: Rosters): boolean {
     const stored = this.deps.rosters.save(rosters);
     this.teams = rosters;
-    this.deps.renderer.setTeams(rosters);
     this.hud.dispose();
     this.hud = this.createHud();
     this.replaceRuntime(this.createAttractMatch());
@@ -327,14 +338,14 @@ export class Game {
     return createMatch({ home: this.teams.home, away: this.teams.away, seed: 99 });
   }
 
-  private startMatch(choice: MatchChoice): void {
+  private startMatch(choice: MatchChoice, teams: Rosters = this.teams): void {
     this.choice = choice;
     this.rememberDifficulty(choice.difficulty);
     this.endTutorial();
     this.replaceRuntime(
       createMatch({
-        home: this.teams.home,
-        away: this.teams.away,
+        home: teams.home,
+        away: teams.away,
         human: { side: choice.humanSide, input: this.deps.input, directionMapper: this.deps.renderer.broadcast },
         seed: (Date.now() & 0xffffff) | 1,
         halfDurationSeconds: choice.halfMinutes * 60,
@@ -418,8 +429,7 @@ export class Game {
 
   private setMode(mode: Mode): void {
     this.mode = mode;
-    this.deps.input.enabled = mode === 'playing';
-    this.loop.simulating = mode !== 'paused';
+    this.syncPlayState();
     this.hud.covered = mode === 'paused' || mode === 'results';
     this.tutorialHud.covered = mode !== 'playing';
     if (mode === 'playing' || mode === 'paused' || mode === 'results') {
@@ -429,6 +439,12 @@ export class Game {
   }
 
   private replaceRuntime(runtime: MatchRuntime): void {
+    const old = this.runtime.setups;
+    const next = runtime.setups;
+    // A quick-match role swap can change who wears the goalkeeper kit.
+    if (old.home.players !== next.home.players || old.away.players !== next.away.players) {
+      this.deps.renderer.setTeams(next);
+    }
     this.runtime.coordinator.stats.dispose();
     this.runtime = runtime;
     this.previous = createMatchSnapshot(runtime.world.players.length);
@@ -506,7 +522,7 @@ export class Game {
     const c = this.runtime.coordinator;
     this.setMode('results');
     this.results.show({
-      teams: this.teams,
+      teams: this.runtime.setups,
       score: { home: c.match.score.home, away: c.match.score.away },
       goals: c.match.goals,
       stats: { home: c.stats.home, away: c.stats.away },
@@ -628,8 +644,18 @@ export class Game {
     }
   }
 
+  /** Freeze the match while the portrait rotation prompt covers the controls. */
+  private syncPlayState(): void {
+    const { window: win, touch, input } = this.deps;
+    const rotate = this.mode === 'playing' && !!touch && win.innerHeight >= win.innerWidth;
+    if (rotate) touch.releaseAll();
+    input.enabled = this.mode === 'playing' && !rotate;
+    this.loop.simulating = this.mode !== 'paused' && !rotate;
+  }
+
   private readonly onResize = (): void => {
     this.deps.renderer.resize(this.deps.window.innerWidth, this.deps.window.innerHeight);
+    if (this.deps.touch && this.mode === 'playing') this.syncPlayState();
   };
 
   private readonly onVisibility = (): void => {

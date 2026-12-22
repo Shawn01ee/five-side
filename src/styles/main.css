@@ -337,7 +337,7 @@ kbd {
 /* ── main menu ─────────────────────────────────────────────────── */
 
 #menu {
-  justify-content: center;
+  justify-content: safe center;
 }
 
 .m-wrap {
@@ -424,6 +424,10 @@ kbd {
 }
 
 .m-side {
+  /* Keep the menu in place while the long HOW TO PLAY preview is open. */
+  contain: size;
+  align-self: stretch;
+  overflow: auto;
   padding: 18px 20px;
   min-height: 340px;
   animation: fadeUp 0.25s ease-out both;
@@ -572,20 +576,18 @@ kbd {
 
 /* ── setup (quick match) ───────────────────────────────────────── */
 
+.su-screen {
+  padding: 22px 20px;
+}
+
 .su-grid {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  gap: 18px;
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 16px;
 }
 
 .su-card {
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: center;
-  text-align: center;
+  padding: 14px 16px;
 }
 
 .su-card.you {
@@ -594,12 +596,24 @@ kbd {
     4px 4px 0 #0009;
 }
 
-.su-card .tname {
-  font: 700 22px/1 var(--display);
-  letter-spacing: 0.04em;
+.su-heading {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: none;
+  padding: 2px 0 12px;
 }
 
-.su-card .tag {
+.su-heading .tname {
+  text-align: left;
+  overflow-wrap: anywhere;
+  font: 700 clamp(15px, 1.7vw, 21px)/1.2 var(--display);
+}
+
+.su-heading .tag {
+  margin-left: auto;
   font: 700 11px var(--display);
   padding: 3px 5px 2px;
   background: var(--sky);
@@ -610,32 +624,174 @@ kbd {
   background: var(--ball);
 }
 
+.su-formations {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.su-formations button {
+  background: var(--ink);
+  color: var(--mute);
+  border: 2px solid var(--deep);
+  padding: 5px 0 6px;
+  font: 400 13px var(--hangul);
+  white-space: nowrap;
+}
+
+.su-formations b {
+  display: block;
+  font: 700 15px/1.2 var(--display);
+  color: var(--chalk);
+}
+
+.su-formations button[aria-pressed='true'] {
+  background: var(--blue);
+  border-color: var(--sky);
+  color: var(--chalk);
+}
+
+.su-formations button:hover,
+.su-card button:focus-visible {
+  outline: 2px solid var(--sky);
+  outline-offset: -2px;
+}
+
+.su-layout {
+  margin: 12px 0;
+  display: grid;
+  grid-template-columns: 46% 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Both teams attack up the board, so the left ala stays on the left. */
+.su-pitch {
+  position: relative;
+  aspect-ratio: 1;
+  border: 2px solid #79bd9d;
+  background:
+    linear-gradient(transparent calc(50% - 1px), #a5dbc280 0 calc(50% + 1px), transparent 0),
+    repeating-linear-gradient(#1e614d 0 12.5%, #205844 12.5% 25%);
+}
+
+.su-circle,
+.su-pitch::before,
+.su-pitch::after {
+  content: '';
+  position: absolute;
+  border: 2px solid #a5dbc280;
+}
+
+.su-circle {
+  border-radius: 50%;
+  inset: 36%;
+}
+
+.su-pitch::before,
+.su-pitch::after {
+  left: 25%;
+  width: 50%;
+  height: 17%;
+}
+
+.su-pitch::before {
+  top: -2px;
+  border-radius: 0 0 50% 50%;
+}
+
+.su-pitch::after {
+  bottom: -2px;
+  border-radius: 50% 50% 0 0;
+}
+
+.su-marker {
+  position: absolute;
+  z-index: 1;
+  transform: translate(-50%, -50%);
+  width: clamp(26px, 2.8vw, 34px);
+  aspect-ratio: 1;
+  border: 2px solid var(--chalk);
+  border-radius: 50%;
+  padding: 0;
+  font: 400 22px/1 var(--data);
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.su-marker[aria-pressed='true'],
+.su-marker:hover {
+  outline: 3px solid var(--ball);
+  border-color: var(--ink);
+}
+
 .su-card ol {
+  list-style: none;
+  min-width: 0;
   margin: 0;
   padding: 0;
-  list-style: none;
+}
+
+.su-card li + li {
+  border-top: 1px dashed var(--deep);
+}
+
+.su-player {
   width: 100%;
+  display: grid;
+  grid-template-columns: 24px 48px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-height: 39px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
   font: 400 15px var(--hangul);
   text-align: left;
 }
 
-.su-card li {
-  display: grid;
-  grid-template-columns: 32px 44px 1fr;
-  gap: 6px;
-  padding: 4px 0;
-  border-top: 1px dashed var(--deep);
-  align-items: center;
+.su-player:hover {
+  background: var(--deep);
 }
 
-.su-card li .num {
+.su-player[aria-pressed='true'] {
+  background: var(--blue);
+  box-shadow: inset 0 0 0 2px var(--ball);
+}
+
+.su-player .num {
   font: 700 13px var(--display);
   color: var(--ball);
 }
 
-.su-card li .pos {
+.su-player .pos {
+  text-decoration: none;
+  white-space: nowrap;
   font: 700 11px var(--display);
   color: var(--sky);
+}
+
+.su-name {
+  overflow-wrap: anywhere;
+}
+
+.su-note,
+.su-hint {
+  color: var(--ice);
+  font: 400 14px/1.4 var(--hangul);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.su-note {
+  min-height: 2.8em;
+}
+
+.su-hint {
+  text-shadow: 1px 1px 1px var(--ink);
+}
+
+.su-screen .su-reset {
+  font: 700 14px var(--hangul);
 }
 
 .su-mid {
@@ -884,6 +1040,11 @@ kbd {
 
 .ed-msg.warn {
   color: var(--ball);
+}
+
+.settings-screen .s-body {
+  width: min(620px, 100%);
+  padding: 18px 20px;
 }
 
 /* ── settings ───────────────────────────────────────────────────── */
@@ -1178,6 +1339,20 @@ details.howto summary {
   color: var(--chalk);
 }
 
+.ptag .identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ptag .pos {
+  padding: 2px 4px;
+  font: 700 12px/1 var(--display);
+  color: var(--sky);
+  background: var(--ink);
+  white-space: nowrap;
+}
+
 .ptag .name {
   font: 700 17px var(--hangul);
   color: #fff;
@@ -1313,10 +1488,81 @@ details.howto summary {
   white-space: pre;
 }
 
+@media (min-width: 1060px), (min-width: 920px) and (pointer: fine) {
+  .su-opts:has(.opt-wide) {
+    grid-template-columns: 2fr 1.3fr 0.85fr;
+  }
+  .su-opts .opt-wide {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 990px) {
+  .su-screen {
+    padding: 12px;
+  }
+  .su-grid,
+  .su-layout {
+    gap: 8px;
+  }
+  .su-card {
+    padding: 12px 10px;
+  }
+  .su-player {
+    grid-template-columns: 19px 41px minmax(0, 1fr);
+    min-height: 34px;
+    gap: 3px;
+    font-size: 13px;
+  }
+  .su-player .pos {
+    font-size: 10px;
+  }
+  .su-player .num,
+  .su-formations button {
+    font-size: 12px;
+  }
+  .su-mid .btn {
+    padding: 10px 6px;
+    font-size: 12px;
+  }
+  .su-note,
+  .su-hint {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 750px) {
+  .su-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .su-layout {
+    grid-template-columns: min(46%, 200px) 1fr;
+  }
+  .su-mid {
+    flex-direction: row;
+  }
+  .su-mid .vs {
+    font-size: 22px;
+  }
+  .su-screen .su-acts {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .su-screen .s-head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .su-hint {
+    width: 100%;
+  }
+  .su-screen .btn {
+    padding-inline: 10px;
+  }
+}
+
 @media (max-width: 860px) {
   .m-wrap,
-  .ed-grid,
-  .su-grid {
+  .ed-grid {
     grid-template-columns: 1fr;
   }
   .m-side {
@@ -1371,99 +1617,534 @@ details.howto summary {
 
 .t-stick {
   position: absolute;
-  left: calc(17vmin + env(safe-area-inset-left));
-  top: calc(100% - 18vmin - env(safe-area-inset-bottom));
-  width: 25vmin;
-  height: 25vmin;
+  left: calc(17vmin + var(--safe-left, 0px));
+  top: calc(100% - 18vmin - var(--safe-bottom, 0px));
+  width: clamp(78px, 25vmin, 146px);
+  aspect-ratio: 1;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: radial-gradient(circle, #09101333 0 55%, #09101366 56% 100%);
-  border: 3px solid #f4f3ec55;
-  opacity: 0.55;
-  transition: opacity 0.12s;
+  background: #1115;
+  border: 1px solid #fff8;
+  box-shadow: 0 2px 6px #0002;
+  opacity: 0.65;
+  transition: opacity 0.1s;
+}
+
+/* Keep the active stick radius and the original gesture sensitivity. */
+.t-stick:not(.live) {
+  transform: translate(-50%, -50%) scale(0.88);
+}
+
+.t-stick::before,
+.t-stick::after {
+  content: '';
+  position: absolute;
+  inset: 5px auto 5px calc(50% - 1px);
+  width: 2px;
+  border-block: 5px solid #fffb;
+}
+
+.t-stick::after {
+  transform: rotate(90deg);
 }
 
 .t-stick.live {
   opacity: 1;
-  border-color: #f4f3ecaa;
+  border-color: #fffe;
+  background: #0005;
 }
 
 .t-knob {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 11vmin;
-  height: 11vmin;
+  width: 43%;
+  aspect-ratio: 1;
   border-radius: 50%;
-  background: var(--chalk);
-  box-shadow:
-    0 0 0 3px var(--ink),
-    inset 0 -4px 0 #00000033;
+  background: #fffd;
+  border: 1px solid #fff;
+  box-shadow: 0 2px 6px #0004;
   transform: translate(-50%, -50%);
 }
 
-/* Right side: action buttons (dash biggest, bottom right — mobile football layout). */
-.t-pad {
-  position: absolute;
-  right: calc(2vmin + env(safe-area-inset-right));
-  bottom: calc(2vmin + env(safe-area-inset-bottom));
-  width: 58vmin;
-  height: 52vmin;
+.touch-settings,
+.touch-settings .settings > label,
+.touch-settings .settings select,
+.touch-settings .settings .adv summary {
+  font-family: var(--touch-font);
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.015em;
 }
 
-.t-btn {
-  position: absolute;
+.touch-settings .settings select,
+.pad-reset {
+  border-radius: 6px;
+}
+
+/* Mobile-only settings. The sample uses the same diameter and opacity as the match. */
+.touch-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 0.94fr) minmax(0, 1.06fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.touch-settings .settings {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 10px;
+}
+
+.touch-settings .settings > :is(select, input) {
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+}
+
+.pad-settings {
+  display: grid;
+  gap: 3px;
+  font: 650 13px/1.2 var(--touch-font);
+}
+
+.pad-heading,
+.pad-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  color: var(--sky);
+}
+
+.pad-heading {
+  color: var(--chalk);
+  margin-bottom: 2px;
+}
+
+.pad-reset {
+  padding: 9px 12px;
+  background: var(--deep);
+  border: 1px solid var(--blue);
+  color: var(--ice);
+  font-size: 12px;
+}
+
+.pad-preview {
+  position: relative;
   display: grid;
   place-items: center;
+  height: calc(1.3 * var(--pad-base) + 10px);
+  border: 1px solid #ffffff29;
+  border-radius: 8px;
+  background:
+    linear-gradient(90deg, transparent calc(50% - 1px), #ffffff70 0 calc(50% + 1px), transparent 0),
+    repeating-linear-gradient(90deg, #448c45 0 12.5%, #4a9849 12.5% 25%);
+}
+
+.pad-preview::before {
+  content: '';
+  position: absolute;
+  height: 86%;
+  aspect-ratio: 1;
+  border: 2px solid #ffffff70;
   border-radius: 50%;
-  border: 3px solid var(--chalk);
-  background: radial-gradient(circle at 50% 38%, #ffffff22, #00000000 60%), var(--tone, #1f5158cc);
+}
+
+.pad-slider {
+  padding-top: 2px;
+}
+
+.pad-slider span {
+  color: var(--ball);
+  font: 600 14px/1 var(--touch-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.pad-slider input {
+  grid-column: 1 / -1;
+  margin: 0;
+  width: 100%;
+  height: 34px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: linear-gradient(to right, var(--sky) var(--fill), var(--blue) var(--fill)) center / 100% 5px no-repeat;
+  touch-action: none;
+  accent-color: var(--sky);
+}
+
+.pad-slider input::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--chalk);
+  box-shadow: 0 1px 4px #0008;
+}
+
+/* Use the visible viewport and leave the home indicator and camera cutout clear. */
+.touch-device {
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+.touch-device #app {
+  height: 100dvh;
+}
+
+.touch-device #ui-root {
+  /* Keep a usable diameter when the Safari toolbar takes up vertical space. */
+  --pad-base: clamp(52px, max(17vmin, min(8vw, 22vmin, 66px)), 88px);
+  --touch-font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", system-ui, sans-serif;
+  --pad-size: max(48px, calc(var(--pad-base) * var(--pad-scale)));
+}
+
+.touch-device .fe {
+  padding: calc(10px + var(--safe-top)) calc(14px + var(--safe-right))
+    calc(12px + var(--safe-bottom)) calc(14px + var(--safe-left));
+}
+
+.touch-device .fe, .touch-device .overlay {
+  overscroll-behavior: contain;
+}
+
+.touch-device .s-back kbd, .touch-device #menu .fe-keys {
+  display: none;
+}
+
+.touch-device :is(.s-back, .ov-acts .btn, .su-acts .btn) {
+  min-height: 44px;
+}
+
+.touch-device .s-head {
+  margin-bottom: 8px;
+}
+
+.touch-device .ptag .pos {
+  font-size: 10px;
+  padding: 1px 3px;
+  background: #091013d9;
+}
+
+.touch-device .ptag .identity {
+  gap: 4px;
+}
+
+.touch-device .prologue .fe-keys {
+  bottom: calc(10px + var(--safe-bottom));
+  align-items: center;
   color: var(--chalk);
-  font: 700 clamp(12px, 3.1vmin, 20px) var(--hangul);
-  text-shadow: 0 2px 0 var(--ink);
-  box-shadow:
-    0 0 0 3px var(--ink),
-    inset 0 -5px 0 #00000040;
+}
+
+.touch-device .prologue .btn {
+  min-height: 44px;
+}
+
+.touch-device .settings-screen .s-head,
+.touch-device .settings-screen .s-body {
+  max-width: 650px;
+}
+
+.touch-device .settings-screen .s-body {
+  width: 100%;
+  padding: 10px 16px;
+}
+
+.touch-device .overlay:has(.touch-settings) {
+  padding: calc(6px + var(--safe-top)) calc(12px + var(--safe-right))
+    calc(6px + var(--safe-bottom)) calc(12px + var(--safe-left));
+  align-items: safe center;
+}
+
+.ov-box:has(.touch-settings) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  width: min(650px, 100%);
+  padding: 8px 14px;
+}
+
+.ov-box:has(.touch-settings) h2 {
+  font-size: 18px;
+  margin: 0;
+}
+
+.ov-box:has(.touch-settings) .ov-acts {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+}
+
+.ov-box:has(.touch-settings) .btn {
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.ov-box:has(.touch-settings) :is(.touch-settings, .howto) {
+  grid-column: 1 / -1;
+}
+
+.ov-box:has(.touch-settings) .howto summary {
+  margin: 0;
+  padding-block: 6px;
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+  .touch-device .m-side,
+  .touch-device .t-foot {
+    display: none;
+  }
+
+  .touch-device .m-wrap {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 610px;
+  }
+
+  .touch-device .m-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .touch-device .m-logo {
+    font-size: 24px;
+    margin-bottom: 10px;
+  }
+
+  .touch-device .m-list button {
+    grid-template-columns: 12px 1fr;
+    gap: 0 6px;
+    padding: 9px;
+    transform: none;
+  }
+
+  .touch-device .m-list button b {
+    font-size: 17px;
+  }
+
+  .touch-device .m-list button small {
+    font: 500 12px/1.35 var(--touch-font);
+    word-break: keep-all;
+  }
+
+  .touch-device .t-press {
+    margin-top: 18px;
+    font-size: 16px;
+  }
+
+  .touch-device .t-top, .touch-device .t-open {
+    font-size: min(18vmin, 72px);
+  }
+
+  .touch-device .ptag {
+    gap: 2px;
+  }
+
+  .touch-device .ptag .name {
+    font-size: 13px;
+    text-shadow: 1px 1px 2px var(--ink), -1px -1px 2px var(--ink);
+  }
+
+  .touch-device .ptag .bar {
+    width: 52px;
+    height: 5px;
+  }
+
+  .touch-device .ptag .arrow {
+    margin-top: 1px;
+    border-width: 7px 6px 0;
+  }
+
+  .touch-device .banner {
+    top: 12%;
+    padding: 5px 10px;
+    font-size: 14px;
+  }
+
+  .touch-device .banner.big {
+    top: 20%;
+    font-size: clamp(24px, 4vw, 36px);
+  }
+
+  .touch-device .banner .sub {
+    font-size: 13px;
+    margin-top: 3px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 345px) {
+  .touch-settings .settings {
+    row-gap: 4px;
+  }
+
+  .touch-device .pad-settings {
+    gap: 2px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 480px) {
+  .pad-slider {
+    grid-template-columns: auto minmax(0, 1fr) 46px;
+    gap: 8px;
+    font-size: 12px;
+  }
+
+  .pad-slider input {
+    grid-area: 1 / 2;
+  }
+
+  .pad-slider span {
+    grid-column: 3;
+    text-align: right;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 539px) {
+  .touch-settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .ov-box:has(.touch-settings) h2 {
+    display: none;
+  }
+
+  .ov-box:has(.touch-settings) .ov-acts {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+}
+
+@media (orientation: portrait) {
+  .touch-device .tut {
+    display: none;
+  }
+}
+
+/* Two large thumb targets below, two smaller ones following the thumb arc above. */
+.t-pad {
+  --inset: clamp(0px, calc((var(--pad-size) - 48px) * 0.23), 10px);
+  position: absolute;
+  right: calc(max(14px, 3.8vmin) + var(--safe-right));
+  bottom: calc(max(14px, 3.8vmin) + var(--safe-bottom));
+  display: grid;
+  grid-template: repeat(2, var(--pad-size)) / repeat(2, var(--pad-size));
+  place-items: center;
+  gap: clamp(10px, calc(var(--pad-size) * 0.18), 18px);
+}
+
+.t-btn,
+.pad-example,
+.t-pause {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--pad-size);
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 50%;
+  /* Fade the surface faster than the label so swipes stay legible over the pitch. */
+  background: rgb(22 22 22 / var(--pad-opacity));
+  border: 1px solid rgb(255 255 255 / calc(0.2 + var(--pad-opacity) * 0.5));
+  color: rgb(255 255 255 / calc(0.6 + var(--pad-opacity) * 0.4));
+  box-shadow: 0 1px 4px #0002;
+  font: 650 clamp(12px, calc(var(--pad-size) * 0.2), 20px)/1 var(--touch-font);
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.035em;
+  text-shadow: 0 1px 2px #0008;
+  white-space: nowrap;
+}
+
+.t-btn,
+.t-pause {
   pointer-events: auto;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  transition:
-    transform 0.06s,
-    filter 0.06s;
+  transition: transform 80ms ease-out;
 }
 
-.t-btn.down {
-  transform: scale(0.9);
-  filter: brightness(1.35);
+.t-btn.b-through {
+  width: max(48px, calc(var(--pad-size) * 0.82));
+  top: var(--inset);
+  left: calc(var(--inset) * 0.5);
 }
 
-.t-btn.idle {
-  opacity: 0.35;
+.t-btn.b-shoot {
+  width: max(48px, calc(var(--pad-size) * 0.91));
+  right: var(--inset);
 }
 
-.b-dash { --tone: #ff8c42cc; width: 20vmin; height: 20vmin; right: 0; bottom: 0; }
-.b-pass { --tone: #1f8f86cc; width: 17vmin; height: 17vmin; right: 21vmin; bottom: 1vmin; }
-.b-shoot { --tone: #d9a400cc; width: 17vmin; height: 17vmin; right: 1vmin; bottom: 22vmin; }
-.b-through { --tone: #5f9e2ecc; width: 15vmin; height: 15vmin; right: 20vmin; bottom: 19vmin; }
-.b-lob { --tone: #1f5158cc; width: 12vmin; height: 12vmin; right: 37vmin; bottom: 12vmin; }
-.b-skill { --tone: #6b3f8fcc; width: 11vmin; height: 11vmin; right: 4vmin; bottom: 40vmin; }
-.b-ctrl { --tone: #1b3640cc; width: 11vmin; height: 11vmin; right: 37vmin; bottom: 26vmin; }
+.t-btn.b-pass {
+  bottom: calc(var(--inset) * 0.5);
+}
+
+.t-btn.down,
+.t-pause:active {
+  transform: scale(0.96);
+  color: #111;
+  background: #fff;
+  box-shadow: 0 0 0 3px #ffffff4d;
+  text-shadow: none;
+}
+
+.t-btn.swiped {
+  font-size: clamp(10px, calc(var(--pad-size) * 0.16), 17px);
+}
+
+.t-btn:not(.swiped):is(.flick-up, .flick-down)::before,
+.t-btn.flick-left:not(.swiped)::after {
+  content: '';
+  position: absolute;
+  width: clamp(5px, 10%, 10px);
+  aspect-ratio: 1;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  opacity: 0.85;
+}
+
+.t-btn.flick-up::before {
+  top: 15%;
+  transform: rotate(-45deg);
+}
+
+.t-btn.flick-down::before {
+  bottom: 15%;
+  transform: rotate(135deg);
+}
+
+.t-btn.flick-left::after {
+  left: 13%;
+  transform: rotate(-135deg);
+}
 
 .t-pause {
   position: absolute;
-  top: calc(1.5vmin + env(safe-area-inset-top));
-  right: calc(2vmin + env(safe-area-inset-right));
-  width: 9vmin;
-  height: 9vmin;
-  min-width: 40px;
-  min-height: 40px;
-  border-radius: 8px;
-  border: 3px solid var(--chalk);
-  background: #091013bb;
-  color: var(--chalk);
-  font: 700 18px var(--display);
-  pointer-events: auto;
-  touch-action: none;
+  top: calc(max(8px, 1.5vmin) + var(--safe-top));
+  right: calc(max(12px, 2vmin) + var(--safe-right));
+  width: clamp(44px, 9vmin, 56px);
+  /* Transparent border keeps the tap area at least 44px across. */
+  border: 4px solid transparent;
+  background: #1118 padding-box;
+  color: #fffe;
+  box-shadow: none;
+  font-size: 0;
+}
+
+.t-pause::before {
+  content: '';
+  position: absolute;
+  width: 3px;
+  height: 13px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: translateX(-4px);
+  box-shadow: 8px 0 0 currentColor;
 }
 
 .t-rotate {
@@ -1490,27 +2171,438 @@ details.howto summary {
   display: none;
 }
 
+/* Anchor the scaled radar between the thumbs, above the home indicator. */
 .touch-device .minimap {
-  top: calc(6px + env(safe-area-inset-top));
-  bottom: auto;
-  transform: translateX(-50%) scale(0.62);
-  transform-origin: 50% 0;
+  --map-scale: 0.58;
+  opacity: 0.84;
+  bottom: calc(var(--safe-bottom) + clamp(6px, 2vmin, 12px));
+  transform: translateX(-50%) scale(var(--map-scale));
+  transform-origin: center bottom;
+  background: #111c;
+  border: 1px solid #fff8;
+  border-radius: 8px;
+  padding: 2px;
+  box-shadow: 0 2px 6px #0004;
 }
 
+.touch-device .minimap canvas {
+  image-rendering: auto;
+}
+
+@media (max-height: 480px) {
+  .touch-device .minimap {
+    --map-scale: 0.52;
+  }
+}
+
+@media (max-height: 345px), (max-width: 600px) {
+  .touch-device .minimap {
+    --map-scale: 0.46;
+  }
+}
+
+/* Lay out at the final size to avoid shrinking the clock and names with a transform. */
 .touch-device .sb {
-  top: calc(8px + env(safe-area-inset-top));
-  left: calc(8px + env(safe-area-inset-left));
-  transform: scale(0.82);
-  transform-origin: 0 0;
+  top: calc(8px + var(--safe-top));
+  left: calc(8px + var(--safe-left));
+  /* Grow around the score when fouls, dismissals or a second digit need space. */
+  width: max-content;
+  min-width: clamp(168px, 20.5vw, 192px);
+  background: #0e1b20cb;
+  border: 1px solid var(--ink);
+  box-shadow: 0 2px 4px #0003;
+  -webkit-font-smoothing: antialiased;
 }
 
-.b-lob,
-.b-skill,
-.b-ctrl {
-  font-size: clamp(10px, 2.3vmin, 15px);
-  letter-spacing: -0.06em;
-  white-space: nowrap;
+.touch-device .sb-h {
+  font-size: 9px;
+  padding: 2px 6px;
 }
+
+.touch-device .sb-h .clk {
+  font-size: 17px;
+}
+
+.touch-device .sb td {
+  height: 19px;
+  padding-block: 1px;
+}
+
+.touch-device .sb .chip {
+  width: 10px;
+  padding-left: 4px;
+}
+
+.touch-device .sb .chip i {
+  width: 4px;
+  height: 12px;
+}
+
+.touch-device .sb .nm {
+  font-size: 11px;
+}
+
+.touch-device .sb .nm small {
+  display: inline-block;
+  max-width: clamp(75px, 9vw, 90px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  color: var(--ice);
+  margin-left: 4px;
+  font: 500 10.5px var(--touch-font);
+  letter-spacing: 0;
+}
+
+.touch-device .sb .you {
+  font-size: 8px;
+  margin-left: 3px;
+  vertical-align: 1px;
+}
+
+.touch-device .sb .fl {
+  padding-inline: 3px;
+  text-align: right;
+}
+
+.touch-device .sb .pt {
+  width: 24px;
+  padding-inline: 2px;
+}
+
+.touch-device .sb .pt span {
+  font: 700 12px/16px var(--touch-font);
+  box-shadow: none;
+}
+
+/* Short landscape screens need space for the pitch as well as the setup controls. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .touch-device .s-head {
+    gap: 10px;
+  }
+
+  .touch-device .s-head h1 {
+    font-size: clamp(15px, 2vw, 18px);
+  }
+
+  .touch-device .s-back,
+  .touch-device .ov-acts .btn,
+  .touch-device .su-screen .btn,
+  .touch-device .prologue .btn {
+    font-size: 12px;
+    padding: 7px 9px;
+  }
+
+  .touch-device .pr-box {
+    max-width: min(540px, 86vw);
+    padding: 14px 20px;
+    gap: 9px;
+  }
+
+  .touch-device .pr-line {
+    font-size: clamp(18px, 2.6vw, 24px);
+  }
+
+  .touch-device .pr-sub {
+    font: 500 14px/1.4 var(--touch-font);
+    word-break: keep-all;
+  }
+
+  .touch-device .pr-dots {
+    margin-top: 3px;
+  }
+
+  .touch-device .pr-dots i {
+    width: 7px;
+    height: 7px;
+  }
+
+  /* Pair the two teams and keep kick-off reachable above the fold. */
+  .touch-device .su-screen {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    align-content: start;
+    row-gap: 6px;
+    padding-top: calc(6px + var(--safe-top));
+  }
+
+  .touch-device .su-screen .s-body {
+    display: contents;
+  }
+
+  .touch-device .su-screen .s-head,
+  .touch-device .su-screen .su-acts {
+    position: sticky;
+    top: -6px;
+    z-index: 3;
+    background: #091013f2;
+    margin: 0;
+  }
+
+  .touch-device .su-screen .s-head {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    row-gap: 0;
+    height: 44px;
+    align-content: center;
+  }
+
+  .touch-device .su-screen .s-back {
+    grid-row: 1 / 3;
+  }
+
+  .touch-device .su-hint {
+    font: 500 11px/1.2 var(--touch-font);
+    color: var(--mute);
+  }
+
+  .touch-device .su-screen .su-acts {
+    grid-area: 1 / 2;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+
+  .touch-device .su-grid,
+  .touch-device .su-opts {
+    position: relative;
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .touch-device .su-grid {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .touch-device .su-card {
+    padding: 4px 8px 6px;
+  }
+
+  .touch-device .su-heading {
+    min-height: 34px;
+    gap: 6px;
+    padding: 2px 0 4px;
+  }
+
+  .touch-device .su-heading .tname {
+    font: 700 14px/1.2 var(--touch-font);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .touch-device .su-heading .kit {
+    grid-template-columns: repeat(3, 10px);
+    padding: 2px;
+  }
+
+  .touch-device .su-heading .kit i {
+    height: 10px;
+  }
+
+  .touch-device .su-heading .tag,
+  .touch-device .su-mid .btn {
+    font-size: 10px;
+    padding-inline: 4px;
+  }
+
+  .touch-device .su-mid {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .touch-device .su-mid .vs {
+    font-size: 20px;
+  }
+
+  .touch-device .su-formations button {
+    padding: 3px 0;
+    font: 500 11px/1.3 var(--touch-font);
+    min-height: 38px;
+  }
+
+  .touch-device .su-formations b {
+    font: 700 13px/1.1 var(--touch-font);
+  }
+
+  .touch-device .su-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(114px, 52%);
+    margin: 5px 0;
+    gap: 5px;
+  }
+
+  .touch-device .su-pitch {
+    width: min(100%, 146px);
+    justify-self: center;
+  }
+
+  .touch-device .su-marker {
+    width: clamp(20px, 3vw, 26px);
+    font-size: 18px;
+    border-width: 1px;
+  }
+
+  .touch-device .su-player {
+    grid-template-columns: 15px 37px minmax(0, 1fr);
+    gap: 3px;
+    min-height: 30px;
+    padding: 0 2px;
+    font: 600 12px/1.2 var(--touch-font);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .touch-device .su-player .num,
+  .touch-device .su-player .pos {
+    font: 700 10px var(--touch-font);
+  }
+
+  .touch-device .su-note {
+    font: 500 12px/1.3 var(--touch-font);
+    min-height: 2.6em;
+    color: var(--ice);
+  }
+
+  .touch-device .su-opts {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+    padding: 9px 12px;
+    margin-top: 2px;
+  }
+
+  .touch-device .su-opts .opt {
+    gap: 3px;
+  }
+
+  .touch-device .opt > span,
+  .touch-device .seg button {
+    font-size: 11px;
+  }
+
+  .touch-device .seg button {
+    padding: 6px 8px;
+    min-height: 34px;
+  }
+
+  .touch-device .opt-note {
+    font: 500 12px/1.4 var(--touch-font);
+  }
+}
+
+/* Mobile roster controls must shrink with their columns rather than their input values. */
+.touch-device .ms-keys {
+  gap: 5px 10px;
+  font: 500 13px/1.4 var(--touch-font);
+  word-break: keep-all;
+  -webkit-font-smoothing: antialiased;
+}
+
+.touch-device .ms-replay {
+  font: 600 13px var(--touch-font);
+  min-height: 44px;
+}
+
+@media (max-width: 1050px) {
+  .touch-device .ed-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .touch-device :is(.ed-team, .ed-players) {
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .touch-device .ed-team {
+    display: grid;
+    grid-template-columns: 1fr 90px 1.1fr 1.25fr;
+  }
+
+  .touch-device .ed-team h3 {
+    grid-column: 1 / -1;
+  }
+
+  .touch-device .field {
+    min-width: 0;
+    gap: 3px;
+  }
+
+  .touch-device .field > :is(input, select) {
+    width: 100%;
+    padding-inline: 4px;
+    min-height: 34px;
+    font-family: var(--touch-font);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .touch-device .field > span,
+  .touch-device .field-hint {
+    font: 500 11px/1.3 var(--touch-font);
+    letter-spacing: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .touch-device .ed-tabs .btn {
+    padding: 8px;
+    font-size: 12px;
+    min-height: 40px;
+  }
+
+  .touch-device .pl-row {
+    grid-template-columns: 38px 50px 1fr 1fr 85px 108px 38px;
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .touch-device .pl-row .face {
+    width: 38px;
+  }
+
+  .touch-device .pl-detail {
+    grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+    gap: 8px;
+  }
+
+  .touch-device .attr input {
+    min-width: 0;
+    height: 26px;
+    margin: 0;
+    accent-color: var(--sky);
+  }
+}
+
+@media (max-width: 660px) {
+  .touch-device .ed-team {
+    grid-template-columns: 1fr 95px;
+  }
+
+  .touch-device .ed-team .field:has(.colors, select) {
+    grid-column: 1 / -1;
+  }
+
+  .touch-device .pl-row {
+    grid-template-columns: 38px 46px repeat(4, minmax(0, 1fr));
+  }
+
+  .touch-device .pl-row > .field:not(:has(input[type="number"])),
+  .touch-device .pl-row .pl-more {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 540px) {
+  .touch-device .s-head:has(.ed-tabs) {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .touch-device .ed-tabs {
+    width: 100%;
+  }
+
+  .touch-device .ed-tabs .btn {
+    flex: 1;
+  }
+}
+
 
 /* ---- Prologue lessons ------------------------------------------------------- */
 
@@ -1638,6 +2730,98 @@ details.howto summary {
   text-align: right;
   font: 500 14px var(--data);
   color: var(--mute);
+}
+
+/* During lessons, leave the middle of the pitch clear for the player and power bar. */
+.touch-device .tut {
+  z-index: 31;
+  top: calc(8px + var(--safe-top));
+  left: calc(8px + var(--safe-left));
+  transform: none;
+  width: min(270px, 29vw, calc(50vw - var(--safe-left) - 60px));
+  min-width: 190px;
+  padding: 3px 8px 5px;
+  background: #091013b8;
+  border: 1px solid #ffffff26;
+  border-radius: 6px;
+  box-shadow: 0 2px 5px #0002;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (orientation: landscape) {
+  .touch-device .tut:not(.covered) {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    column-gap: 5px;
+  }
+}
+
+.touch-device .tut-body,
+.touch-device .tut-bar,
+.touch-device .tut-notice {
+  grid-column: 1 / -1;
+}
+
+.touch-device .tut-tag,
+.touch-device .tut-keys,
+.touch-device .tut-dots,
+.touch-device:has(.tut:not(.hidden, .covered)) .sb .nm small {
+  display: none;
+}
+
+.touch-device .tut-count {
+  font: 600 11px var(--touch-font);
+  color: var(--ice);
+  letter-spacing: -0.03em;
+}
+
+.touch-device .tut-title {
+  font: 700 13px var(--touch-font);
+  margin: 0;
+  word-break: keep-all;
+}
+
+.touch-device .tut-body {
+  margin: 1px 0 4px;
+  font: 500 12px/1.3 var(--touch-font);
+  word-break: keep-all;
+}
+
+.touch-device .tut-skip {
+  grid-area: 1 / 3;
+  position: relative;
+  margin: -3px -5px 0 0;
+  padding: 5px;
+  width: max-content;
+  font: 700 12px var(--touch-font);
+  color: var(--sky);
+  pointer-events: auto;
+}
+
+/* Extend the touch area without increasing the height of the lesson. */
+.touch-device .tut-skip::before {
+  content: '';
+  position: absolute;
+  inset: -6px -4px -10px -3px;
+}
+
+.touch-device .tut-bar {
+  height: 3px;
+}
+
+.touch-device .tut-notice.show {
+  font: 600 12px/1.25 var(--touch-font);
+  margin-top: 3px;
+  min-height: 0;
+}
+
+/* Team codes and clock fit next to pause while the lesson occupies the left. */
+.touch-device:has(.tut:not(.hidden, .covered)) .sb {
+  left: auto;
+  right: calc(8px + var(--safe-right) + max(12px, 2vmin) + clamp(44px, 9vmin, 56px));
+  min-width: 136px;
+  transform-origin: top right;
 }
 
 /* ---- Prologue story --------------------------------------------------------- */

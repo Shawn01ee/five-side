@@ -5,6 +5,7 @@ import type { PlayerRole, TeamSide } from '../domain/models/Types';
 import {
   ATTRIBUTE_KEYS,
   OUTFIELD_ATTRIBUTE_KEYS,
+  assignRole,
   checkTeams,
   PLAY_STYLE_NAMES,
   PLAY_STYLES,
@@ -308,9 +309,7 @@ export class TeamEditor extends Screen {
 
   /** Positions stay a valid line-up: taking a position swaps it with whoever had it. */
   private changeRole(team: DraftTeam, player: DraftPlayer, role: PlayerRole): void {
-    const holder = team.players.find((p) => p.role === role);
-    if (holder && holder !== player) holder.role = player.role;
-    player.role = role;
+    assignRole(team.players, player, role);
     this.render();
   }
 

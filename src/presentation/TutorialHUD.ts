@@ -19,7 +19,8 @@ export class TutorialHUD implements TutorialView {
   private lastKey = '';
   private dotCount = 0;
 
-  constructor(parent: HTMLElement) {
+  constructor(parent: HTMLElement, private readonly onTapNext?: () => void) {
+    if (onTapNext) this.skip.addEventListener('click', onTapNext);
     const head = el('div', 'tut-head');
     head.append(el('span', 'tut-tag', 'PROLOGUE'), this.count, this.dots);
     const track = el('div', 'tut-bar');
@@ -50,9 +51,10 @@ export class TutorialHUD implements TutorialView {
     if (newStep) {
       this.count.textContent = `${info.index + 1} / ${info.total}`;
       this.title.textContent = info.title;
-      this.body.textContent = info.body;
+      this.body.textContent = this.onTapNext ? info.touchBody : info.body;
       this.keys.replaceChildren(...info.keys.map((k) => el('kbd', '', k)));
-      this.skip.textContent = info.last ? 'ENTER  퀵 매치 시작' : 'ENTER  건너뛰기';
+      const hint = this.onTapNext ? '' : 'ENTER  ';
+      this.skip.textContent = hint + (info.last ? '퀵 매치 시작' : '건너뛰기');
     }
     this.bar.style.width = `${Math.round(info.progress * 100)}%`;
     this.root.classList.toggle('done', info.done);

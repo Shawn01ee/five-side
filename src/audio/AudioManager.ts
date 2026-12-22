@@ -8,7 +8,7 @@ export interface IGameAudio {
   setCrowd(tension: number): void;
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;
-  /** Background music loudness 0–1 (the prologue plays it; 0 fades it out and stops it). */
+  /** Background music loudness 0–1. Zero fades it out and stops it. */
   setMusicLevel(level: number): void;
   readonly muted: boolean;
 }
@@ -213,7 +213,7 @@ export class AudioManager implements IGameAudio {
     src.connect(this.crowdFilter).connect(this.crowdGain).connect(this.master);
     src.start();
 
-    // Music: only the prologue has it. Game sets the level; it starts when the level goes up.
+    // Start the selected music level once the first input has unlocked audio.
     this.music = new MusicPlayer(ctx, this.master, buffer);
     this.music.setLevel(this.musicLevel);
     if (this.musicLevel > 0.001) this.music.start();
