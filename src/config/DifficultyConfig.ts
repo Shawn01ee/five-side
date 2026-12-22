@@ -21,6 +21,8 @@ export interface DifficultyProfile {
   readonly cpuTackleCooldown: number;
   /** Added to the chance a CPU defender bites on a feint. */
   readonly cpuFeintBite: number;
+  /** × how often a CPU carrier tries a trick in a 1v1 (0 = never). */
+  readonly cpuTricks: number;
   /** × the aim error of CPU passes and shots (above 1 = less accurate). */
   readonly cpuAccuracy: number;
   /** × the aim error of the user's own passes and shots (below 1 = more accurate). */
@@ -41,6 +43,7 @@ export const Difficulty: Readonly<Record<DifficultyId, DifficultyProfile>> = {
     cpuTackle: 0.6,
     cpuTackleCooldown: 1.6,
     cpuFeintBite: 0.15,
+    cpuTricks: 0,
     cpuAccuracy: 1.5,
     humanAccuracy: 0.65,
   },
@@ -53,6 +56,7 @@ export const Difficulty: Readonly<Record<DifficultyId, DifficultyProfile>> = {
     cpuTackle: 0.85,
     cpuTackleCooldown: 1.2,
     cpuFeintBite: 0.07,
+    cpuTricks: 0.5,
     cpuAccuracy: 1.2,
     humanAccuracy: 0.85,
   },
@@ -65,6 +69,7 @@ export const Difficulty: Readonly<Record<DifficultyId, DifficultyProfile>> = {
     cpuTackle: 1,
     cpuTackleCooldown: 1,
     cpuFeintBite: 0,
+    cpuTricks: 1,
     cpuAccuracy: 1,
     humanAccuracy: 1,
   },
@@ -77,6 +82,7 @@ export const Difficulty: Readonly<Record<DifficultyId, DifficultyProfile>> = {
     cpuTackle: 1,
     cpuTackleCooldown: 1,
     cpuFeintBite: -0.1,
+    cpuTricks: 1.4,
     cpuAccuracy: 0.85,
     humanAccuracy: 1,
   },
