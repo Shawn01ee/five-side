@@ -34,8 +34,8 @@ import { createMatch, type MatchRuntime } from './MatchFactory';
 
 type Mode = 'title' | 'menu' | 'setup' | 'teams' | 'settings' | 'howto' | 'prologue' | 'playing' | 'paused' | 'results';
 
-/** Music loudness: only the prologue has music, loud for the story and lower under the lessons. */
-const MUSIC_LEVEL = { off: 0, story: 1, lesson: 0.6 } as const;
+/** The same track moves from the front end to the prologue without restarting. */
+const MUSIC_LEVEL = { off: 0, menu: 0.42, story: 1, lesson: 0.6 } as const;
 
 export interface GameDependencies {
   readonly window: Window;
@@ -222,7 +222,7 @@ export class Game {
     this.endTutorial();
     this.mode = mode;
     if (mode === 'prologue') this.markPrologueSeen();
-    this.deps.audio?.setMusicLevel(mode === 'prologue' ? MUSIC_LEVEL.story : MUSIC_LEVEL.off);
+    this.deps.audio?.setMusicLevel(mode === 'prologue' ? MUSIC_LEVEL.story : MUSIC_LEVEL.menu);
     if (mode === 'settings') this.syncSettings();
     this.screenFor(mode)?.open();
     this.deps.renderer.setView('diorama');
