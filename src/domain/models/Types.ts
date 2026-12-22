@@ -39,7 +39,7 @@ export const otherSide = (side: TeamSide): TeamSide => (side === 'home' ? 'away'
 export const RoleLabels: Record<PlayerRole, string> = {
   GK: 'GK',
   FIX: 'FIX',
-  ALA_L: 'ALA',
-  ALA_R: 'ALA',
+  ALA_L: 'ALA-L',
+  ALA_R: 'ALA-R',
   PIV: 'PIV',
 };

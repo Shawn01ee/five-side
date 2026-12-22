@@ -3,7 +3,7 @@ import type { IEventSubscriber } from '../domain/events/EventBus';
 import type { Technique } from '../domain/events/GameEvents';
 import type { MatchSnapshot } from '../domain/models/MatchSnapshot';
 import type { PitchGeometry } from '../domain/models/PitchGeometry';
-import type { TeamSide } from '../domain/models/Types';
+import { RoleLabels, type TeamSide } from '../domain/models/Types';
 import { el, hex } from './dom';
 import { Minimap } from './Minimap';
 
@@ -77,7 +77,8 @@ export class MatchHUD {
   private readonly youTags: Record<TeamSide, HTMLElement> = { home: el('span', 'you', 'YOU'), away: el('span', 'you', 'YOU') };
   private readonly tag = el('div', 'ptag');
   private readonly tech = el('div', 'tech');
-  private readonly tagName = el('div', 'name');
+  private readonly tagName = el('span', 'name');
+  private readonly tagRole = el('span', 'pos');
   private readonly bar = el('div', 'bar');
   private readonly barFill = el('i');
   private readonly banner = el('div', 'banner panel');
@@ -119,7 +120,9 @@ export class MatchHUD {
     sb.append(head, table);
 
     this.bar.append(this.barFill);
-    this.tag.append(this.tech, this.tagName, this.bar, el('div', 'arrow'));
+    const identity = el('div', 'identity');
+    identity.append(this.tagName, this.tagRole);
+    this.tag.append(this.tech, identity, this.bar, el('div', 'arrow'));
 
     this.minimap = new Minimap(ctx.pitch, { home: ctx.teams.home.color, away: ctx.teams.away.color });
     const mapBox = el('div', 'minimap panel');
@@ -269,7 +272,9 @@ export class MatchHUD {
       this.tag.style.visibility = 'visible';
       this.tag.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%, -100%)`;
       const name = this.ctx.playerNames[player.id] ?? '';
+      const role = RoleLabels[player.role];
       if (this.tagName.textContent !== name) this.tagName.textContent = name;
+      if (this.tagRole.textContent !== role) this.tagRole.textContent = role;
       const charging = s.shotCharge > 0;
       this.bar.classList.toggle('power', charging);
       this.barFill.style.width = `${Math.round((charging ? s.shotCharge : player.stamina) * 100)}%`;

@@ -26,6 +26,7 @@ export interface TutorialInfo {
   readonly total: number;
   readonly title: string;
   readonly body: string;
+  readonly touchBody: string;
   readonly keys: readonly string[];
   /** 0..1 progress through the step. */
   readonly progress: number;
@@ -75,6 +76,7 @@ interface StepLog {
 interface StepDef {
   readonly title: string;
   readonly body: string;
+  readonly touchBody: string;
   readonly keys: readonly string[];
   /** Puts players and ball where the step needs them (not for the first, kick-off step). */
   setup?(s: Scene): void;
@@ -94,12 +96,14 @@ const STALL_SECONDS = 2.2;
 export const TUTORIAL_STEPS: readonly StepDef[] = [
   {
     title: '킥오프',
+    touchBody: '휘슬이 울리면 패스를 누르세요.',
     body: '휘슬이 울리면 S로 패스해서 경기를 시작하세요. 공을 가진 쪽이 먼저 시작합니다.',
     keys: ['S'],
     progress: (t) => (t.log.kickOffTaken ? 1 : 0),
   },
   {
     title: '움직이기',
+    touchBody: '왼쪽 스틱으로 오른쪽 골대를 향해 이동하세요.',
     body: '방향키로 필드를 걸어 보세요. 우리 팀은 화면 오른쪽 골대를 향해 공격합니다.',
     keys: ['← ↑ → ↓'],
     setup(s) {
@@ -113,6 +117,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '대시',
+    touchBody: '이동하며 대시를 꾹 누르세요.',
     body: '달리는 중에 E를 누르고 있으면 대시. 체력이 닳으니 필요할 때만 쓰세요.',
     keys: ['E', '+ 방향키'],
     setup(s) {
@@ -126,6 +131,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '드리블',
+    touchBody: '공을 몰고 반대편으로 가세요. 대시를 왼쪽으로 밀고 있으면 공을 지켜요.',
     body: '공을 몰고 반대편까지 가 보세요. 방향키를 놓으면 발바닥으로 공을 멈춥니다. C를 누르면 몸으로 공을 감춥니다.',
     keys: ['← ↑ → ↓', 'C'],
     setup(s) {
@@ -140,6 +146,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '패스',
+    touchBody: '스틱으로 동료를 고르고 노란 링이 보이면 패스를 누르세요.',
     body: '동료 발밑에 노란 링이 보입니다. S를 톡 치면 그 선수에게 알맞은 세기로 갑니다. 방향키로 동료를 고르고, 길게 누르면 더 세게 찹니다.',
     keys: ['S'],
     setup(s) {
@@ -152,6 +159,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '스루 패스',
+    touchBody: '스틱으로 빈 공간을 가리키고 스루를 누르세요.',
     body: '동료가 뛰어들 공간으로 W. 방향키로 가리킨 쪽으로 공이 앞서 나가서 달리는 동료가 받습니다.',
     keys: ['W'],
     setup(s) {
@@ -167,6 +175,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '로빙 패스',
+    touchBody: '스루를 위로 밀어 공을 띄우세요.',
     body: 'A는 공을 띄워 수비 머리 위로 넘기는 패스. 멀리 있는 동료에게 쓰세요.',
     keys: ['A'],
     setup(s) {
@@ -179,6 +188,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '슛',
+    touchBody: '골대를 향해 슛을 꾹 눌렀다 놓으세요.',
     body: 'D를 누른 만큼 파워가 쌓입니다. 골대 쪽을 보고 놓으세요. 너무 세게 차면 빗나갑니다.',
     keys: ['D'],
     setup(s) {
@@ -190,6 +200,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '감아차기',
+    touchBody: '슛을 누른 채 위로 밀고 놓으세요.',
     body: '측면에서 Z를 누른 채 D. 골문 먼 쪽 안쪽으로 감겨 들어갑니다. 수비를 제치고 감아 넣는 맛!',
     keys: ['Z', '+ D'],
     setup(s) {
@@ -204,6 +215,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '발리와 헤더',
+    touchBody: '몸 앞에 뜬 공에 맞춰 슛을 누르세요. 높이에 따라 발리나 헤더가 나가요.',
     body: '공이 떠 있을 때는 D를 누르는 즉시 슛! 무릎 높이면 발리, 머리 높이면 헤더입니다. S는 패스, A는 로빙, Q+D는 칩. 충전 없이 타이밍이 전부예요.',
     keys: ['D', 'S', 'A'],
     setup(s) {
@@ -215,6 +227,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '스킬 무브',
+    touchBody: '대시를 위로 두 번 미세요. 스틱 방향에 따라 기술이 달라져요.',
     body: 'SHIFT로 스텝오버. SHIFT와 방향키를 같이 누르면 앞(치고 달리기), 뒤(드래그백), 옆(사이드스텝).',
     keys: ['SHIFT', '+ 방향키'],
     setup(s) {
@@ -230,6 +243,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '트릭',
+    touchBody: '대시를 위로 두 번 밀면 바디 페인트. 위로 민 채 스틱을 뒤에서 옆으로 돌리면 룰렛. 둘 다 해보세요.',
     body: 'SHIFT 기술에 이어서 방향키: 사이드스텝 뒤 반대쪽은 엘라스티코, 드래그백 뒤 옆은 룰렛, 드래그백 뒤 앞은 레인보우 플릭(수비가 앞이면 솜브레로). SHIFT 두 번은 바디 페인트, SHIFT+D는 라보나. 두 가지를 해 보세요.',
     keys: ['SHIFT', '+ 방향키 → 방향키', 'SHIFT + D'],
     setup(s) {
@@ -245,6 +259,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '수비',
+    touchBody: '상대에게 다가가 태클을 누르세요. 아래로 밀면 슬라이딩이에요.',
     body: '공을 가진 상대에게 다가가서 D로 태클. 슬라이딩(A)은 마지막 수단입니다. 뺏을 때까지 몇 번이든.',
     keys: ['D', 'A'],
     setup(s) {
@@ -258,6 +273,7 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
   },
   {
     title: '프롤로그 끝',
+    touchBody: '이제 경기를 시작해 보세요.',
     body: '준비 끝! 이제 진짜 한 판입니다. ENTER로 퀵 매치를 시작하고, ESC로 언제든 메뉴로 돌아갈 수 있어요.',
     keys: ['ENTER'],
     setup(s) {
@@ -460,6 +476,7 @@ export class TutorialDirector {
       total: this.steps.length,
       title: step.title,
       body: step.body,
+      touchBody: step.touchBody,
       keys: step.keys,
       progress: this.doneFor === this.index ? 1 : this.lastProgress,
       done: this.doneFor === this.index,

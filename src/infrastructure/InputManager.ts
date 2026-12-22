@@ -54,6 +54,10 @@ export class InputManager implements IHumanInput {
   private _enabled = true;
   /** Actions held by on-screen touch buttons (kept apart from keyboard key codes). */
   private readonly touchHeld = new Set<ControlAction>();
+  // A flick and release can both happen between two simulation steps. Keep
+  // the modifier for exactly the step that consumes the release.
+  private pendingModifier: ControlAction | null = null;
+  private stepModifier: ControlAction | null = null;
   private readonly stickValue = { x: 0, y: 0 };
   private stickActive = false;
 
@@ -92,6 +96,8 @@ export class InputManager implements IHumanInput {
 
   /** Publishes input edges gathered since the previous simulation step. */
   beginStep(): void {
+    this.stepModifier = this.pendingModifier;
+    this.pendingModifier = null;
     const pressed = this.stepPressed;
     const released = this.stepReleased;
     pressed.clear();
@@ -103,7 +109,7 @@ export class InputManager implements IHumanInput {
   }
 
   isHeld(action: ControlAction): boolean {
-    return this.held.has(action);
+    return this.held.has(action) || action === this.stepModifier;
   }
 
   wasPressed(action: ControlAction): boolean {
@@ -145,10 +151,13 @@ export class InputManager implements IHumanInput {
     }
   }
 
-  releaseAction(action: ControlAction): void {
+  releaseAction(action: ControlAction, modifier?: ControlAction): void {
     if (!this.touchHeld.delete(action)) return;
     for (const code of this.pressedCodes) if (this.codeToAction.get(code) === action) return;
-    if (this.held.delete(action)) this.pendingReleased.add(action);
+    if (this.held.delete(action)) {
+      this.pendingReleased.add(action);
+      if (modifier) this.pendingModifier = modifier;
+    }
   }
 
   /** On-screen system buttons (pause on mobile). */
@@ -162,6 +171,7 @@ export class InputManager implements IHumanInput {
     this.held.clear();
     this.pressedCodes.clear();
     this.touchHeld.clear();
+    this.pendingModifier = this.stepModifier = null;
     this.clearStick();
   }
 

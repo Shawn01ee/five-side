@@ -28,6 +28,15 @@ export const OUTFIELD_ATTRIBUTE_KEYS = ATTRIBUTE_KEYS.slice(0, 11);
 /** Ratings added after the first release; saved rosters may lack them. */
 const LATER_KEYS = ['agi', 'cmp', 'ftc', 'wkf', 'rea'] as const;
 
+type RoleSlot = { role: PlayerRole };
+
+/** Move a player into a position, giving the previous occupant the vacated role. */
+export const assignRole = (players: readonly RoleSlot[], player: RoleSlot, role: PlayerRole): void => {
+  const holder = players.find((p) => p.role === role);
+  if (holder) holder.role = player.role;
+  player.role = role;
+};
+
 export interface RosterIssue {
   readonly level: 'error' | 'warning';
   readonly message: string;
