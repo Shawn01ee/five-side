@@ -5,7 +5,7 @@ import { Vec2, lerp } from '../../domain/math/Vec';
 import { createMatchSnapshot, type MatchSnapshot, type MatchSnapshotState, type PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import type { PlayerAttributes } from '../../domain/models/PlayerAttributes';
-import { PlayerCommand, type ShotStyle } from '../../domain/models/PlayerCommand';
+import { PlayerCommand, type ShotStyle, type SkillMove } from '../../domain/models/PlayerCommand';
 import type { PlayerId } from '../../domain/models/Types';
 import { arrive } from '../movement/SteeringBehaviour';
 import { findInterception } from '../physics/SpatialQueries';
@@ -46,6 +46,9 @@ export class AIController implements IPlayerController {
   private ownedSince = -1;
   private readySince = -1;
   private nextTackleAt = 0;
+  /** The trick just started (for a follow-up: side-step, then elastico) and when. */
+  private lastTrick: { move: SkillMove; at: number; side: number } | null = null;
+  private nextTrickAt = 0;
   /** Feint reaction: until this time the defender is wrong-footed and steps the wrong way. */
   private fooledUntil = 0;
   private readonly fooledDir = new Vec2();
@@ -139,14 +142,17 @@ export class AIController implements IPlayerController {
     const pressure = carrierPressure(s, self);
     const settled = time - this.ownedSince > 0.22 || pressure > 0.75;
 
-    if (time >= this.nextDecision && settled) {
+    const tick = time >= this.nextDecision && settled;
+    if (tick) {
       this.nextDecision = time + this.cfg.decisionInterval * (0.85 + 0.3 * this.params.rng.next());
       const shot = evaluateShot(s, self, dir, pitch, attrs, this.cfg.shootRange);
       const pass = evaluatePasses(s, self, dir, pitch, this.params.board.patternPass?.(self.id));
       const dribble = evaluateDribble(s, self, dir, pitch, attrs);
       const committed = time < this.committedUntil && pressure < 0.7;
 
-      const passUtility = pass && pass.plan.risk < 0.62 ? pass.utility + pressure * 0.45 : -Infinity;
+      // Draw and release: with a defender closing in, an open pass now beats waiting to be tackled.
+      const release = this.defenderClosing(s, self) && pass && pass.plan.risk < 0.45 ? this.cfg.releaseBonus : 0;
+      const passUtility = pass && pass.plan.risk < 0.62 ? pass.utility + pressure * 0.45 + release : -Infinity;
       const dribbleUtility = dribble.utility - pressure * 0.5 + (committed ? 0.15 : 0);
       const shotUtility = shot.utility;
 
@@ -168,6 +174,8 @@ export class AIController implements IPlayerController {
       }
     }
 
+    if (this.plan !== 'shield' && !cmd.action && this.tryTrick(s, self, time, cmd, tick)) return;
+
     if (this.plan === 'shield') {
       cmd.move.copy(this.dribbleDir).scale(0.5);
       cmd.precise = true;
@@ -176,6 +184,78 @@ export class AIController implements IPlayerController {
       const space = this.freeAhead(s, self);
       cmd.speedTier = space > 4 && self.stamina > 0.35 ? 'sprint' : 'jog';
     }
+  }
+
+  /** An opponent within release range, coming at the carrier. */
+  private defenderClosing(s: MatchSnapshot, self: PlayerSnapshot): boolean {
+    for (const o of s.players) {
+      if (o.side === self.side || o.isGoalkeeper || o.sentOff) continue;
+      const dx = o.x - self.x;
+      const dz = o.z - self.z;
+      const d = Math.hypot(dx, dz);
+      if (d > this.cfg.releaseRange || d < 0.6) continue;
+      if (-(o.vx * dx + o.vz * dz) / d > 2) return true;
+    }
+    return false;
+  }
+
+  /**
+   * A 1v1: a lone defender close ahead. A good dribbler (and a CPU on a higher difficulty)
+   * beats him with a trick: a nutmeg when he is almost on him, a step-over or side-step
+   * otherwise, the side-step then turned into an elastico. Only on a decision tick, only in
+   * space to run into, never with a second defender near (that is a pass).
+   */
+  private tryTrick(s: MatchSnapshot, self: PlayerSnapshot, time: number, cmd: PlayerCommand, tick: boolean): boolean {
+    const cfg = this.cfg;
+    if (cfg.trickRate <= 0 || time - this.ownedSince < 0.4) return false;
+    // The second half of an elastico: the other way, inside the window.
+    const last = this.lastTrick;
+    if (last && last.move === 'sideStep' && time - last.at < 0.3 && time - last.at > 0.08) {
+      if (self.action !== 'skill') {
+        this.lastTrick = null;
+        return false;
+      }
+      this.lastTrick = null;
+      const perp = { x: -this.dribbleDir.z, z: this.dribbleDir.x };
+      cmd.action = { kind: 'skill', move: 'elastico', dir: Vec2.from({ x: perp.x * last.side, z: perp.z * last.side } as never), from: 'sideStep' };
+      return true;
+    }
+    if (!tick || self.action !== 'none' || time < this.nextTrickAt) return false;
+    let duel: PlayerSnapshot | null = null;
+    let near = 0;
+    for (const o of s.players) {
+      if (o.side === self.side || o.isGoalkeeper || o.sentOff) continue;
+      const dx = o.x - self.x;
+      const dz = o.z - self.z;
+      const d = Math.hypot(dx, dz);
+      if (d < cfg.trickRange * 2) near++;
+      if (d > cfg.trickRange || d < 0.8) continue;
+      const ahead = (dx * this.dribbleDir.x + dz * this.dribbleDir.z) / d;
+      if (ahead > 0.4 && (!duel || d < Math.hypot(duel.x - self.x, duel.z - self.z))) duel = o;
+    }
+    if (!duel || near > 2) return false;
+    const skill = this.params.attributes.dribbling01;
+    // Roughly once per second in a duel for a rated dribbler (decisions come ten times a second).
+    if (!this.params.rng.chance(cfg.trickChance * cfg.trickRate * (0.4 + skill))) return false;
+    this.nextTrickAt = time + 1.6;
+    const d = Math.hypot(duel.x - self.x, duel.z - self.z);
+    const side = (duel.x - self.x) * this.dribbleDir.z - (duel.z - self.z) * this.dribbleDir.x > 0 ? 1 : -1;
+    let move: SkillMove;
+    let dir = { x: 0, z: 0 };
+    const roll = this.params.rng.next();
+    if (d < 1.7 && roll < 0.45) {
+      move = 'burst'; // the resolver turns it into a nutmeg with him this close
+    } else if (roll < 0.7) {
+      move = 'stepOver';
+    } else {
+      move = 'sideStep';
+      // Push the ball out to the side the defender is not on.
+      dir = { x: this.dribbleDir.z * side, z: -this.dribbleDir.x * side };
+      this.lastTrick = { move, at: time, side };
+    }
+    cmd.action = { kind: 'skill', move, dir: Vec2.from(dir as never) };
+    cmd.move.copy(this.dribbleDir);
+    return true;
   }
 
   private freeAhead(s: MatchSnapshot, self: PlayerSnapshot): number {

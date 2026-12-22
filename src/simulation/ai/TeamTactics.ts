@@ -77,6 +77,7 @@ export class TeamTactics implements ITacticalBoard {
   private readonly supportSpots = new Map<PlayerId, MutablePoint>();
   /** When each supporter next looks for a new spot (off-ball movement). */
   private readonly nextShift = new Map<PlayerId, number>();
+  private isolating = false;
   /** Who each defender marked last update (marking hysteresis). */
   private readonly markOf = new Map<PlayerId, PlayerId>();
   private readonly idle: MutableAssignment = { kind: 'hold', x: 0, z: 0, urgent: false, targetId: null };
@@ -303,6 +304,7 @@ export class TeamTactics implements ITacticalBoard {
     const lineU = this.defensiveLineU(theirs, dir);
     const ballV = s.ball.z * dir;
 
+    this.isolating = carrier ? this.isOneVOne(carrier, theirs) : false;
     this.updateRunner(mine, theirs, dir, carrier, time, style.runEvery);
     if (phase === 'counterAttack') this.counterRunners(mine, theirs, dir, carrier, time);
 
@@ -351,6 +353,22 @@ export class TeamTactics implements ITacticalBoard {
         this.write(p.id, kind, u * dir, v * dir, urgent, null);
       }
     }
+  }
+
+  /**
+   * The carrier faces one defender with nobody else near: his team-mates clear the space
+   * around him (see `supportSpot`) so he can take the man on instead of being crowded.
+   */
+  private isOneVOne(carrier: PlayerSnapshot, theirs: PlayerSnapshot[]): boolean {
+    let close = 0;
+    let wide = 0;
+    for (const o of theirs) {
+      if (o.isGoalkeeper) continue;
+      const d = Math.hypot(o.x - carrier.x, o.z - carrier.z);
+      if (d < 3.5) close++;
+      if (d < 6) wide++;
+    }
+    return close === 1 && wide === 1;
   }
 
   /** On a counter-attack two players break at once (the regular runner and one more). */
@@ -446,9 +464,11 @@ export class TeamTactics implements ITacticalBoard {
         const md = Math.hypot(m.x - x, m.z - z);
         if (md < 4) crowd += (4 - md) / 4;
       }
+      // 1v1: leave the carrier's space to him.
+      const isolate = this.isolating ? 0.9 * clamp((5 - Math.hypot(x - fromX, z - fromZ)) / 5, 0, 1) : 0;
       const pull = Math.hypot(x - anchorX, z - anchorZ) / radius;
       const progress = clamp(((x - fromX) * dir) / 10, -1, 1);
-      return open - 1.3 * lane + 0.6 * passDistance - 0.8 * crowd - 0.35 * pull + 0.3 * progress;
+      return open - 1.3 * lane + 0.6 * passDistance - 0.8 * crowd - 0.35 * pull + 0.3 * progress - isolate;
     };
 
     let spot = this.supportSpots.get(p.id);
