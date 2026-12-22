@@ -260,7 +260,7 @@ export const GameplayConfig = {
     /** Passes open up more easily than shots: only a pass this far (deg) to the strong side needs the weak foot. */
     weakFootAngleDeg: 75,
     /** Extra error at weak foot 1 (none at 99); see Footedness. */
-    weakFootErrorDeg: 6,
+    weakFootErrorDeg: 9,
     loftedLaunchDeg: 30,
     throughLeadDistance: 3.5,
     /** Utility weights (normalised inputs 0–1). */
@@ -305,8 +305,8 @@ export const GameplayConfig = {
     orientationErrorDeg: 3,
     /** Weak foot: a strike sharply to the strong-foot side past this angle (deg). */
     weakFootAngleDeg: 40,
-    weakFootErrorDeg: 10,
-    weakFootPaceLoss: 0.15,
+    weakFootErrorDeg: 14,
+    weakFootPaceLoss: 0.2,
     insidePostMargin: 0.28,
     lowShotHeight: 0.22,
     highShotHeight: 1.5,
@@ -392,6 +392,16 @@ export const GameplayConfig = {
     /** Futsal's four-second rule: a keeper holding the ball releases it by then. */
     holdLimit: 4,
   },
+
+  /**
+   * Off-ball movement of the support players. A supporter whose pass lane is blocked (lane
+   * risk above `blockedLane`) or who has an opponent within `markedDistance` looks again at
+   * once over a wider area (`searchScale` × the sample radius); every supporter also moves
+   * on to a fresh spot (at least `minShift` m from the old one) every `shiftEvery` s (±40%,
+   * staggered per player; `idleFactor` times that while the carrier stands still), so nobody
+   * stands waiting for the ball. 0 on `shiftEvery` = off.
+   */
+  offBall: { blockedLane: 0.4, markedDistance: 1.8, searchScale: 2.1, shiftEvery: 1.6, minShift: 2.6, idleFactor: 0.5 },
 
   ai: {
     decisionInterval: 0.1,

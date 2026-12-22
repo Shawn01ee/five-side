@@ -1,5 +1,7 @@
+import { GameplayConfig } from '../../config/GameplayConfig';
 import { lerp, wrapAngle } from '../../domain/math/Vec';
 import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
+import { usesWeakFoot } from '../../domain/rules/Footedness';
 import { PlayerAnimation, type AnimationInput } from './PlayerAnimation';
 import { PlayerRig, type RigLook, type RigMaterialCache } from './PlayerRig';
 
@@ -46,6 +48,7 @@ export class PlayerView {
     skillMove: null,
     celebrationStyle: null,
   };
+  private lastAction = 'none';
   private lastFacing = Number.NaN;
   private lastSpeed = 0;
 
@@ -53,10 +56,16 @@ export class PlayerView {
     readonly playerId: number,
     look: RigLook,
     materials: RigMaterialCache,
-    kickingLeg: 0 | 1,
+    private readonly strongLeg: 0 | 1,
   ) {
+    const kickingLeg = strongLeg;
     this.rig = new PlayerRig(look, materials);
     this.animation = new PlayerAnimation(this.rig, kickingLeg, (playerId * 0.37) % 1);
+  }
+
+  /** The leg the current or last kick used (1 = right). */
+  get kickLeg(): 0 | 1 {
+    return this.animation.kickLeg;
   }
 
   get animationState(): string {
@@ -128,6 +137,17 @@ export class PlayerView {
     } else {
       i.ballDistance = 9;
     }
+    // The kick's leg is chosen as it starts, from where the ball is going: a strike sharply
+    // to the strong-foot side is made with the weak foot, as the shot and pass accuracy assume.
+    if (b.action === 'kick' && this.lastAction !== 'kick') {
+      const lofted = b.kickKind === 'pass' || b.kickKind === 'lofted';
+      const open = ((lofted ? GameplayConfig.passing.weakFootAngleDeg : GameplayConfig.shooting.weakFootAngleDeg) * Math.PI) / 180;
+      const preferred = this.strongLeg === 0 ? 'left' : 'right';
+      const aerial = b.kickKind === 'header' || b.kickKind === 'overhead' || b.kickKind === 'throw';
+      const weak = !aerial && b.skillMove !== 'rabona' && usesWeakFoot(b.facing, b.actionDirX, b.actionDirZ, preferred, open);
+      this.animation.setKickingLeg(weak ? ((1 - this.strongLeg) as 0 | 1) : this.strongLeg);
+    }
+    this.lastAction = b.action;
     this.animation.update(i, dt);
 
     this.rig.root.position.set(r.x, 0, r.z);

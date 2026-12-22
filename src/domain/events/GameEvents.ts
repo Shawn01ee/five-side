@@ -24,6 +24,7 @@ export type Technique =
   | 'header'
   | 'sideVolley'
   | 'overhead'
+  | 'weakFoot'
   | 'oneTouch'
   | 'firstTime'
   | 'keeperRush';
