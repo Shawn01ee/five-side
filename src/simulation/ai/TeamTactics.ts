@@ -187,8 +187,8 @@ export class TeamTactics implements ITacticalBoard {
     if (transition && !(this.runnerId !== null && time < this.runUntil && possessionSide === this.side)) this.runnerId = null;
 
     const dir = snapshot.attackDirection[this.side];
-    const mine = snapshot.players.filter((p) => p.side === this.side);
-    const theirs = snapshot.players.filter((p) => p.side !== this.side);
+    const mine = snapshot.players.filter((p) => p.side === this.side && !p.sentOff);
+    const theirs = snapshot.players.filter((p) => p.side !== this.side && !p.sentOff);
     this._phase = this.decidePhase(snapshot, possessionSide, dir, mine, theirs, time);
     this.patterns.update(snapshot, this._phase, mine, theirs, time);
     if (this._phase !== 'counterAttack') this.runner2Id = null;

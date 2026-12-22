@@ -16,6 +16,8 @@ export interface TackleRestart {
   readonly side: TeamSide;
   readonly spotX: number;
   readonly spotZ: number;
+  /** A direct kick from the second penalty mark (or the foul if nearer the goal), no wall. */
+  readonly tenMetre?: boolean;
 }
 
 export interface BallRuleContext {
@@ -29,5 +31,6 @@ export interface BallRuleContext {
 /** Football rules as a replaceable policy (futsal-style now, other rule sets later). */
 export interface IMatchRules {
   evaluateBall(context: BallRuleContext): RuleDecision | null;
-  evaluateTackleFoul(offenderSide: TeamSide, ownGoalSign: AttackDirection, spot: ReadonlyVec2): TackleRestart;
+  /** `accumulated`: the offender's team is past its allowed fouls for the half. */
+  evaluateTackleFoul(offenderSide: TeamSide, ownGoalSign: AttackDirection, spot: ReadonlyVec2, accumulated?: boolean): TackleRestart;
 }

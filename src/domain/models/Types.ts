@@ -2,6 +2,9 @@ export type TeamSide = 'home' | 'away';
 export type PlayerId = number;
 export type CelebrationStyle = 'fistPump' | 'armsSpread' | 'armsUp';
 export type TackleFoulReason = 'lateContact' | 'fromBehind' | 'dangerousSlide';
+/** How bad a foul was: a card follows `reckless` (yellow) and `violent` (red). */
+export type FoulSeverity = 'minor' | 'reckless' | 'violent';
+export type CardColor = 'yellow' | 'red';
 export type PlayerRole = 'GK' | 'FIX' | 'ALA_L' | 'ALA_R' | 'PIV';
 /** +1 when a team attacks toward +X, -1 toward -X. */
 export type AttackDirection = 1 | -1;

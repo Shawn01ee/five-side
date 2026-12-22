@@ -35,7 +35,7 @@ export interface DribbleOption {
   readonly space: number;
 }
 
-const opponentsOf = (s: MatchSnapshot, self: PlayerSnapshot): PlayerSnapshot[] => s.players.filter((p) => p.side !== self.side);
+const opponentsOf = (s: MatchSnapshot, self: PlayerSnapshot): PlayerSnapshot[] => s.players.filter((p) => p.side !== self.side && !p.sentOff);
 
 /** Pressure 0–1 from the closest opponent. */
 export const carrierPressure = (s: MatchSnapshot, self: PlayerSnapshot): number => {

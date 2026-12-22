@@ -263,7 +263,7 @@ export class GoalkeeperAIController implements IPlayerController {
     } else {
       // Clear long toward the emptier wing.
       let left = 0;
-      for (const o of s.players) if (o.side !== self.side) left += o.z * dir < 0 ? 1 : -1;
+      for (const o of s.players) if (o.side !== self.side && !o.sentOff) left += o.z * dir < 0 ? 1 : -1;
       const wing = left > 0 ? 1 : -1;
       const aim = new Vec2(dir * 0.85, wing * dir * 0.5).normalize();
       cmd.action = { kind: 'pass', style: 'lofted', aim, targetId: null };

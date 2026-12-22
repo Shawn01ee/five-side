@@ -33,6 +33,8 @@ export interface PlayerSnapshotState {
   diveHeight: number;
   hasBall: boolean;
   isHumanControlled: boolean;
+  /** Shown a red card and waiting out the penalty: not on the pitch. */
+  sentOff: boolean;
   /** Dribbling: seconds until the next planned touch, and since the last one (animation). */
   touchIn: number;
   sinceTouch: number;
@@ -68,6 +70,8 @@ export interface RestartSnapshotState {
   spotZ: number;
   takerId: number | null;
   takerReady: boolean;
+  /** A free kick from the second penalty mark (accumulated fouls). */
+  tenMetre: boolean;
 }
 
 export interface MatchSnapshotState {
@@ -93,6 +97,8 @@ export interface MatchSnapshotState {
   oneTouch: 'pass' | 'shoot' | null;
   /** Where a ball in the air will come down, and in how many seconds (inactive on the ground). */
   landing: { active: boolean; x: number; z: number; t: number };
+  /** Fouls committed this half (accumulated-foul count), per team. */
+  fouls: { home: number; away: number };
   /** Each team's phase of play (TeamTactics). */
   tactics: { home: TacticalPhase; away: TacticalPhase };
 }
@@ -134,6 +140,7 @@ export const createPlayerSnapshot = (): PlayerSnapshotState => ({
   touchIn: 99,
   sinceTouch: 99,
   isHumanControlled: false,
+  sentOff: false,
 });
 
 export const createMatchSnapshot = (playerCount: number): MatchSnapshotState => ({
@@ -156,13 +163,14 @@ export const createMatchSnapshot = (playerCount: number): MatchSnapshotState => 
   },
   attackDirection: { home: 1, away: -1 },
   score: { home: 0, away: 0 },
-  restart: { type: null, side: null, spotX: 0, spotZ: 0, takerId: null, takerReady: false },
+  restart: { type: null, side: null, spotX: 0, spotZ: 0, takerId: null, takerReady: false, tenMetre: false },
   controlledPlayerId: null,
   humanSide: null,
   shotCharge: 0,
   passPreviewId: null,
   oneTouch: null,
   landing: { active: false, x: 0, z: 0, t: 0 },
+  fouls: { home: 0, away: 0 },
   tactics: { home: 'stoppage', away: 'stoppage' },
 });
 
@@ -191,6 +199,8 @@ export const copyMatchSnapshot = (src: MatchSnapshot, dst: MatchSnapshotState): 
   dst.passPreviewId = src.passPreviewId;
   dst.oneTouch = src.oneTouch;
   Object.assign(dst.landing, src.landing);
+  dst.fouls.home = src.fouls.home;
+  dst.fouls.away = src.fouls.away;
   dst.tactics.home = src.tactics.home;
   dst.tactics.away = src.tactics.away;
 };

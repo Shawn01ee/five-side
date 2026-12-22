@@ -57,6 +57,7 @@ export class Minimap {
     }
 
     for (const p of s.players) {
+      if (p.sentOff) continue;
       const x = X(p.x);
       const y = Y(p.z);
       c.fillStyle = hex(this.colors[p.side]);

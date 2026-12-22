@@ -75,13 +75,14 @@ export class MovementSystem {
   ): void {
     this.ball = ball;
     for (const player of players) {
+      if (player.sentOff) continue;
       const command = commands[player.id];
       if (command) this.movePlayer(player, command, player.id === ownerId, dt);
     }
     this.separate(players, anchoredId);
     const mx = this.pitch.boardsHalfLength - 0.4;
     const mz = this.pitch.boardsHalfWidth - 0.4;
-    for (const player of players) player.confine(-mx, mx, -mz, mz);
+    for (const player of players) if (!player.sentOff) player.confine(-mx, mx, -mz, mz);
   }
 
   private movePlayer(player: Player, cmd: PlayerCommand, hasBall: boolean, dt: number): void {

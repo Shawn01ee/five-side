@@ -43,6 +43,7 @@ export class RestartSystem {
     for (const team of [world.home, world.away]) {
       const dir = team.attackDirection;
       for (const p of team.getPlayers()) {
+        if (p.sentOff) continue;
         this.shapes[team.side].anchor(p.identity.role, 'kickOff', dir, 0, 0, this.point);
         let x = this.point.x;
         let z = this.point.z;
@@ -116,6 +117,7 @@ export class RestartSystem {
       tz = bz - 0.5 * gz / distance;
       face = headingOf(gx, gz);
       if (restart.type === 'penalty') world.team(otherSide(restart.side)).getGoalkeeper()?.placeAt(dir * pitch.halfLength, 0, face + Math.PI);
+      else if (restart.tenMetre) world.team(otherSide(restart.side)).getGoalkeeper()?.placeAt(dir * pitch.halfLength, clamp(bz * 0.3, -1, 1), face + Math.PI);
     } else {
       // Goal clearance: the keeper restarts from the edge of the goal area.
       tx = bx - dir * 0.45;
@@ -128,7 +130,7 @@ export class RestartSystem {
     this._takerId = taker.id;
     this._ready = true;
     this.placed = true;
-    if (restart.type === 'penalty') this.enforceExclusion();
+    if (restart.type === 'penalty' || restart.tenMetre) this.enforceExclusion();
   }
 
   /** Keeps the defending side away from the ball (and both sides in their halves at kick-off). */
@@ -137,7 +139,7 @@ export class RestartSystem {
     if (!restart || !this.placed) return;
     const { world } = this;
     const kickOff = restart.type === 'kickOff';
-    if (restart.type === 'penalty') {
+    if (restart.type === 'penalty' || restart.tenMetre) {
       this.placePenaltyPlayers(restart.side, world.attackDirection(restart.side), restart.spotX);
       return;
     }
@@ -146,7 +148,7 @@ export class RestartSystem {
     const bx = world.ball.position.x;
     const bz = world.ball.position.z;
     for (const p of world.players) {
-      if (p.id === this._takerId) continue;
+      if (p.id === this._takerId || p.sentOff) continue;
       if (kickOff) {
         const dir = world.attackDirection(p.side);
         const u = p.position.x * dir;
@@ -178,7 +180,7 @@ export class RestartSystem {
     const pitch = world.pitch;
     const radius = this.cfg.foulRestartExclusionRadius;
     for (const p of world.players) {
-      if (p.id === this._takerId) continue;
+      if (p.id === this._takerId || p.sentOff) continue;
       if (p.isGoalkeeper && p.side !== side) {
         const z = clamp(p.position.z, -pitch.goalHalfWidth + 0.25, pitch.goalHalfWidth - 0.25);
         p.displace(dir * pitch.halfLength - p.position.x, z - p.position.z);
@@ -205,7 +207,8 @@ export class RestartSystem {
 
   private chooseKickOffTaker(side: TeamSide): Player {
     const team = this.world.team(side);
-    return team.getPlayers().find((p) => p.identity.role === 'PIV') ?? team.getOutfieldPlayers()[0]!;
+    const on = team.getPlayers().filter((p) => !p.sentOff);
+    return on.find((p) => p.identity.role === 'PIV') ?? on.find((p) => !p.isGoalkeeper) ?? on[0]!;
   }
 
   private chooseSetPieceTaker(side: TeamSide, type: Exclude<RestartType, 'kickOff'>, x: number, z: number): Player {
@@ -214,6 +217,7 @@ export class RestartSystem {
     let best: Player | null = null;
     let bestD = Infinity;
     for (const p of team.getOutfieldPlayers()) {
+      if (p.sentOff) continue;
       const d = Math.hypot(p.position.x - x, p.position.z - z);
       if (d < bestD) {
         bestD = d;
