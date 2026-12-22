@@ -1,4 +1,4 @@
-import { CanvasTexture, ClampToEdgeWrapping, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
+import { CanvasTexture, ClampToEdgeWrapping, NearestFilter, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import { hash2 } from '../../domain/math/SeededRandom';
 import { clamp, smoothstep } from '../../domain/math/Vec';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
@@ -37,6 +37,27 @@ const valueNoise = (x: number, y: number, seed: number): number => {
  * Seeded procedural canvas textures. The same seed always produces the same turf, so
  * nothing changes between frames or sessions.
  */
+/** 3×5 pixel digits for shirt numbers. */
+export const PIXEL_DIGITS: readonly (readonly string[])[] = [
+  ['###', '#.#', '#.#', '#.#', '###'],
+  ['.#.', '##.', '.#.', '.#.', '###'],
+  ['###', '..#', '###', '#..', '###'],
+  ['###', '..#', '.##', '..#', '###'],
+  ['#.#', '#.#', '###', '..#', '..#'],
+  ['###', '#..', '###', '..#', '###'],
+  ['###', '#..', '###', '#.#', '###'],
+  ['###', '..#', '..#', '.#.', '.#.'],
+  ['###', '#.#', '###', '#.#', '###'],
+  ['###', '#.#', '###', '..#', '###'],
+];
+
+/** The digits of a shirt number (1–99; anything else is clamped into range). */
+export const shirtDigits = (value: number): number[] =>
+  String(Math.min(99, Math.max(0, Math.round(value)))).split('').map(Number);
+
+/** Texels of a shirt number: 3 per digit, 1 between digits, 5 high. */
+export const shirtNumberSize = (digits: number): { width: number; height: number } => ({ width: digits * 4 - 1, height: 5 });
+
 export class TextureFactory {
   private readonly created: Texture[] = [];
 
@@ -327,18 +348,30 @@ export class TextureFactory {
     return tex;
   }
 
-  /** Shirt number for the back of a jersey (text is rendered, never parsed as HTML). */
+  /**
+   * Shirt number for the back of a jersey, in a 3×5 pixel font: one texel per art pixel,
+   * sampled nearest with no mipmaps, so the digits stay solid when the shirt is only a
+   * few pixels wide instead of blurring away. The canvas is exactly as wide as the digits
+   * (`shirtNumberSize`), so the rig sizes the patch from it.
+   */
   shirtNumber(value: number, color: string): CanvasTexture {
-    const canvas = this.canvas(64, 64);
+    const digits = shirtDigits(value);
+    const { width, height } = shirtNumberSize(digits.length);
+    const canvas = this.canvas(width, height);
     const ctx = canvas.getContext('2d')!;
-    ctx.clearRect(0, 0, 64, 64);
+    ctx.clearRect(0, 0, width, height);
     ctx.fillStyle = color;
-    ctx.font = 'bold 46px "Arial Black", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(String(value), 32, 35, 60);
+    digits.forEach((d, i) => {
+      const rows = PIXEL_DIGITS[d]!;
+      rows.forEach((row, y) => {
+        for (let x = 0; x < 3; x++) if (row[x] === '#') ctx.fillRect(i * 4 + x, y, 1, 1);
+      });
+    });
     const tex = this.track(new CanvasTexture(canvas));
     tex.colorSpace = SRGBColorSpace;
+    tex.magFilter = NearestFilter;
+    tex.minFilter = NearestFilter;
+    tex.generateMipmaps = false;
     return tex;
   }
 

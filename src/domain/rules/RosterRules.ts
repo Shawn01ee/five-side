@@ -131,7 +131,7 @@ const repairPlayer = (raw: unknown, fallback: PlayerSetup): PlayerSetup => {
     role,
     height: num(r.height, fallback.height, 1.6, 1.95, false),
     skinTone: num(r.skinTone, fallback.skinTone, 0, 4),
-    hairStyle: num(r.hairStyle, fallback.hairStyle, 0, 3),
+    hairStyle: num(r.hairStyle, fallback.hairStyle, 0, 5),
     hairColor: num(r.hairColor, fallback.hairColor, 0, 4),
     preferredFoot: r.preferredFoot === 'left' || r.preferredFoot === 'right' ? r.preferredFoot : fallback.preferredFoot,
     attributes: repairAttributes(r.attributes, fallback.attributes, style),

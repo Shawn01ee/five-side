@@ -1,9 +1,11 @@
 import type { Texture } from 'three';
 import type { PlayerSetup, TeamSetup } from '../../domain/models/TeamSetup';
-import type { RigLook } from './PlayerRig';
+import { HAIR_CUTS, type RigLook } from './PlayerRig';
 
 export const SKIN_TONES = [0xf1c7a5, 0xdba57f, 0xb97c58, 0x8d5a3b, 0x5e3a26] as const;
 export const HAIR_COLORS = [0x1b1514, 0x3b2618, 0x6b4423, 0xa8743a, 0xd9b061] as const;
+/** Haircut names in `hairStyle` order (the editor's choices). */
+export const HAIR_STYLE_NAMES: readonly string[] = HAIR_CUTS.map((c) => c.name);
 
 const css = (hex: number): string => `#${hex.toString(16).padStart(6, '0')}`;
 

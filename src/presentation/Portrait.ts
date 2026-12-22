@@ -1,5 +1,5 @@
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
-import { HAIR_COLORS, SKIN_TONES } from '../rendering/views/PlayerLooks';
+import { HAIR_COLORS, HAIR_STYLE_NAMES, SKIN_TONES } from '../rendering/views/PlayerLooks';
 
 const W = 16;
 const H = 18;
@@ -40,11 +40,13 @@ export const portrait = (team: TeamSetup, p: PlayerSetup): string => {
   px(1, 14, 1, 4, shade(shirt, 0.75));
   px(14, 14, 1, 4, shade(shirt, 0.75));
   px(6, 14, 4, 1, hex(trim));
-  // Neck and head.
+  // Neck and head: a rounded jaw narrowing to the chin, ears at eye height.
   px(6, 12, 4, 2, shade(skin, 0.85));
-  px(4, 4, 8, 9, hex(skin));
-  px(11, 5, 1, 8, shade(skin, 0.86));
-  px(5, 12, 6, 1, shade(skin, 0.92));
+  px(4, 4, 8, 7, hex(skin));
+  px(5, 11, 6, 1, hex(skin));
+  px(6, 12, 4, 1, shade(skin, 0.92));
+  px(11, 5, 1, 6, shade(skin, 0.86));
+  px(10, 11, 1, 1, shade(skin, 0.86));
   px(3, 7, 1, 2, shade(skin, 0.9));
   px(12, 7, 1, 2, shade(skin, 0.8));
   // Eyes, brows, mouth.
@@ -55,7 +57,8 @@ export const portrait = (team: TeamSetup, p: PlayerSetup): string => {
   // Hair.
   const h = hex(hair);
   const hd = shade(hair, 0.7);
-  switch (((p.hairStyle % 4) + 4) % 4) {
+  const cuts = HAIR_STYLE_NAMES.length;
+  switch (((Math.trunc(p.hairStyle) % cuts) + cuts) % cuts) {
     case 0: // short crop
       px(4, 3, 8, 2, h);
       px(4, 5, 1, 2, h);
@@ -70,12 +73,30 @@ export const portrait = (team: TeamSetup, p: PlayerSetup): string => {
       px(11, 5, 2, 5, hd);
       px(5, 5, 3, 1, h);
       break;
-    default: // tall curls
+    case 3: // tall curls
       px(4, 1, 8, 4, h);
       px(3, 2, 1, 3, hd);
       px(12, 2, 1, 3, hd);
       px(5, 1, 1, 1, hd);
       px(9, 1, 1, 1, hd);
+      break;
+    case 4: // swept-up quiff with a side part, faded sides
+      px(5, 1, 7, 1, h);
+      px(4, 2, 8, 2, h);
+      px(4, 2, 2, 1, hd);
+      px(4, 4, 1, 2, hd);
+      px(11, 4, 1, 2, hd);
+      break;
+    default: // dreadlocks to the shoulders
+      px(3, 2, 10, 3, h);
+      px(5, 2, 1, 1, hd);
+      px(8, 2, 1, 1, hd);
+      px(11, 2, 1, 1, hd);
+      px(2, 5, 2, 8, h);
+      px(12, 5, 2, 8, hd);
+      px(3, 5, 1, 8, hd);
+      px(4, 5, 1, 3, h);
+      px(11, 5, 1, 3, hd);
   }
   const url = c.toDataURL();
   cache.set(key, url);
