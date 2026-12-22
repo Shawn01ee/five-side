@@ -5,7 +5,7 @@ import type { IRandom } from '../domain/math/SeededRandom';
 import { Vec3 } from '../domain/math/Vec';
 import { createMatchSnapshot, type MatchSnapshot, type MatchSnapshotState } from '../domain/models/MatchSnapshot';
 import type { Player } from '../domain/entities/Player';
-import type { PlayerCommand } from '../domain/models/PlayerCommand';
+import { PlayerCommand } from '../domain/models/PlayerCommand';
 import { otherSide, type CelebrationStyle, type PlayerId, type TackleFoulReason, type TeamSide } from '../domain/models/Types';
 import type { TackleRestart } from '../domain/interfaces/IMatchRules';
 import { GameplayConfig } from '../config/GameplayConfig';
@@ -91,6 +91,7 @@ export class MatchCoordinator {
   private keeperRushing = false;
   private penaltyShotUntil = 0;
   private advantage: PendingAdvantage | null = null;
+  private readonly idleCommands: PlayerCommand[] = [];
   private lastCelebration: CelebrationStyle | null = null;
 
   constructor(private readonly sys: MatchSystems) {
@@ -222,7 +223,9 @@ export class MatchCoordinator {
         system('controllers', (c) => {
           for (const p of world.players) {
             if (p.sentOff) {
-              this.commands[p.id]?.reset();
+              // His own idle command: a human controller hands out one shared command object, and
+              // resetting that would blank the input of the player who took over from him.
+              this.commands[p.id] = (this.idleCommands[p.id] ??= new PlayerCommand()).reset();
               continue;
             }
             const self = c.snapshot.players[p.id]!;
