@@ -52,14 +52,15 @@ export const QualityPresets: Record<
   high: { label: '높음', shadowMapSize: 4096, crowdDensity: 1, maxInternalHeight: 800 },
 };
 
-export const defaultGraphicsSettings = (): GraphicsSettings => ({
+/** Phones and tablets start on the light preset (smaller shadow map, thinner crowd, lower internal resolution). */
+export const defaultGraphicsSettings = (touchDevice = false): GraphicsSettings => ({
   renderMode: 'pixel',
   pixelSize: 2,
   paletteStrength: 1,
   outlineStrength: 0.6,
   dithering: false,
   lightnessWeight: 1.6,
-  quality: 'high',
+  quality: touchDevice ? 'low' : 'high',
   volume: 0.7,
   screenShake: true,
 });

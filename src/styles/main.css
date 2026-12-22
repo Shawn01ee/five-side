@@ -2963,3 +2963,13 @@ details.howto summary {
 .res-rate .row.mom {
   color: #ffd23f;
 }
+
+.su-team {
+  width: 100%;
+  margin: 4px 0 6px;
+  padding: 6px 8px;
+  font: 400 13px var(--hangul);
+  color: var(--chalk);
+  background: var(--deep);
+  border: 2px solid var(--ink);
+}

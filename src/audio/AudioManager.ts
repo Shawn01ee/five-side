@@ -38,10 +38,14 @@ export class AudioManager implements IGameAudio {
   private music: MusicPlayer | null = null;
   private musicLevel = 0;
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
+  private primed = false;
 
   constructor(private readonly win: Window) {
     win.addEventListener('keydown', this.unlock, { capture: true });
     win.addEventListener('pointerdown', this.unlock, { capture: true });
+    // iOS Safari only counts a finished touch or a click as the gesture that may start audio
+    // (a pointerdown is not enough), and the controls swallow some of the others.
+    for (const type of ['touchstart', 'touchend', 'pointerup', 'click'] as const) win.addEventListener(type, this.unlock, { capture: true });
     // A hidden tab is silent, and the music carries on from where it was when it returns.
     win.document.addEventListener('visibilitychange', this.onVisibility);
   }
@@ -169,7 +173,22 @@ export class AudioManager implements IGameAudio {
 
   private readonly unlock = (): void => {
     if (!this.ctx) this.init();
-    if (this.ctx && this.ctx.state === 'suspended') void this.ctx.resume();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    // Sound on a phone with the silent switch on: play as media, not as a ringer sound (Safari 16.4+).
+    const session = (this.win.navigator as unknown as { audioSession?: { type: string } }).audioSession;
+    if (session && session.type !== 'playback') session.type = 'playback';
+    // 'suspended' and Safari's 'interrupted': try again on every gesture until it runs.
+    if (ctx.state !== 'running') void ctx.resume().catch(() => undefined);
+    if (!this.primed) {
+      // A silent buffer played inside the gesture finishes the unlock on iOS.
+      const b = ctx.createBuffer(1, 1, 22050);
+      const s = ctx.createBufferSource();
+      s.buffer = b;
+      s.connect(ctx.destination);
+      s.start(0);
+      this.primed = true;
+    }
   };
 
   private readonly onVisibility = (): void => {

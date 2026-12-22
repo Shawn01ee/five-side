@@ -1,3 +1,4 @@
+import { TeamCatalogue } from '../application/ClubRosters';
 import { CameraConfig, type CameraPresetId } from '../config/CameraConfig';
 import { DIFFICULTY_ORDER, Difficulty, type DifficultyId } from '../config/DifficultyConfig';
 import { GraphicsLimits, QualityPresets, RenderModes, ScreenStyles, type GraphicsSettings, type QualityPresetId, type RenderModeId, type ScreenStyleId } from '../config/GraphicsConfig';
@@ -326,6 +327,8 @@ export interface MatchChoice {
 
 export class SetupScreen extends Screen {
   private lineups!: Record<TeamSide, LineupPicker>;
+  /** Which team each side plays as: 'mine' (the saved one) or a club from the catalogue. */
+  private pick: Record<TeamSide, string> = { home: 'mine', away: 'mine' };
   private choice: MatchChoice;
   private readonly body = el('div', 's-body');
 
@@ -349,6 +352,7 @@ export class SetupScreen extends Screen {
   override open(): void {
     const teams = this.teams();
     this.lineups = { home: new LineupPicker(teams.home), away: new LineupPicker(teams.away) };
+    this.pick = { home: 'mine', away: 'mine' };
     super.open();
     this.root.scrollTop = 0;
     this.choice = this.initial();
@@ -393,7 +397,19 @@ export class SetupScreen extends Screen {
       const header = btn('', () => this.update({ humanSide: side }), 'su-heading');
       header.setAttribute('aria-pressed', String(you));
       header.append(kit(team), el('span', 'tname', team.name), el('span', 'tag', you ? 'YOU' : 'CPU'));
-      c.append(header, lineup.root);
+      const chooser = document.createElement('select');
+      chooser.className = 'su-team';
+      chooser.setAttribute('aria-label', `${side === 'home' ? 'HOME' : 'AWAY'} TEAM`);
+      const mine = this.teams()[side];
+      chooser.append(new Option(`내 팀 · ${mine.name}`, 'mine'));
+      TeamCatalogue.forEach((t, i) => chooser.append(new Option(t.name, String(i))));
+      chooser.value = this.pick[side];
+      chooser.addEventListener('change', () => {
+        this.pick[side] = chooser.value;
+        this.lineups[side] = new LineupPicker(chooser.value === 'mine' ? mine : TeamCatalogue[Number(chooser.value)]!);
+        this.render();
+      });
+      c.append(header, chooser, lineup.root);
       return c;
     };
     const mid = el('div', 'su-mid');

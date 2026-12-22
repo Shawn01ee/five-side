@@ -1,3 +1,4 @@
+import { traitOf } from '../../domain/rules/PlayStyleTraits';
 import { GameplayConfig } from '../../config/GameplayConfig';
 import { PhysicsConfig } from '../../config/PhysicsConfig';
 import type { MovementParams } from '../../domain/components/PlayerMovement';
@@ -144,7 +145,9 @@ export class MovementSystem {
     }
 
     // Normal locomotion.
-    const profile = speedProfile(attrs, this.cfg);
+    const baseProfile = speedProfile(attrs, this.cfg);
+    const burst = traitOf(player.playStyle).sprint;
+    const profile = burst === 1 ? baseProfile : { ...baseProfile, sprint: baseProfile.sprint * burst };
     const magnitude = clamp(cmd.move.length(), 0, 1);
     let speed: number;
     if (cmd.precise) {

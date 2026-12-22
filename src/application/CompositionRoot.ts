@@ -19,14 +19,14 @@ export const bootstrap = (win: Window, doc: Document): Game => {
     throw new Error('FIVE SIDE: missing #game-canvas or #ui-root');
   }
   const teams = { home: DefaultHomeTeam, away: DefaultAwayTeam };
-  const settings = defaultGraphicsSettings();
+  const mobile = TouchControls.supported(win);
+  const settings = defaultGraphicsSettings(mobile);
   // Respect the OS "reduce motion" preference for camera shake.
   if (win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) settings.screenShake = false;
   const renderer = new GameRenderer(canvas, new PitchGeometry(), teams, settings);
   const input = new InputManager(win);
   const rosters = new LocalRosterRepository(browserStore(), teams);
   // Phones and tablets get on-screen controls; PCs never do.
-  const mobile = TouchControls.supported(win);
   if (mobile) doc.documentElement.classList.add('touch-device');
   const touch = mobile ? new TouchControls(uiRoot, input) : null;
   const audio = AudioManager.supported(win) ? new AudioManager(win) : new SilentAudio();

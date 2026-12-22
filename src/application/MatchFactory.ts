@@ -15,6 +15,7 @@ import { PlayerAttributes } from '../domain/models/PlayerAttributes';
 import { PlayerIdentity } from '../domain/models/PlayerIdentity';
 import type { TeamSetup } from '../domain/models/TeamSetup';
 import { otherSide, type TeamSide } from '../domain/models/Types';
+import { KEEPER_DEFENDER_SYNERGY } from '../domain/rules/PlayStyleTraits';
 import { FutsalRules } from '../domain/rules/FutsalRules';
 import { ActionResolver } from '../simulation/actions/ActionResolver';
 import { BallControlSystem } from '../simulation/actions/BallControlSystem';
@@ -175,6 +176,12 @@ const buildTeam = (
     formation: formationById(setup.formationId),
     attackDirection,
   });
+  // Synergy: a keeper with a defender (철벽) in front of him reads shots a little quicker.
+  const withDefender = setup.players.some((p) => p.playStyle === 'defender');
+  const baseKeeper = tuning.keeper ?? GameplayConfig.goalkeeper;
+  const keeperTuning: KeeperTuning = withDefender
+    ? { ...baseKeeper, reactionDelayMax: baseKeeper.reactionDelayMax * KEEPER_DEFENDER_SYNERGY, reactionDelayMin: baseKeeper.reactionDelayMin * KEEPER_DEFENDER_SYNERGY }
+    : baseKeeper;
   setup.players.forEach((data, i) => {
     const attributes = new PlayerAttributes(data.attributes);
     const identity = new PlayerIdentity({
@@ -190,9 +197,9 @@ const buildTeam = (
     });
     const controller: IPlayerController =
       data.role === 'GK'
-        ? new GoalkeeperAIController({ attributes, pitch, rng, board: tactics, ...(tuning.keeper ? { tuning: tuning.keeper } : {}) })
+        ? new GoalkeeperAIController({ attributes, pitch, rng, board: tactics, tuning: keeperTuning })
         : new AIController({ attributes, board: tactics, pitch, rng, ...(tuning.ai ? { tuning: tuning.ai } : {}) });
-    team.addPlayer(new Player({ id: firstId + i, side, identity, attributes, defaultController: controller }));
+    team.addPlayer(new Player({ id: firstId + i, side, identity, attributes, ...(data.playStyle ? { playStyle: data.playStyle } : {}), defaultController: controller }));
   });
   return team;
 };
