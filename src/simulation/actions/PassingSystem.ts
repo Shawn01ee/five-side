@@ -200,6 +200,7 @@ export class PassingSystem {
     const rabona = passer.action.skillMove === 'rabona';
     if (rabona) errorDeg *= GameplayConfig.skills.rabonaErrorFactor;
     else if (usesWeakFoot(passer.facing, dx, dz, passer.identity.preferredFoot, (this.cfg.weakFootAngleDeg * Math.PI) / 180)) {
+      if (passer.isHumanControlled) this.world.events.publish('TechniqueUsed', { playerId: passer.id, technique: 'weakFoot' });
       errorDeg += this.cfg.weakFootErrorDeg * weakFootPenalty(passer.attributes.weakFoot01);
     }
     errorDeg *= this.world.aimErrorScale(passer); // difficulty

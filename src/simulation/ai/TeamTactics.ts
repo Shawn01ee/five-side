@@ -75,6 +75,8 @@ const SUPPORT_DIRECTIONS = 8;
 export class TeamTactics implements ITacticalBoard {
   private readonly assignments = new Map<PlayerId, MutableAssignment>();
   private readonly supportSpots = new Map<PlayerId, MutablePoint>();
+  /** When each supporter next looks for a new spot (off-ball movement). */
+  private readonly nextShift = new Map<PlayerId, number>();
   /** Who each defender marked last update (marking hysteresis). */
   private readonly markOf = new Map<PlayerId, PlayerId>();
   private readonly idle: MutableAssignment = { kind: 'hold', x: 0, z: 0, urgent: false, targetId: null };
@@ -323,7 +325,7 @@ export class TeamTactics implements ITacticalBoard {
         this.write(p.id, 'run', u * dir, v * dir, true, null);
       } else {
         this.shape.anchor(p.role, 'attack', dir, s.ball.x, s.ball.z, this.point);
-        const spot = this.supportSpot(p, this.point.x, this.point.z, fromX, fromZ, mine, theirs, dir, carrierId);
+        const spot = this.supportSpot(p, this.point.x, this.point.z, fromX, fromZ, mine, theirs, dir, carrierId, time, carrier ? carrier.speed : 9);
         let u = spot.x * dir;
         let v = spot.z * dir;
         let kind: AssignmentKind = 'support';
@@ -425,8 +427,11 @@ export class TeamTactics implements ITacticalBoard {
     theirs: PlayerSnapshot[],
     dir: AttackDirection,
     carrierId: PlayerId | null,
+    time: number,
+    carrierSpeed: number,
   ): MutablePoint {
-    const radius = this.cfg.supportSampleRadius;
+    const move = GameplayConfig.offBall;
+    let radius = this.cfg.supportSampleRadius;
     const from = { x: fromX, z: fromZ };
     const opponentSide = otherSide(this.side);
     const score = (x: number, z: number): number => {
@@ -446,23 +451,52 @@ export class TeamTactics implements ITacticalBoard {
       return open - 1.3 * lane + 0.6 * passDistance - 0.8 * crowd - 0.35 * pull + 0.3 * progress;
     };
 
+    let spot = this.supportSpots.get(p.id);
+    // Nobody stands still waiting for the ball: with the lane blocked or a marker on him, or
+    // when his timer is up, he looks for a new spot over a wider area and must actually move.
+    let relocate = false;
+    if (spot && move.shiftEvery > 0) {
+      const blocked = passLaneRisk(from, { x: p.x, z: p.z }, 11, theirs, false) > move.blockedLane;
+      const marked = nearestOpponentDistance(theirs, p.x, p.z, opponentSide) < move.markedDistance;
+      const due = time >= (this.nextShift.get(p.id) ?? 0);
+      if (due || ((blocked || marked) && time >= (this.nextShift.get(p.id) ?? 0) - move.shiftEvery * 0.55)) {
+        relocate = true;
+        // A carrier standing on the ball is waiting for someone to show: shift twice as often.
+        const idle = carrierSpeed < 0.6;
+        this.nextShift.set(p.id, time + move.shiftEvery * (idle ? move.idleFactor : 1) * (0.6 + 0.8 * this.rng.next()));
+        radius *= move.searchScale;
+      }
+    } else if (!spot) {
+      this.nextShift.set(p.id, time + move.shiftEvery * this.rng.next());
+    }
+
     let bestX = anchorX;
     let bestZ = anchorZ;
-    let best = score(anchorX, anchorZ);
-    for (let i = 0; i < SUPPORT_DIRECTIONS; i++) {
-      const a = (i / SUPPORT_DIRECTIONS) * Math.PI * 2;
-      const c = this.pitch.clampToPlayable(anchorX + Math.cos(a) * radius, anchorZ + Math.sin(a) * radius, -1.0);
-      const sc = score(c.x, c.z);
-      if (sc > best) {
-        best = sc;
-        bestX = c.x;
-        bestZ = c.z;
+    let best = relocate ? -Infinity : score(anchorX, anchorZ);
+    const rings = relocate ? [0.55, 1] : [1];
+    for (const ring of rings) {
+      for (let i = 0; i < SUPPORT_DIRECTIONS; i++) {
+        const a = (i / SUPPORT_DIRECTIONS) * Math.PI * 2;
+        const c = this.pitch.clampToPlayable(anchorX + Math.cos(a) * radius * ring, anchorZ + Math.sin(a) * radius * ring, -1.0);
+        if (relocate && spot && Math.hypot(c.x - spot.x, c.z - spot.z) < move.minShift) continue;
+        const sc = score(c.x, c.z);
+        if (sc > best) {
+          best = sc;
+          bestX = c.x;
+          bestZ = c.z;
+        }
       }
     }
-    let spot = this.supportSpots.get(p.id);
     if (!spot) {
       spot = { x: bestX, z: bestZ };
       this.supportSpots.set(p.id, spot);
+      return spot;
+    }
+    if (relocate) {
+      if (best > -Infinity) {
+        spot.x = bestX;
+        spot.z = bestZ;
+      }
       return spot;
     }
     const stillNear = Math.hypot(spot.x - anchorX, spot.z - anchorZ) < radius * 1.6;

@@ -90,6 +90,7 @@ export class ShootingSystem {
     if (rabona) errorDeg *= GameplayConfig.skills.rabonaErrorFactor;
     else if (aerial !== 'overhead' && usesWeakFoot(shooter.facing, tgx, tgz, shooter.identity.preferredFoot, (cfg.weakFootAngleDeg * Math.PI) / 180)) {
       const penalty = weakFootPenalty(shooter.attributes.weakFoot01);
+      if (shooter.isHumanControlled) this.world.events.publish('TechniqueUsed', { playerId: shooter.id, technique: 'weakFoot' });
       errorDeg += cfg.weakFootErrorDeg * penalty;
       speed *= 1 - cfg.weakFootPaceLoss * penalty;
     }

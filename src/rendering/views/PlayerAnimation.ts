@@ -199,11 +199,20 @@ export class PlayerAnimation {
   constructor(
     private readonly rig: PlayerRig,
     /** 1 = right foot, 0 = left foot. */
-    private readonly kickingLeg: 0 | 1,
+    private kickingLeg: 0 | 1,
     phaseSeed: number,
   ) {
     this.gait = phaseSeed % 1;
     this.time = phaseSeed * 10;
+  }
+
+  /** The leg the next kick uses: the strong foot, or the other one for a weak-foot strike. */
+  setKickingLeg(leg: 0 | 1): void {
+    this.kickingLeg = leg;
+  }
+
+  get kickLeg(): 0 | 1 {
+    return this.kickingLeg;
   }
 
   get state(): AnimationState {
