@@ -4,7 +4,7 @@ import { GameplayConfig } from '../src/config/GameplayConfig';
 import type { GameEventMap } from '../src/domain/events/GameEvents';
 import { FutsalRules } from '../src/domain/rules/FutsalRules';
 import { DisciplineSystem } from '../src/simulation/DisciplineSystem';
-import { cpuMatch, DT } from './support/TestHarness';
+import { cpuMatch, DT, humanMatch } from './support/TestHarness';
 
 const cfg = GameplayConfig.discipline;
 
@@ -173,5 +173,37 @@ describe('Cards, advantage and sent-off players in a match', () => {
     for (let i = 0; i < 600; i++) coordinator.step(DT);
     expect(Math.abs(pivot.position.z)).toBeGreaterThan(20);
     expect(coordinator.snapshot.players[pivot.id]!.sentOff).toBe(true);
+  });
+});
+
+describe('The user after his own player is sent off', () => {
+  it('keeps full control of the player who takes over', () => {
+    const m = humanMatch(18);
+    const { world, coordinator } = m.runtime;
+    const tackler = world.player(coordinator.snapshot.controlledPlayerId ?? 4);
+    const victim = world.player(6);
+    for (const p of world.players) {
+      if (p !== tackler) p.assignController(new IdleController());
+      p.placeAt(p.side === 'home' ? 10 : 8, -8 + p.id, 0);
+    }
+    tackler.placeAt(-5.42, 0, 0);
+    victim.placeAt(-4, 0, 0);
+    coordinator.stageBall(-3.58, 0, victim.id);
+    m.run(DT);
+    m.input.hold('loftedPass');
+    m.run(DT);
+    m.input.release('loftedPass');
+    for (let i = 0; i < 80; i++) coordinator.step(DT);
+    expect(tackler.sentOff).toBe(true);
+    const next = coordinator.snapshot.controlledPlayerId!;
+    expect(next).not.toBe(tackler.id);
+    // Play on (the others back on their own AI) and steer the new player.
+    for (const p of world.players) if (!p.isHumanControlled && !p.sentOff) p.restoreDefaultController();
+    for (let i = 0; i < 1200 && coordinator.match.phase !== 'inPlay'; i++) coordinator.step(DT);
+    const me = world.player(coordinator.snapshot.controlledPlayerId!);
+    const x0 = me.position.x;
+    m.input.hold('right');
+    m.run(1);
+    expect(me.position.x - x0).toBeGreaterThan(1.5);
   });
 });
