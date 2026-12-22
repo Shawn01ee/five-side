@@ -101,6 +101,7 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
     tackleCooldown: GameplayConfig.ai.tackleCooldown * profile.cpuTackleCooldown,
     tackleChance: profile.cpuTackle,
     feintBite: profile.cpuFeintBite,
+    trickRate: profile.cpuTricks,
   };
   const keeper: KeeperTuning = {
     ...GameplayConfig.goalkeeper,

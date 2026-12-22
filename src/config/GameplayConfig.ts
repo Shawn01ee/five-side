@@ -426,6 +426,14 @@ export const GameplayConfig = {
     /** Difficulty hooks (1 and 0 = as tuned): × tackle chance, + chance of biting on a feint. */
     tackleChance: 1,
     feintBite: 0,
+    /** × how often a carrier in a 1v1 tries a trick (difficulty hook; 0 = never). */
+    trickRate: 1,
+    /** Tricks: a defender this close ahead is a duel; per decision the carrier tries one with about this chance (× rating, × trickRate). */
+    trickRange: 3,
+    trickChance: 0.2,
+    /** Draw and release: a defender closing in within this range makes an open pass more attractive by `releaseBonus`. */
+    releaseRange: 3.6,
+    releaseBonus: 0.1,
   },
 
   match: {
