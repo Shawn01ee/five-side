@@ -37,7 +37,7 @@ export interface ScoreLine {
 
 /** Typed catalogue of domain events. Presentation, audio and stats subscribe to these. */
 export interface GameEventMap {
-  GoalScored: { readonly scoringSide: TeamSide; readonly scorerId: number | null; readonly ownGoal: boolean; readonly score: ScoreLine };
+  GoalScored: { readonly scoringSide: TeamSide; readonly scorerId: number | null; readonly ownGoal: boolean; readonly score: ScoreLine; readonly rebound?: boolean };
   BallKicked: { readonly playerId: number; readonly kind: KickKind; readonly speed: number };
   PassCompleted: { readonly fromId: number; readonly toId: number };
   PossessionChanged: { readonly ownerId: number | null; readonly side: TeamSide | null; readonly state: PossessionStateId };

@@ -3,7 +3,7 @@ import { DefaultAwayTeam, DefaultHomeTeam, player } from './DefaultRosters';
 import { tr } from '../i18n/Language';
 
 /**
- * Four famous English clubs as parodies: the same sound with a twist in the spelling, in the
+ * Famous clubs as parodies: the same sound with a twist in the spelling, in the
  * tradition of the default teams. Looks and ratings are invented for the game; each squad
  * mixes the play styles so the signature traits and pass synergies show.
  */
@@ -56,13 +56,41 @@ export const SpursParody: TeamSetup = {
   kit: { primary: 0x132257, secondary: 0xffffff, shorts: 0xffffff, socks: 0x132257, goalkeeperPrimary: 0xf26b3a, goalkeeperSecondary: 0x1c1d22 },
   formationId: '1-2-1',
   players: [
-    player(tr('비카리요', 'Vicarillo'), tr('비카리요', 'Vicarillo'), 1, 'GK', 'goalkeeper', { height: 1.94, skin: 0, hair: 1, hairColor: 0 }),
-    player(tr('로메루', 'Romeru'), tr('로메루', 'Romeru'), 17, 'FIX', 'defender', { height: 1.85, skin: 1, hair: 0, hairColor: 0 }),
-    player(tr('쿨루세프쓰키', 'Kulusevsky'), tr('쿨루세프쓰키', 'Kulusevsky'), 21, 'ALA_L', 'speedster', { height: 1.8, skin: 0, hair: 0, hairColor: 1, foot: 'left' }),
-    player(tr('매디쓴', 'Maddisun'), tr('매디쓴', 'Maddisun'), 10, 'ALA_R', 'playmaker', { height: 1.75, skin: 0, hair: 2, hairColor: 3 }),
-    player(tr('솔랭케', 'Solanky'), tr('솔랭케', 'Solanky'), 9, 'PIV', 'finisher', { height: 1.86, skin: 3, hair: 1, hairColor: 0 }),
+    player(tr('요리쓰', 'Yorris'), tr('요리쓰', 'Yorris'), 1, 'GK', 'goalkeeper', { height: 1.88, skin: 0, hair: 1, hairColor: 0 }),
+    player(tr('베르통헨', 'Vertonghan'), tr('베르통헨', 'Vertonghan'), 5, 'FIX', 'defender', { height: 1.89, skin: 0, hair: 0, hairColor: 2 }),
+    player(tr('손흥밍', 'Son Heung-ming'), tr('손흥밍', 'Son Heung-ming'), 7, 'ALA_L', 'speedster', { height: 1.83, skin: 1, hair: 2, hairColor: 0 }),
+    player(tr('에릭쓴', 'Eriksun'), tr('에릭쓴', 'Eriksun'), 23, 'ALA_R', 'playmaker', { height: 1.8, skin: 0, hair: 4, hairColor: 4 }),
+    player(tr('해리 케잉', 'Harry Kaine'), tr('케잉', 'Kaine'), 10, 'PIV', 'finisher', { height: 1.88, skin: 0, hair: 1, hairColor: 2 }),
+  ],
+};
+
+export const ChelseaParody: TeamSetup = {
+  name: tr('첼쓰 FC', 'Chelsey FC'),
+  abbreviation: 'CHS',
+  kit: { primary: 0x034694, secondary: 0xffffff, shorts: 0x034694, socks: 0xffffff, goalkeeperPrimary: 0xf2a33a, goalkeeperSecondary: 0x1c1d22 },
+  formationId: '1-2-1',
+  players: [
+    player(tr('쳬흐', 'Chekh'), tr('쳬흐', 'Chekh'), 1, 'GK', 'goalkeeper', { height: 1.95, skin: 0, hair: 0, hairColor: 0 }),
+    player(tr('존 테뤼', 'John Terrie'), tr('테뤼', 'Terrie'), 26, 'FIX', 'defender', { height: 1.87, skin: 0, hair: 1, hairColor: 3 }),
+    player(tr('아자흐', 'Azzar'), tr('아자흐', 'Azzar'), 10, 'ALA_L', 'dribbler', { height: 1.75, skin: 0, hair: 1, hairColor: 0 }),
+    player(tr('람파드', 'Lampadd'), tr('람파드', 'Lampadd'), 8, 'ALA_R', 'playmaker', { height: 1.84, skin: 0, hair: 0, hairColor: 2 }),
+    player(tr('드록빠', 'Drogbah'), tr('드록빠', 'Drogbah'), 11, 'PIV', 'finisher', { height: 1.89, skin: 4, hair: 1, hairColor: 0 }),
+  ],
+};
+
+export const BarcelonaParody: TeamSetup = {
+  name: tr('FC 발세로나', 'FC Balcelona'),
+  abbreviation: 'BAL',
+  kit: { primary: 0xa50044, secondary: 0xedbb00, shorts: 0x004d98, socks: 0xa50044, goalkeeperPrimary: 0xe8c547, goalkeeperSecondary: 0x1c1d22 },
+  formationId: '1-2-1',
+  players: [
+    player(tr('발데쓰', 'Valdez'), tr('발데쓰', 'Valdez'), 1, 'GK', 'goalkeeper', { height: 1.83, skin: 1, hair: 1, hairColor: 0 }),
+    player(tr('풀욜', 'Pooyol'), tr('풀욜', 'Pooyol'), 5, 'FIX', 'defender', { height: 1.78, skin: 1, hair: 2, hairColor: 2 }),
+    player(tr('이니에쓰타', 'Iniestaa'), tr('이니에쓰타', 'Iniestaa'), 8, 'ALA_L', 'dribbler', { height: 1.7, skin: 0, hair: 1, hairColor: 1 }),
+    player(tr('사비쓰', 'Xavis'), tr('사비쓰', 'Xavis'), 6, 'ALA_R', 'playmaker', { height: 1.7, skin: 1, hair: 1, hairColor: 0 }),
+    player(tr('메쉬', 'Messh'), tr('메쉬', 'Messh'), 10, 'PIV', 'finisher', { height: 1.7, skin: 1, hair: 2, hairColor: 1, foot: 'left' }),
   ],
 };
 
 /** Every team a side can be set to for a match, the default two first. */
-export const TeamCatalogue: readonly TeamSetup[] = [DefaultHomeTeam, DefaultAwayTeam, ManchesterParody, LiverpoolParody, ArsenalParody, SpursParody];
+export const TeamCatalogue: readonly TeamSetup[] = [DefaultHomeTeam, DefaultAwayTeam, ManchesterParody, LiverpoolParody, ArsenalParody, SpursParody, ChelseaParody, BarcelonaParody];

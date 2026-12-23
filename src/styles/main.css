@@ -1474,6 +1474,7 @@ details.howto summary {
    visibility: the tag sets its own visibility every frame.) */
 .hud.covered .ptag,
 .hud.covered .banner,
+.hud.covered .goal-splash,
 .hud.covered .keybar {
   display: none;
 }
@@ -1574,6 +1575,11 @@ details.howto summary {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .goal-splash.show .gs-word,
+  .goal-splash.show .gs-flash,
+  .goal-splash.show .gs-band {
+    animation-duration: 0.01s !important;
+  }
   .t-logo,
   .t-open span,
   .t-ball,
@@ -3011,4 +3017,117 @@ details.howto summary {
     margin-top: 10px;
     padding: 10px 14px;
   }
+}
+
+/* ── goal splash: the big, slightly over-the-top TV moment ───────────── */
+.goal-splash {
+  position: absolute;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+  text-align: center;
+  --gs: #e8c030;
+}
+.goal-splash.show {
+  display: block;
+}
+.gs-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 40%, #fff6c8cc, #ffffff00 65%);
+  animation: gs-flash 0.7s ease-out both;
+}
+.gs-band {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  top: 24%;
+  height: clamp(96px, 20vh, 190px);
+  transform: skewY(-3deg);
+  background: linear-gradient(90deg, #00000000, color-mix(in srgb, var(--gs) 80%, #000) 14%, var(--gs) 50%, color-mix(in srgb, var(--gs) 80%, #000) 86%, #00000000);
+  box-shadow: 0 6px 0 #0007;
+  animation: gs-band 0.35s cubic-bezier(0.2, 1.2, 0.4, 1) both;
+}
+.gs-word {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(24% + clamp(4px, 1.6vh, 18px));
+  font: 700 clamp(54px, 11vw, 150px)/1 var(--display);
+  letter-spacing: 0.04em;
+  color: #fff;
+  text-shadow: 0 6px 0 #0a1014, 5px 0 0 #0a1014, -5px 0 0 #0a1014, 0 -4px 0 #0a1014, 8px 10px 0 #e8402a;
+  transform: rotate(-3deg);
+  animation: gs-word 0.9s cubic-bezier(0.2, 1.4, 0.4, 1) both, gs-shake 0.12s 0.5s 6 linear;
+}
+.gs-who {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(24% + clamp(110px, 24vh, 240px));
+  font: 700 clamp(18px, 2.6vw, 32px) var(--display);
+  letter-spacing: 0.1em;
+  color: #0a1014;
+  text-shadow: none;
+  animation: gs-line 0.5s 0.25s both;
+}
+.gs-who,
+.gs-line,
+.gs-score {
+  width: fit-content;
+  max-width: 92%;
+  margin: 0 auto;
+  padding: 6px 18px 5px;
+  background: #0a1014e6;
+  color: var(--chalk);
+  box-shadow: 4px 4px 0 #0008;
+}
+.gs-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(24% + clamp(160px, 31vh, 300px));
+  font: 700 clamp(15px, 2vw, 24px) var(--hangul);
+  color: var(--ball);
+  animation: gs-line 0.5s 0.45s both;
+}
+.gs-score {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(24% + clamp(210px, 38vh, 360px));
+  font: 700 clamp(14px, 1.7vw, 20px) var(--display);
+  letter-spacing: 0.12em;
+  animation: gs-line 0.5s 0.65s both;
+}
+.goal-splash.show:not(:empty) {
+  animation: gs-out 0.4s 2.8s both;
+}
+@keyframes gs-flash {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes gs-band {
+  0% { transform: skewY(-3deg) scaleX(0); }
+  100% { transform: skewY(-3deg) scaleX(1); }
+}
+@keyframes gs-word {
+  0% { transform: rotate(-3deg) scale(0.2); opacity: 0; }
+  55% { transform: rotate(-3deg) scale(1.25); opacity: 1; }
+  100% { transform: rotate(-3deg) scale(1); opacity: 1; }
+}
+@keyframes gs-shake {
+  0% { translate: 0 0; }
+  25% { translate: 5px -3px; }
+  50% { translate: -4px 3px; }
+  75% { translate: 3px 4px; }
+  100% { translate: 0 0; }
+}
+@keyframes gs-line {
+  0% { transform: translateY(16px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes gs-out {
+  0% { opacity: 1; }
+  100% { opacity: 0; }
 }

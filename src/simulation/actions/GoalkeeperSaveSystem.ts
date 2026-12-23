@@ -87,8 +87,18 @@ export class GoalkeeperSaveSystem {
     if (nx * goalSign > -0.25) nx = -goalSign * 0.7;
     nz += 0.35 * rng.gaussian();
     ny = Math.max(ny, 0.15);
+    // A spill: the ball drops softly a metre or two in front of the keeper, a tap-in chance
+    // for whoever follows the shot up.
+    const spill = wasShot && rng.chance(this.cfg.spillChance);
+    if (spill) {
+      nx = -goalSign * 0.85;
+      nz = 0.5 * rng.gaussian();
+      ny = this.cfg.spillLift;
+    }
     const nn = Math.hypot(nx, ny, nz);
-    const speed = rel * (0.3 + 0.15 * rng.next()) + 1.5;
+    const speed = spill
+      ? this.cfg.spillSpeedMin + (this.cfg.spillSpeedMax - this.cfg.spillSpeedMin) * rng.next()
+      : rel * (0.3 + 0.15 * rng.next()) + 1.5;
     this.v.set((nx / nn) * speed, (ny / nn) * speed, (nz / nn) * speed);
     ball.kick(this.v);
     possession.recordTouch(gk.id, gk.side);
