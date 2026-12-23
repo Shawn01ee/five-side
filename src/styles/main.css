@@ -2989,3 +2989,26 @@ details.howto summary {
   cursor: pointer;
 }
 .t-lang:hover { border-color: var(--ball); color: var(--ball); }
+
+/* Short desktop windows: tighten the quick-match setup so KICK OFF stays on screen */
+@media (max-height: 760px) and (min-width: 700px) {
+  .su-screen {
+    padding: 10px 16px 14px;
+  }
+  .su-card {
+    padding: 10px 14px;
+  }
+  .su-heading {
+    padding-bottom: 6px;
+  }
+  .su-layout {
+    margin: 6px 0;
+  }
+  .su-pitch {
+    aspect-ratio: 1 / 0.72;
+  }
+  .su-opts {
+    margin-top: 10px;
+    padding: 10px 14px;
+  }
+}

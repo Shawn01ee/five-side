@@ -312,8 +312,12 @@ export class Game {
     return stored;
   }
 
-  private createHud(): MatchHUD {
-    const t = this.teams;
+  /** The teams the scoreboard, banners and minimap currently show. */
+  private hudTeams: Rosters | null = null;
+
+  /** The HUD for the teams of the match on the pitch (default: the saved teams). */
+  private createHud(t: Rosters = this.teams): MatchHUD {
+    this.hudTeams = t;
     const players = [...t.home.players, ...t.away.players];
     const hud = new MatchHUD(this.deps.uiRoot, {
       pitch: this.runtime.pitch,
@@ -450,6 +454,12 @@ export class Game {
     }
     this.runtime.coordinator.stats.dispose();
     this.runtime = runtime;
+    // A quick match can field other teams than the saved ones: the HUD names, kit colours
+    // and the minimap must follow the match that is actually on the pitch.
+    if (this.hud && this.hudTeams && (this.hudTeams.home !== next.home || this.hudTeams.away !== next.away)) {
+      this.hud.dispose();
+      this.hud = this.createHud(next);
+    }
     this.previous = createMatchSnapshot(runtime.world.players.length);
     copyMatchSnapshot(runtime.coordinator.snapshot, this.previous);
     this.finishedAt = -1;
