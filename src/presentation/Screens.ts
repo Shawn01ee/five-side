@@ -775,7 +775,7 @@ export const roleLabel = (role: keyof typeof ROLE_NAMES): string => ROLE_NAMES[r
 
 const PROLOGUE_PAGES: ReadonlyArray<readonly [string, string]> = [
   [tr('금요일 밤, 비가 막 그친 동네 풋살장.', 'Friday night, a neighbourhood court just after the rain.'), tr('젖은 인조잔디 위로 투광등이 하나둘 켜진다.', 'Floodlights flicker on over the wet turf, one by one.')],
-  [tr('낡은 공 하나, 다섯 명이면 충분하다.', 'One worn ball and five players are all it takes.'), tr('오늘은 친구들과 한 판. 한판 FC의 유니폼을 입었다.', 'Tonight it is a match with friends, in the Hanpan FC kit.')],
+  [tr('낡은 공 하나, 다섯 명이면 충분하다.', 'One worn ball and five players are all it takes.'), tr('오늘은 친구들과 한 판. 빨간 유니폼을 입었다.', 'Tonight it is a match with friends, in the red kit.')],
   [tr('"몸부터 풀자. 하나씩 차근차근."', '"Warm up first. One step at a time."'), tr('코치가 휘슬을 목에 건다. 킥오프까지, 필요한 건 다 알려 줄게.', 'The coach slips a whistle on. Until kick-off, I will show you everything you need.')],
 ];
 

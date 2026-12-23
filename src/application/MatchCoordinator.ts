@@ -91,6 +91,8 @@ export class MatchCoordinator {
   private keeperRushing = false;
   private penaltyShotUntil = 0;
   private advantage: PendingAdvantage | null = null;
+  /** The last parried shot: a goal soon after it by the same attackers is a rebound goal. */
+  private lastParry: { attacker: TeamSide; time: number } | null = null;
   private readonly idleCommands: PlayerCommand[] = [];
   private lastCelebration: CelebrationStyle | null = null;
 
@@ -99,6 +101,11 @@ export class MatchCoordinator {
     this.perception = new PerceptionMemory(sys.world.players.length);
     this.ctx = { dt: 0, time: 0, snapshot: this.current };
     this.scheduler = this.buildPipeline();
+    sys.events.on('ShotSaved', (e) => {
+      if (e.caught) return;
+      const keeperSide = sys.world.player(e.goalkeeperId).side;
+      this.lastParry = { attacker: keeperSide === 'home' ? 'away' : 'home', time: this.time };
+    });
     const restart = sys.match.restart;
     this.setupKickOff(restart ? restart.side : 'home');
     this.publishSnapshot();
@@ -520,10 +527,13 @@ export class MatchCoordinator {
       const ownGoal = possession.lastTouchSide !== null && possession.lastTouchSide !== decision.scoringSide;
       const scorerName = scorerId !== null ? world.player(scorerId).identity.displayName : '';
       if (match.recordGoal(decision.scoringSide, scorerId, scorerName, ownGoal)) {
+        const rebound = !ownGoal && this.lastParry !== null && this.lastParry.attacker === decision.scoringSide &&
+          this.time - this.lastParry.time <= GameplayConfig.goalkeeper.reboundWindow;
         events.publish('GoalScored', {
           scoringSide: decision.scoringSide,
           scorerId,
           ownGoal,
+          rebound,
           score: { home: match.score.home, away: match.score.away },
         });
         if (scorerId !== null && !ownGoal) this.celebrateGoal(scorerId);

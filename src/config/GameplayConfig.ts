@@ -391,6 +391,13 @@ export const GameplayConfig = {
     leaveMargin: 0.12,
     /** Futsal's four-second rule: a keeper holding the ball releases it by then. */
     holdLimit: 4,
+    /** A parried shot sometimes drops in front of the keeper (a spill, a tap-in chance). */
+    spillChance: 0.3,
+    spillSpeedMin: 2.0,
+    spillSpeedMax: 3.6,
+    spillLift: 0.32,
+    /** A goal scored this soon after a parry counts as a rebound goal (s). */
+    reboundWindow: 3,
   },
 
   /**

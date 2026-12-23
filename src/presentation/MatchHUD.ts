@@ -1,6 +1,6 @@
 import { GameplayConfig } from '../config/GameplayConfig';
 import type { IEventSubscriber } from '../domain/events/EventBus';
-import type { Technique } from '../domain/events/GameEvents';
+import type { GameEventMap, Technique } from '../domain/events/GameEvents';
 import type { MatchSnapshot } from '../domain/models/MatchSnapshot';
 import type { PitchGeometry } from '../domain/models/PitchGeometry';
 import { RoleLabels, type TeamSide } from '../domain/models/Types';
@@ -25,6 +25,27 @@ export interface HudContext {
   /** Screen position (CSS px) above the head of player `id`, or null if off screen. */
   readonly locateHead: (id: number) => { x: number; y: number } | null;
 }
+
+const GOAL_SPLASH_SECONDS = 3.2;
+
+/** [Korean, English] commentary, in turn. */
+const GOAL_LINES: ReadonlyArray<readonly [string, string]> = [
+  ['골!!! 들어갔습니다!', "He's only gone and done it!"],
+  ['이걸 넣네요, 이걸!', 'Absolutely unbelievable scenes!'],
+  ['골키퍼, 손도 못 댔어요!', 'The keeper had no chance!'],
+  ['골망이 출렁입니다!', 'Back of the net!'],
+  ['이 한 골로 풋살장이 뒤집어집니다!', 'The floodlights are shaking tonight!'],
+  ['이런 마무리는 어디서 배웠을까요!', "That's a finish and a half!"],
+];
+const REBOUND_LINES: ReadonlyArray<readonly [string, string]> = [
+  ['아다리 골! 운도 실력입니다!', 'Fortune favours the brave!'],
+  ['튕겨 나온 걸 그대로 밀어 넣습니다!', 'Rebound! Tapped in from the scramble!'],
+  ['골키퍼 맞고 나온 공, 놓치지 않았습니다!', 'The keeper spilled it and he pounced!'],
+];
+const OWN_GOAL_LINES: ReadonlyArray<readonly [string, string]> = [
+  ['아이고... 이건 자책골입니다...', 'Oh no... that is an own goal...'],
+  ['본인도 믿기지 않는 표정입니다.', "He can't believe it himself."],
+];
 
 interface BannerRequest {
   text: string;
@@ -84,6 +105,10 @@ export class MatchHUD {
   private readonly bar = el('div', 'bar');
   private readonly barFill = el('i');
   private readonly banner = el('div', 'banner panel');
+  /** The goal splash: a loud, slightly over the top TV moment (text only, no replay). */
+  private readonly splash = el('div', 'goal-splash');
+  private splashUntil = 0;
+  private goalsShown = 0;
   private readonly minimap: Minimap;
   private bannerUntil = 0;
   private bannerPriority = 0;
@@ -159,7 +184,7 @@ export class MatchHUD {
       ]),
     );
     this.keys = keys;
-    this.root.append(sb, this.tag, this.banner, mapBox, keys);
+    this.root.append(sb, this.tag, this.banner, this.splash, mapBox, keys);
     parent.append(this.root);
   }
 
@@ -182,8 +207,7 @@ export class MatchHUD {
     this.unsubscribe.push(
       events.on('GoalScored', (e) => {
         const team = this.ctx.teams[e.scoringSide].name;
-        const sub = e.ownGoal ? tr(`자책골 · ${name(e.scorerId)}`, `Own goal · ${name(e.scorerId)}`) : `${name(e.scorerId)} · ${team}`;
-        this.show({ text: 'GOAL!', sub, big: true, seconds: 0.85, priority: 3 });
+        this.showGoal(e, name(e.scorerId), team);
         this.scores[e.scoringSide].classList.remove('hot');
         void this.scores[e.scoringSide].offsetWidth;
         this.scores[e.scoringSide].classList.add('hot');
@@ -226,6 +250,27 @@ export class MatchHUD {
     );
   }
 
+  /** A goal as a broadcaster of a certain kind would call it. */
+  private showGoal(e: GameEventMap['GoalScored'], who: string, team: string): void {
+    const pool = e.ownGoal ? OWN_GOAL_LINES : e.rebound ? REBOUND_LINES : GOAL_LINES;
+    const line = pool[this.goalsShown++ % pool.length]!;
+    const word = e.ownGoal ? 'OWN GOAL!' : e.rebound ? 'TAP-IN!' : 'GOOOAL!';
+    const colour = `#${this.ctx.teams[e.scoringSide].color.toString(16).padStart(6, '0')}`;
+    this.splash.style.setProperty('--gs', colour);
+    this.splash.replaceChildren(
+      el('i', 'gs-flash'),
+      el('div', 'gs-band'),
+      el('div', 'gs-word', word),
+      el('div', 'gs-who', e.ownGoal ? tr(`${who} · 자책골`, `${who} · own goal`) : `${who} · ${team}`),
+      el('div', 'gs-line', tr(line[0], line[1])),
+      el('div', 'gs-score', `${this.ctx.teams.home.abbreviation} ${e.score.home} – ${e.score.away} ${this.ctx.teams.away.abbreviation}`),
+    );
+    this.splash.classList.remove('show');
+    void this.splash.offsetWidth;
+    this.splash.classList.add('show');
+    this.splashUntil = this.time + GOAL_SPLASH_SECONDS;
+  }
+
   show(request: BannerRequest): void {
     if (this.time < this.bannerUntil && request.priority < this.bannerPriority) return;
     this.banner.replaceChildren(request.text);
@@ -240,6 +285,7 @@ export class MatchHUD {
     this.time += dt;
     this.humanSide = s.humanSide;
     if (this.time >= this.bannerUntil) this.banner.classList.remove('show');
+    if (this.time >= this.splashUntil) this.splash.classList.remove('show');
     if (this.time >= this.techUntil) this.tech.classList.remove('show');
 
     const scoreKey = `${s.score.home}-${s.score.away}-${s.humanSide}`;
