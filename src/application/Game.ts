@@ -33,6 +33,7 @@ import { TeamEditor } from '../presentation/TeamEditor';
 import type { GameRenderer, ScreenPoint } from '../rendering/GameRenderer';
 import { GameLoop } from './GameLoop';
 import { createMatch, type MatchRuntime } from './MatchFactory';
+import { tr } from '../i18n/Language';
 
 type Mode = 'title' | 'menu' | 'setup' | 'teams' | 'settings' | 'howto' | 'prologue' | 'playing' | 'paused' | 'results';
 
@@ -118,7 +119,7 @@ export class Game {
         this.syncSettings();
       },
     };
-    const screenSettings = new SettingsPanel(this.settings, r.broadcast.preset, settingsCallbacks);
+    const screenSettings = new SettingsPanel(this.settings, r.broadcast.preset, settingsCallbacks, true);
     const pauseSettings = new SettingsPanel(this.settings, r.broadcast.preset, settingsCallbacks);
     this.settingsPanels.push(screenSettings, pauseSettings);
 
@@ -543,8 +544,8 @@ export class Game {
       const notes: string[] = [];
       if (s.goals) notes.push(`⚽${s.goals}`);
       if (s.assists) notes.push(`🅰${s.assists}`);
-      if (s.saves) notes.push(`세이브 ${s.saves}`);
-      if (s.ownGoals) notes.push('자책');
+      if (s.saves) notes.push(tr(`세이브 ${s.saves}`, `${s.saves} saves`));
+      if (s.ownGoals) notes.push(tr('자책', 'OG'));
       if (s.red) notes.push('🟥');
       else if (s.yellow) notes.push('🟨');
       return {

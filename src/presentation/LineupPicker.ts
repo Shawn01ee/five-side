@@ -4,6 +4,7 @@ import { RoleLabels, type PlayerRole } from '../domain/models/Types';
 import { assignRole, ROLE_NAMES, ROLES } from '../domain/rules/RosterRules';
 import { numberColour } from '../rendering/views/PlayerLooks';
 import { el, hex } from './dom';
+import { tr } from '../i18n/Language';
 
 /** Match-only changes. Keep the roster order so player IDs, names and appearances stay paired. */
 export class LineupPicker {
@@ -17,7 +18,7 @@ export class LineupPicker {
   constructor(private readonly original: TeamSetup) {
     this.draft = original;
     this.options.setAttribute('role', 'group');
-    this.options.setAttribute('aria-label', original.name + ' 포메이션');
+    this.options.setAttribute('aria-label', original.name + tr(' 포메이션', ' formation'));
     for (const formation of FormationList) {
       const [shape, ...label] = formation.label.split(' ');
       const button = el('button');
@@ -97,7 +98,7 @@ export class LineupPicker {
       const player = team.players.find((p) => p.role === role)!;
       const slot = formation.slots.find((s) => s.role === role)!.attack;
       const selected = this.selected === role;
-      if (selected) this.note.textContent = player.name + ' 선수와 자리를 바꿀 선수를 선택하세요.';
+      if (selected) this.note.textContent = tr(player.name + ' 선수와 자리를 바꿀 선수를 선택하세요.', 'Pick the player to swap places with ' + player.name + '.');
       marker.style.left = (50 + slot.z * 46) + '%';
       marker.style.top = (44 - slot.x * 44) + '%';
       marker.style.backgroundColor = hex(role === 'GK' ? team.kit.goalkeeperPrimary : team.kit.primary);

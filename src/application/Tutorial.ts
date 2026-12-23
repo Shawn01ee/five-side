@@ -5,6 +5,7 @@ import type { KickKind, MatchSnapshot, PlayerSnapshot } from '../domain/models/M
 import { PlayerCommand } from '../domain/models/PlayerCommand';
 import type { PlayerId } from '../domain/models/Types';
 import type { MatchRuntime } from './MatchFactory';
+import { tr } from '../i18n/Language';
 
 /** What counts toward the tricks lesson. */
 const TRICKS: ReadonlySet<string> = new Set(['elastico', 'roulette', 'bodyFeint', 'rainbow', 'sombrero', 'nutmeg', 'rabona']);
@@ -95,16 +96,16 @@ const STALL_SECONDS = 2.2;
 
 export const TUTORIAL_STEPS: readonly StepDef[] = [
   {
-    title: '킥오프',
-    touchBody: '휘슬이 울리면 패스를 누르세요.',
-    body: '휘슬이 울리면 S로 패스해서 경기를 시작하세요. 공을 가진 쪽이 먼저 시작합니다.',
+    title: tr('킥오프', 'Kick-off'),
+    touchBody: tr('휘슬이 울리면 패스를 누르세요.', 'When the whistle blows, press Pass.'),
+    body: tr('휘슬이 울리면 S로 패스해서 경기를 시작하세요. 공을 가진 쪽이 먼저 시작합니다.', 'When the whistle blows, pass with S to start the match. The side with the ball starts.'),
     keys: ['S'],
     progress: (t) => (t.log.kickOffTaken ? 1 : 0),
   },
   {
-    title: '움직이기',
-    touchBody: '왼쪽 스틱으로 오른쪽 골대를 향해 이동하세요.',
-    body: '방향키로 필드를 걸어 보세요. 우리 팀은 화면 오른쪽 골대를 향해 공격합니다.',
+    title: tr('움직이기', 'Moving'),
+    touchBody: tr('왼쪽 스틱으로 오른쪽 골대를 향해 이동하세요.', 'Move toward the right-hand goal with the left stick.'),
+    body: tr('방향키로 필드를 걸어 보세요. 우리 팀은 화면 오른쪽 골대를 향해 공격합니다.', 'Walk around with the arrow keys. Your team attacks the goal on the right of the screen.'),
     keys: ['← ↑ → ↓'],
     setup(s) {
       s.place(s.me, -s.halfLength * 0.5, 0, FACE_GOAL);
@@ -116,10 +117,10 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     },
   },
   {
-    title: '대시',
-    touchBody: '이동하며 대시를 꾹 누르세요.',
-    body: '달리는 중에 E를 누르고 있으면 대시. 체력이 닳으니 필요할 때만 쓰세요.',
-    keys: ['E', '+ 방향키'],
+    title: tr('대시', 'Sprint'),
+    touchBody: tr('이동하며 대시를 꾹 누르세요.', 'Hold Sprint while you move.'),
+    body: tr('달리는 중에 E를 누르고 있으면 대시. 체력이 닳으니 필요할 때만 쓰세요.', 'Hold E while running to sprint. It drains stamina, so use it when it counts.'),
+    keys: ['E', tr('+ 방향키', '+ arrows')],
     setup(s) {
       s.place(s.me, -s.halfLength * 0.8, 0, FACE_GOAL);
       s.ball(s.halfLength * 0.6, s.halfWidth * 0.7, null);
@@ -130,9 +131,9 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     },
   },
   {
-    title: '드리블',
-    touchBody: '공을 몰고 반대편으로 가세요. 대시를 왼쪽으로 밀고 있으면 공을 지켜요.',
-    body: '공을 몰고 반대편까지 가 보세요. 방향키를 놓으면 발바닥으로 공을 멈춥니다. C를 누르면 몸으로 공을 감춥니다.',
+    title: tr('드리블', 'Dribbling'),
+    touchBody: tr('공을 몰고 반대편으로 가세요. 대시를 왼쪽으로 밀고 있으면 공을 지켜요.', 'Dribble to the other side. Hold Sprint pushed left to shield the ball.'),
+    body: tr('공을 몰고 반대편까지 가 보세요. 방향키를 놓으면 발바닥으로 공을 멈춥니다. C를 누르면 몸으로 공을 감춥니다.', 'Dribble to the other end. Let go of the arrows to stop the ball under your sole. Hold C to shield it with your body.'),
     keys: ['← ↑ → ↓', 'C'],
     setup(s) {
       s.place(s.me, -s.halfLength * 0.85, 0, FACE_GOAL);
@@ -145,9 +146,9 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     restage: true,
   },
   {
-    title: '패스',
-    touchBody: '스틱으로 동료를 고르고 노란 링이 보이면 패스를 누르세요.',
-    body: '동료 발밑에 노란 링이 보입니다. S를 톡 치면 그 선수에게 알맞은 세기로 갑니다. 방향키로 동료를 고르고, 길게 누르면 더 세게 찹니다.',
+    title: tr('패스', 'Passing'),
+    touchBody: tr('스틱으로 동료를 고르고 노란 링이 보이면 패스를 누르세요.', 'Pick a teammate with the stick and press Pass when the yellow ring shows.'),
+    body: tr('동료 발밑에 노란 링이 보입니다. S를 톡 치면 그 선수에게 알맞은 세기로 갑니다. 방향키로 동료를 고르고, 길게 누르면 더 세게 찹니다.', 'A yellow ring marks a teammate. Tap S and the ball goes to them at the right pace. Choose with the arrows; hold longer to hit it harder.'),
     keys: ['S'],
     setup(s) {
       s.place(s.me, -s.halfLength * 0.4, 0, FACE_GOAL);
@@ -158,9 +159,9 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     restage: true,
   },
   {
-    title: '스루 패스',
-    touchBody: '스틱으로 빈 공간을 가리키고 스루를 누르세요.',
-    body: '동료가 뛰어들 공간으로 W. 방향키로 가리킨 쪽으로 공이 앞서 나가서 달리는 동료가 받습니다.',
+    title: tr('스루 패스', 'Through pass'),
+    touchBody: tr('스틱으로 빈 공간을 가리키고 스루를 누르세요.', 'Point at open space with the stick and press Through.'),
+    body: tr('동료가 뛰어들 공간으로 W. 방향키로 가리킨 쪽으로 공이 앞서 나가서 달리는 동료가 받습니다.', 'Press W into the space a teammate will run into. The ball leads toward where you point and the runner collects it.'),
     keys: ['W'],
     setup(s) {
       s.place(s.me, -s.halfLength * 0.4, 0, FACE_GOAL);
@@ -174,9 +175,9 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     restage: true,
   },
   {
-    title: '로빙 패스',
-    touchBody: '스루를 위로 밀어 공을 띄우세요.',
-    body: 'A는 공을 띄워 수비 머리 위로 넘기는 패스. 멀리 있는 동료에게 쓰세요.',
+    title: tr('로빙 패스', 'Lofted pass'),
+    touchBody: tr('스루를 위로 밀어 공을 띄우세요.', 'Slide Through upward to lift the ball.'),
+    body: tr('A는 공을 띄워 수비 머리 위로 넘기는 패스. 멀리 있는 동료에게 쓰세요.', 'A lifts the ball over the defence. Use it for a teammate far away.'),
     keys: ['A'],
     setup(s) {
       s.place(s.me, -s.halfLength * 0.5, 0, FACE_GOAL);
@@ -187,9 +188,9 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     restage: true,
   },
   {
-    title: '슛',
-    touchBody: '골대를 향해 슛을 꾹 눌렀다 놓으세요.',
-    body: 'D를 누른 만큼 파워가 쌓입니다. 골대 쪽을 보고 놓으세요. 너무 세게 차면 빗나갑니다.',
+    title: tr('슛', 'Shooting'),
+    touchBody: tr('골대를 향해 슛을 꾹 눌렀다 놓으세요.', 'Hold Shoot toward the goal, then release.'),
+    body: tr('D를 누른 만큼 파워가 쌓입니다. 골대 쪽을 보고 놓으세요. 너무 세게 차면 빗나갑니다.', 'Power builds while you hold D. Face the goal and release. Hit it too hard and it flies wide.'),
     keys: ['D'],
     setup(s) {
       s.place(s.me, s.halfLength - 9, 1, FACE_GOAL);
@@ -199,9 +200,9 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     restage: true,
   },
   {
-    title: '감아차기',
-    touchBody: '슛을 누른 채 위로 밀고 놓으세요.',
-    body: '측면에서 Z를 누른 채 D. 골문 먼 쪽 안쪽으로 감겨 들어갑니다. 수비를 제치고 감아 넣는 맛!',
+    title: tr('감아차기', 'Curler'),
+    touchBody: tr('슛을 누른 채 위로 밀고 놓으세요.', 'Hold Shoot, slide up, and release.'),
+    body: tr('측면에서 Z를 누른 채 D. 골문 먼 쪽 안쪽으로 감겨 들어갑니다. 수비를 제치고 감아 넣는 맛!', 'From the wing, hold Z and press D. It bends in toward the far side of the goal. Beat the defence and curl it in!'),
     keys: ['Z', '+ D'],
     setup(s) {
       s.place(s.me, s.halfLength - 8, s.halfWidth * 0.55, FACE_GOAL);
@@ -214,9 +215,9 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     restage: true,
   },
   {
-    title: '발리와 헤더',
-    touchBody: '몸 앞에 뜬 공에 맞춰 슛을 누르세요. 높이에 따라 발리나 헤더가 나가요.',
-    body: '공이 떠 있을 때는 D를 누르는 즉시 슛! 무릎 높이면 발리, 머리 높이면 헤더입니다. S는 패스, A는 로빙, Q+D는 칩. 충전 없이 타이밍이 전부예요.',
+    title: tr('발리와 헤더', 'Volleys and headers'),
+    touchBody: tr('몸 앞에 뜬 공에 맞춰 슛을 누르세요. 높이에 따라 발리나 헤더가 나가요.', 'Press Shoot at a ball in the air in front of you. Height decides volley or header.'),
+    body: tr('공이 떠 있을 때는 D를 누르는 즉시 슛! 무릎 높이면 발리, 머리 높이면 헤더입니다. S는 패스, A는 로빙, Q+D는 칩. 충전 없이 타이밍이 전부예요.', 'With the ball in the air, D shoots at once! Knee height is a volley, head height is a header. S passes, A lobs, Q+D chips. There is no charging; timing is everything.'),
     keys: ['D', 'S', 'A'],
     setup(s) {
       s.place(s.me, s.halfLength - 9, 0, FACE_GOAL);
@@ -226,10 +227,10 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     restage: true,
   },
   {
-    title: '스킬 무브',
-    touchBody: '대시를 위로 두 번 미세요. 스틱 방향에 따라 기술이 달라져요.',
-    body: 'SHIFT로 스텝오버. SHIFT와 방향키를 같이 누르면 앞(치고 달리기), 뒤(드래그백), 옆(사이드스텝).',
-    keys: ['SHIFT', '+ 방향키'],
+    title: tr('스킬 무브', 'Skill moves'),
+    touchBody: tr('대시를 위로 두 번 미세요. 스틱 방향에 따라 기술이 달라져요.', 'Slide Sprint up twice. The stick direction picks the move.'),
+    body: tr('SHIFT로 스텝오버. SHIFT와 방향키를 같이 누르면 앞(치고 달리기), 뒤(드래그백), 옆(사이드스텝).', 'SHIFT is a step-over. SHIFT with an arrow: forward (burst), back (drag-back), side (side-step).'),
+    keys: ['SHIFT', tr('+ 방향키', '+ arrows')],
     setup(s) {
       s.place(s.me, -2, 0, FACE_GOAL);
       s.ball(s.me.position.x + 0.4, 0, s.me);
@@ -242,10 +243,10 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     restage: true,
   },
   {
-    title: '트릭',
-    touchBody: '대시를 위로 두 번 밀면 바디 페인트. 위로 민 채 스틱을 뒤에서 옆으로 돌리면 룰렛. 둘 다 해보세요.',
-    body: 'SHIFT 기술에 이어서 방향키: 사이드스텝 뒤 반대쪽은 엘라스티코, 드래그백 뒤 옆은 룰렛, 드래그백 뒤 앞은 레인보우 플릭(수비가 앞이면 솜브레로). SHIFT 두 번은 바디 페인트, SHIFT+D는 라보나. 두 가지를 해 보세요.',
-    keys: ['SHIFT', '+ 방향키 → 방향키', 'SHIFT + D'],
+    title: tr('트릭', 'Tricks'),
+    touchBody: tr('대시를 위로 두 번 밀면 바디 페인트. 위로 민 채 스틱을 뒤에서 옆으로 돌리면 룰렛. 둘 다 해보세요.', 'Slide Sprint up twice for a body feint. Hold it up and roll the stick from back to side for a roulette. Try both.'),
+    body: tr('SHIFT 기술에 이어서 방향키: 사이드스텝 뒤 반대쪽은 엘라스티코, 드래그백 뒤 옆은 룰렛, 드래그백 뒤 앞은 레인보우 플릭(수비가 앞이면 솜브레로). SHIFT 두 번은 바디 페인트, SHIFT+D는 라보나. 두 가지를 해 보세요.', 'Follow a SHIFT move with an arrow: side-step then the opposite side is an elástico, drag-back then side is a roulette, drag-back then forward is a rainbow flick (sombrero if a defender is ahead). SHIFT twice is a body feint, SHIFT+D is a rabona. Try two of them.'),
+    keys: ['SHIFT', tr('+ 방향키 → 방향키', '+ arrow → arrow'), 'SHIFT + D'],
     setup(s) {
       s.place(s.me, -2, 0, FACE_GOAL);
       s.ball(s.me.position.x + 0.4, 0, s.me);
@@ -258,9 +259,9 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     restage: true,
   },
   {
-    title: '수비',
-    touchBody: '상대에게 다가가 태클을 누르세요. 아래로 밀면 슬라이딩이에요.',
-    body: '공을 가진 상대에게 다가가서 D로 태클. 슬라이딩(A)은 마지막 수단입니다. 뺏을 때까지 몇 번이든.',
+    title: tr('수비', 'Defending'),
+    touchBody: tr('상대에게 다가가 태클을 누르세요. 아래로 밀면 슬라이딩이에요.', 'Close in on the opponent and press Tackle. Slide down for a slide tackle.'),
+    body: tr('공을 가진 상대에게 다가가서 D로 태클. 슬라이딩(A)은 마지막 수단입니다. 뺏을 때까지 몇 번이든.', 'Close in on the ball carrier and tackle with D. The slide (A) is a last resort. Keep trying until you win it.'),
     keys: ['D', 'A'],
     setup(s) {
       const foe = s.foes[0];
@@ -272,9 +273,9 @@ export const TUTORIAL_STEPS: readonly StepDef[] = [
     progress: (t) => (t.snapshot.possession.ownerSide === 'home' && t.snapshot.possession.state === 'controlled' ? 1 : 0),
   },
   {
-    title: '프롤로그 끝',
-    touchBody: '이제 경기를 시작해 보세요.',
-    body: '준비 끝! 이제 진짜 한 판입니다. ENTER로 퀵 매치를 시작하고, ESC로 언제든 메뉴로 돌아갈 수 있어요.',
+    title: tr('프롤로그 끝', 'Prologue complete'),
+    touchBody: tr('이제 경기를 시작해 보세요.', 'Now start a match.'),
+    body: tr('준비 끝! 이제 진짜 한 판입니다. ENTER로 퀵 매치를 시작하고, ESC로 언제든 메뉴로 돌아갈 수 있어요.', 'All set! Now for a real match. Press ENTER to start a Quick Match; ESC returns to the menu at any time.'),
     keys: ['ENTER'],
     setup(s) {
       s.place(s.me, 0, 0, FACE_GOAL);
@@ -376,7 +377,7 @@ export class TutorialDirector {
     // The ball went out, or a goal: put the lesson back (the first lesson is the kick-off itself).
     const phase = coordinator.match.phase;
     if (!first && phase !== 'inPlay') {
-      if (this.wasInPlay && phase !== 'goal') this.setNotice('공이 나갔어요. 다시!');
+      if (this.wasInPlay && phase !== 'goal') this.setNotice(tr('공이 나갔어요. 다시!', 'The ball went out. Again!'));
       if (phase !== 'goal') this.stage();
       this.wasInPlay = false;
       this.publish();
@@ -393,7 +394,7 @@ export class TutorialDirector {
     if (step.restage && snapshot.possession.state !== 'controlled' && Math.hypot(snapshot.ball.vx, snapshot.ball.vz) < 0.5) {
       this.stalled += dt;
       if (this.stalled > STALL_SECONDS && value < 1) {
-        this.setNotice('다시 해 볼까요?');
+        this.setNotice(tr('다시 해 볼까요?', 'Shall we try again?'));
         this.stage();
       }
     } else {

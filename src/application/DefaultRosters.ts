@@ -1,6 +1,7 @@
 import { PlayerAttributes, type AttributePresetId } from '../domain/models/PlayerAttributes';
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
 import type { PlayerRole } from '../domain/models/Types';
+import { tr } from '../i18n/Language';
 
 /**
  * Example teams with playful, deliberately misspelled parody names of famous players
@@ -33,7 +34,7 @@ export const player = (
 };
 
 export const DefaultHomeTeam: TeamSetup = {
-  name: '한판 FC',
+  name: tr('한판 FC', 'Hanpan FC'),
   abbreviation: 'HAN',
   kit: {
     primary: 0xd23b33,
@@ -45,11 +46,11 @@ export const DefaultHomeTeam: TeamSetup = {
   },
   formationId: '1-2-1',
   players: [
-    player('노이얼', '노이얼', 1, 'GK', 'goalkeeper', { height: 1.93, skin: 0, hair: 0, hairColor: 3 }),
-    player('반다잌', '반다잌', 4, 'FIX', 'defender', { height: 1.93, skin: 3, hair: 1, hairColor: 0 }),
-    player('메쉬', '메쉬', 10, 'ALA_L', 'dribbler', { height: 1.7, skin: 1, hair: 2, hairColor: 1, foot: 'left' }),
-    player('네이마류', '네이마류', 11, 'ALA_R', 'speedster', { height: 1.75, skin: 2, hair: 3, hairColor: 0 }),
-    player('호날듀', '호날듀', 7, 'PIV', 'finisher', { height: 1.87, skin: 1, hair: 1, hairColor: 0 }),
+    player(tr('노이얼', 'Noyer'), tr('노이얼', 'Noyer'), 1, 'GK', 'goalkeeper', { height: 1.93, skin: 0, hair: 0, hairColor: 3 }),
+    player(tr('반다잌', 'Van Dike'), tr('반다잌', 'Van Dike'), 4, 'FIX', 'defender', { height: 1.93, skin: 3, hair: 1, hairColor: 0 }),
+    player(tr('메쉬', 'Messh'), tr('메쉬', 'Messh'), 10, 'ALA_L', 'dribbler', { height: 1.7, skin: 1, hair: 2, hairColor: 1, foot: 'left' }),
+    player(tr('네이마류', 'Neymarr'), tr('네이마류', 'Neymarr'), 11, 'ALA_R', 'speedster', { height: 1.75, skin: 2, hair: 3, hairColor: 0 }),
+    player(tr('호날듀', 'Ronaldu'), tr('호날듀', 'Ronaldu'), 7, 'PIV', 'finisher', { height: 1.87, skin: 1, hair: 1, hairColor: 0 }),
   ],
 };
 
@@ -66,10 +67,10 @@ export const DefaultAwayTeam: TeamSetup = {
   },
   formationId: '1-2-1',
   players: [
-    player('쿠르뚜아', '쿠르뚜아', 1, 'GK', 'goalkeeper', { height: 1.95, skin: 0, hair: 1, hairColor: 1 }),
-    player('라모쓰', '라모쓰', 4, 'FIX', 'defender', { height: 1.84, skin: 1, hair: 0, hairColor: 0 }),
-    player('음바뻬', '음바뻬', 10, 'ALA_L', 'speedster', { height: 1.78, skin: 4, hair: 0, hairColor: 0 }),
-    player('손흥밍', '손흥밍', 7, 'ALA_R', 'finisher', { height: 1.83, skin: 1, hair: 2, hairColor: 0 }),
-    player('홀란두', '홀란두', 9, 'PIV', 'finisher', { height: 1.95, skin: 0, hair: 3, hairColor: 4, foot: 'left' }),
+    player(tr('쿠르뚜아', 'Courtoir'), tr('쿠르뚜아', 'Courtoir'), 1, 'GK', 'goalkeeper', { height: 1.95, skin: 0, hair: 1, hairColor: 1 }),
+    player(tr('라모쓰', 'Ramoss'), tr('라모쓰', 'Ramoss'), 4, 'FIX', 'defender', { height: 1.84, skin: 1, hair: 0, hairColor: 0 }),
+    player(tr('음바뻬', 'Mbappay'), tr('음바뻬', 'Mbappay'), 10, 'ALA_L', 'speedster', { height: 1.78, skin: 4, hair: 0, hairColor: 0 }),
+    player(tr('손흥밍', 'Son Heung-ming'), tr('손흥밍', 'Son Heung-ming'), 7, 'ALA_R', 'finisher', { height: 1.83, skin: 1, hair: 2, hairColor: 0 }),
+    player(tr('홀란두', 'Haalando'), tr('홀란두', 'Haalando'), 9, 'PIV', 'finisher', { height: 1.95, skin: 0, hair: 3, hairColor: 4, foot: 'left' }),
   ],
 };

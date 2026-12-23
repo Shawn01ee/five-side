@@ -1,3 +1,4 @@
+import { tr } from '../i18n/Language';
 export type RenderModeId = 'pixel' | 'soft' | 'classic' | 'raw';
 /** Turf look: synthetic futsal turf in stripes, or grass mowed in a checkerboard. */
 export type PitchStyle = 'turf' | 'mowed';
@@ -38,8 +39,8 @@ export const RenderModes: Record<RenderModeId, { label: string; style: PixelStyl
 
 /** The look choice on the settings screen: a render mode with the camera that suits it. */
 export const ScreenStyles = {
-  broadcast: { label: '픽셀 중계 (기본)', renderMode: 'pixel', camera: 'classic' },
-  wideClassic: { label: '와이드 클래식', renderMode: 'classic', camera: 'high' },
+  broadcast: { label: tr('픽셀 중계 (기본)', 'Pixel broadcast (default)'), renderMode: 'pixel', camera: 'classic' },
+  wideClassic: { label: tr('와이드 클래식', 'Wide Classic'), renderMode: 'classic', camera: 'high' },
 } as const satisfies Record<string, { label: string; renderMode: RenderModeId; camera: string }>;
 export type ScreenStyleId = keyof typeof ScreenStyles;
 
@@ -47,9 +48,9 @@ export const QualityPresets: Record<
   QualityPresetId,
   { label: string; shadowMapSize: number; crowdDensity: number; maxInternalHeight: number }
 > = {
-  low: { label: '낮음 (가벼움)', shadowMapSize: 1024, crowdDensity: 0.45, maxInternalHeight: 480 },
-  medium: { label: '보통', shadowMapSize: 2048, crowdDensity: 0.8, maxInternalHeight: 640 },
-  high: { label: '높음', shadowMapSize: 4096, crowdDensity: 1, maxInternalHeight: 800 },
+  low: { label: tr('낮음 (가벼움)', 'Low (light)'), shadowMapSize: 1024, crowdDensity: 0.45, maxInternalHeight: 480 },
+  medium: { label: tr('보통', 'Medium'), shadowMapSize: 2048, crowdDensity: 0.8, maxInternalHeight: 640 },
+  high: { label: tr('높음', 'High'), shadowMapSize: 4096, crowdDensity: 1, maxInternalHeight: 800 },
 };
 
 /** Phones and tablets start on the light preset (smaller shadow map, thinner crowd, lower internal resolution). */

@@ -1,4 +1,5 @@
 import type { AttributePresetId } from '../models/PlayerAttributes';
+import { tr } from '../../i18n/Language';
 
 /** A play style as the simulation sees it: 'custom' (hand-edited ratings) has no trait. */
 export type PlayStyleId = AttributePresetId | 'custom';
@@ -28,14 +29,14 @@ export interface StyleTrait {
 const NONE: Omit<StyleTrait, 'name' | 'summary'> = { passError: 1, shotError: 1, tackleWin: 0, tackleResist: 0, sprint: 1, keeperReaction: 1 };
 
 export const StyleTraits: Readonly<Record<PlayStyleId, StyleTrait>> = {
-  balanced: { ...NONE, name: '올라운더', summary: '약점이 없고, 어떤 유형과도 호흡이 맞습니다(콤비 효과 절반).' },
-  playmaker: { ...NONE, name: '시야', summary: '패스 오차 25% 감소. 공격수에게 주는 패스는 더 정확합니다.', passError: 0.75 },
-  finisher: { ...NONE, name: '냉정한 마무리', summary: '슛 오차 18% 감소.', shotError: 0.82 },
-  dribbler: { ...NONE, name: '밀착 드리블', summary: '그에게서 공을 뺏기가 8%p 어렵습니다.', tackleResist: 0.08 },
-  defender: { ...NONE, name: '철벽', summary: '태클 성공 +8%p. 골키퍼와 함께 뛰면 키퍼가 8% 빨리 반응합니다.', tackleWin: 0.08 },
-  speedster: { ...NONE, name: '폭발적 질주', summary: '전력 질주 속도 +3%.', sprint: 1.03 },
-  goalkeeper: { ...NONE, name: '스위퍼 키퍼', summary: '', keeperReaction: 1 },
-  custom: { ...NONE, name: '커스텀', summary: '능력치만 적용됩니다.' },
+  balanced: { ...NONE, name: tr('올라운더', 'All-rounder'), summary: tr('약점이 없고, 어떤 유형과도 호흡이 맞습니다(콤비 효과 절반).', 'No weakness, and works with any type (half the combo bonus).') },
+  playmaker: { ...NONE, name: tr('시야', 'Vision'), summary: tr('패스 오차 25% 감소. 공격수에게 주는 패스는 더 정확합니다.', '25% less pass error. Passes to attackers are even more accurate.'), passError: 0.75 },
+  finisher: { ...NONE, name: tr('냉정한 마무리', 'Cool finisher'), summary: tr('슛 오차 18% 감소.', '18% less shot error.'), shotError: 0.82 },
+  dribbler: { ...NONE, name: tr('밀착 드리블', 'Tight dribbling'), summary: tr('그에게서 공을 뺏기가 8%p 어렵습니다.', 'Tackles against them are 8 points harder.'), tackleResist: 0.08 },
+  defender: { ...NONE, name: tr('철벽', 'Brick wall'), summary: tr('태클 성공 +8%p. 골키퍼와 함께 뛰면 키퍼가 8% 빨리 반응합니다.', 'Tackles +8 points. With them in front, the keeper reacts 8% quicker.'), tackleWin: 0.08 },
+  speedster: { ...NONE, name: tr('폭발적 질주', 'Explosive pace'), summary: tr('전력 질주 속도 +3%.', 'Top sprint speed +3%.'), sprint: 1.03 },
+  goalkeeper: { ...NONE, name: tr('스위퍼 키퍼', 'Sweeper keeper'), summary: '', keeperReaction: 1 },
+  custom: { ...NONE, name: tr('커스텀', 'Custom'), summary: tr('능력치만 적용됩니다.', 'Only the stats apply.') },
 };
 
 export const traitOf = (style: PlayStyleId | null | undefined): StyleTrait => StyleTraits[style ?? 'custom'] ?? StyleTraits.custom;
@@ -46,11 +47,11 @@ export const traitOf = (style: PlayStyleId | null | undefined): StyleTrait => St
  * the defender builds out to the playmaker. An all-rounder gets half of any bonus.
  */
 const LINKS: ReadonlyArray<readonly [PlayStyleId, PlayStyleId, number, string]> = [
-  ['playmaker', 'finisher', 0.85, '플레이메이커 → 피니셔'],
-  ['playmaker', 'speedster', 0.88, '플레이메이커 → 스피드스터'],
-  ['dribbler', 'finisher', 0.9, '드리블러 → 피니셔'],
-  ['defender', 'playmaker', 0.9, '수비수 → 플레이메이커'],
-  ['speedster', 'finisher', 0.92, '스피드스터 → 피니셔'],
+  ['playmaker', 'finisher', 0.85, tr('플레이메이커 → 피니셔', 'Playmaker → Finisher')],
+  ['playmaker', 'speedster', 0.88, tr('플레이메이커 → 스피드스터', 'Playmaker → Speedster')],
+  ['dribbler', 'finisher', 0.9, tr('드리블러 → 피니셔', 'Dribbler → Finisher')],
+  ['defender', 'playmaker', 0.9, tr('수비수 → 플레이메이커', 'Defender → Playmaker')],
+  ['speedster', 'finisher', 0.92, tr('스피드스터 → 피니셔', 'Speedster → Finisher')],
 ];
 
 export interface PassSynergy {

@@ -19,6 +19,7 @@ import { HAIR_COLORS, HAIR_STYLE_NAMES, SKIN_TONES } from '../rendering/views/Pl
 import { el, hex } from './dom';
 import { portrait } from './Portrait';
 import { Screen } from './Screens';
+import { tr } from '../i18n/Language';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] extends object ? Mutable<T[K]> : T[K] };
 type DraftPlayer = Mutable<Omit<PlayerSetup, 'attributes'>> & { attributes: Mutable<AttributeValues> };
@@ -36,8 +37,8 @@ export interface TeamEditorContext {
 }
 
 const HAIR_STYLES = HAIR_STYLE_NAMES;
-const HAIR_COLOR_NAMES = ['검정', '흑갈색', '갈색', '밤색', '금발'];
-const SKIN_NAMES = ['밝은', '중간 밝은', '중간', '어두운', '아주 어두운'];
+const HAIR_COLOR_NAMES = [tr('검정', 'Black'), tr('흑갈색', 'Dark brown'), tr('갈색', 'Brown'), tr('밤색', 'Chestnut'), tr('금발', 'Blond')];
+const SKIN_NAMES = [tr('밝은', 'Light'), tr('중간 밝은', 'Medium light'), tr('중간', 'Medium'), tr('어두운', 'Dark'), tr('아주 어두운', 'Very dark')];
 const ATTR_LABELS: Readonly<Record<(typeof ATTRIBUTE_KEYS)[number], string>> = {
   pac: 'PAC',
   sho: 'SHO',
@@ -56,20 +57,20 @@ const ATTR_LABELS: Readonly<Record<(typeof ATTRIBUTE_KEYS)[number], string>> = {
 };
 
 const ATTR_HINTS: Readonly<Record<(typeof ATTRIBUTE_KEYS)[number], string>> = {
-  pac: '속도',
-  sho: '슈팅',
-  pas: '패스',
-  dri: '드리블',
-  def: '수비',
-  sta: '체력',
-  agi: '민첩성 · 방향 전환',
-  cmp: '침착성 · 압박 속 정확도',
-  ftc: '퍼스트 터치 · 강한 패스 받기',
-  wkf: '약발 · 반대발 정확도',
-  rea: '반응 속도 · 상황 판단',
-  ref: '반사 신경',
-  han: '핸들링',
-  pos: '위치 선정',
+  pac: tr('속도', 'Pace'),
+  sho: tr('슈팅', 'Shooting'),
+  pas: tr('패스', 'Passing'),
+  dri: tr('드리블', 'Dribbling'),
+  def: tr('수비', 'Defending'),
+  sta: tr('체력', 'Stamina'),
+  agi: tr('민첩성 · 방향 전환', 'Agility · changes of direction'),
+  cmp: tr('침착성 · 압박 속 정확도', 'Composure · accuracy under pressure'),
+  ftc: tr('퍼스트 터치 · 강한 패스 받기', 'First touch · taking hard passes'),
+  wkf: tr('약발 · 반대발 정확도', 'Weak foot · off-foot accuracy'),
+  rea: tr('반응 속도 · 상황 판단', 'Reactions · reading the game'),
+  ref: tr('반사 신경', 'Reflexes'),
+  han: tr('핸들링', 'Handling'),
+  pos: tr('위치 선정', 'Positioning'),
 };
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -123,7 +124,7 @@ export class TeamEditor extends Screen {
   private leave(): void {
     if (this.dirty && !this.leaveArmed) {
       this.leaveArmed = true;
-      this.say('warn', '저장하지 않은 변경 사항이 있습니다. 한 번 더 누르면 저장하지 않고 나갑니다.');
+      this.say('warn', tr('저장하지 않은 변경 사항이 있습니다. 한 번 더 누르면 저장하지 않고 나갑니다.', 'You have unsaved changes. Press again to leave without saving.'));
       return;
     }
     this.ctx.onBack();
@@ -159,7 +160,7 @@ export class TeamEditor extends Screen {
     const grid = el('div', 'ed-grid');
     grid.append(this.teamPanel(team), this.playersPanel(team));
     const acts = el('div', 'su-acts');
-    acts.append(this.button('기본값으로', () => this.resetSide(), 'btn warn'), this.button('SAVE', () => this.save(), 'btn go'));
+    acts.append(this.button(tr('기본값으로', 'Defaults'), () => this.resetSide(), 'btn warn'), this.button('SAVE', () => this.save(), 'btn go'));
     this.body.replaceChildren(grid, this.message, acts);
   }
 
@@ -167,20 +168,20 @@ export class TeamEditor extends Screen {
     const p = el('section', 'ed-team panel');
     p.append(el('h3', '', 'TEAM'));
     p.append(
-      this.text('팀 이름', team.name, 24, (v) => {
+      this.text(tr('팀 이름', 'Team name'), team.name, 24, (v) => {
         team.name = v;
       }),
-      this.text('약자 (3글자)', team.abbreviation, 3, (v) => {
+      this.text(tr('약자 (3글자)', 'Abbreviation (3 letters)'), team.abbreviation, 3, (v) => {
         team.abbreviation = v.toUpperCase();
       }),
     );
     const colors = el('div', 'colors');
     const kitFields: ReadonlyArray<readonly [keyof DraftTeam['kit'], string]> = [
-      ['primary', '상의'],
-      ['secondary', '번호'],
-      ['shorts', '하의'],
-      ['socks', '양말'],
-      ['goalkeeperPrimary', '골키퍼'],
+      ['primary', tr('상의', 'Shirt')],
+      ['secondary', tr('번호', 'Number')],
+      ['shorts', tr('하의', 'Shorts')],
+      ['socks', tr('양말', 'Socks')],
+      ['goalkeeperPrimary', tr('골키퍼', 'Keeper')],
     ];
     for (const [key, label] of kitFields) {
       const l = el('label');
@@ -196,9 +197,9 @@ export class TeamEditor extends Screen {
       colors.append(l);
     }
     const f = el('div', 'field');
-    f.append(el('span', '', '유니폼'), colors);
+    f.append(el('span', '', tr('유니폼', 'Kit')), colors);
     const hint = el('small', 'field-hint', formationById(team.formationId).description);
-    const formation = this.select('포메이션', FormationList.map((x) => [x.id, x.label] as const), formationById(team.formationId).id, (v) => {
+    const formation = this.select(tr('포메이션', 'Formation'), FormationList.map((x) => [x.id, x.label] as const), formationById(team.formationId).id, (v) => {
       team.formationId = v;
       hint.textContent = formationById(v).description;
     });
@@ -223,24 +224,24 @@ export class TeamEditor extends Screen {
     const face = el('img', 'face');
     face.dataset.player = String(index);
     face.src = portrait(team, player);
-    const number = this.number('번호', player.shirtNumber, 1, 99, (v) => {
+    const number = this.number(tr('번호', 'Number'), player.shirtNumber, 1, 99, (v) => {
       player.shirtNumber = v;
     });
-    const name = this.text('이름', player.name, 20, (v) => {
+    const name = this.text(tr('이름', 'Name'), player.name, 20, (v) => {
       player.name = v;
     });
-    const nick = this.text('별명 (표시 이름)', player.nickname, 12, (v) => {
+    const nick = this.text(tr('별명 (표시 이름)', 'Nickname (shown name)'), player.nickname, 12, (v) => {
       player.nickname = v;
     });
     const role = this.select(
-      '포지션',
+      tr('포지션', 'Position'),
       ROLES.map((r) => [r, ROLE_NAMES[r]] as const),
       player.role,
       (v) => this.changeRole(team, player, v as PlayerRole),
     );
     const style = this.select(
-      '플레이 스타일',
-      [...PLAY_STYLES.map((s) => [s, PLAY_STYLE_NAMES[s]] as const), ['custom', '커스텀'] as const],
+      tr('플레이 스타일', 'Play style'),
+      [...PLAY_STYLES.map((s) => [s, PLAY_STYLE_NAMES[s]] as const), ['custom', tr('커스텀', 'Custom')] as const],
       player.playStyle ?? 'custom',
       (v) => {
         if (v === 'custom') return;
@@ -251,7 +252,7 @@ export class TeamEditor extends Screen {
     );
     const more = el('button', 'pl-more', this.openRow === index ? '−' : '+');
     more.type = 'button';
-    more.title = '외모·능력치';
+    more.title = tr('외모·능력치', 'Looks · stats');
     more.addEventListener('click', () => {
       this.openRow = this.openRow === index ? -1 : index;
       this.render();
@@ -264,21 +265,21 @@ export class TeamEditor extends Screen {
   private detail(team: DraftTeam, player: DraftPlayer): HTMLElement {
     const d = el('div', 'pl-detail');
     d.append(
-      this.select('주발', [['right', '오른발'], ['left', '왼발']] as const, player.preferredFoot, (v) => {
+      this.select(tr('주발', 'Strong foot'), [['right', tr('오른발', 'Right')], ['left', tr('왼발', 'Left')]] as const, player.preferredFoot, (v) => {
         player.preferredFoot = v as 'left' | 'right';
       }),
-      this.number('키 (cm)', Math.round(player.height * 100), 160, 195, (v) => {
+      this.number(tr('키 (cm)', 'Height (cm)'), Math.round(player.height * 100), 160, 195, (v) => {
         player.height = v / 100;
       }),
-      this.select('피부', SKIN_TONES.map((_, i) => [String(i), SKIN_NAMES[i]!] as const), String(player.skinTone), (v) => {
+      this.select(tr('피부', 'Skin'), SKIN_TONES.map((_, i) => [String(i), SKIN_NAMES[i]!] as const), String(player.skinTone), (v) => {
         player.skinTone = Number(v);
         this.refreshFaces(team);
       }),
-      this.select('헤어', HAIR_STYLES.map((n, i) => [String(i), n] as const), String(player.hairStyle), (v) => {
+      this.select(tr('헤어', 'Hair'), HAIR_STYLES.map((n, i) => [String(i), n] as const), String(player.hairStyle), (v) => {
         player.hairStyle = Number(v);
         this.refreshFaces(team);
       }),
-      this.select('머리색', HAIR_COLORS.map((_, i) => [String(i), HAIR_COLOR_NAMES[i]!] as const), String(player.hairColor), (v) => {
+      this.select(tr('머리색', 'Hair colour'), HAIR_COLORS.map((_, i) => [String(i), HAIR_COLOR_NAMES[i]!] as const), String(player.hairColor), (v) => {
         player.hairColor = Number(v);
         this.refreshFaces(team);
       }),
@@ -326,7 +327,7 @@ export class TeamEditor extends Screen {
     this.openRow = -1;
     this.touch();
     this.render();
-    this.say('warn', '기본 팀으로 되돌렸습니다. SAVE를 눌러야 적용됩니다.');
+    this.say('warn', tr('기본 팀으로 되돌렸습니다. SAVE를 눌러야 적용됩니다.', 'Reset to the default team. Press SAVE to apply it.'));
   }
 
   private save(): void {
@@ -339,10 +340,10 @@ export class TeamEditor extends Screen {
       return;
     }
     if (!this.ctx.save(clone(rosters))) {
-      this.say('err', '브라우저가 저장을 허용하지 않아 이번 실행에서만 적용됩니다.');
+      this.say('err', tr('브라우저가 저장을 허용하지 않아 이번 실행에서만 적용됩니다.', 'The browser does not allow saving, so this only applies to this session.'));
     } else {
       const warning = issues.find((i) => i.level === 'warning');
-      this.say(warning ? 'warn' : 'ok', warning ? `저장했습니다. ${warning.message}` : '저장했습니다. 다음 경기부터 적용됩니다.');
+      this.say(warning ? 'warn' : 'ok', warning ? tr(`저장했습니다. ${warning.message}`, `Saved. ${warning.message}`) : tr('저장했습니다. 다음 경기부터 적용됩니다.', 'Saved. It applies from the next match.'));
     }
     this.dirty = false;
     this.leaveArmed = false;

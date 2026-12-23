@@ -1,5 +1,6 @@
 import type { KeyValueStore } from '../infrastructure/LocalRosterRepository';
 import { el } from './dom';
+import { tr } from '../i18n/Language';
 
 const STORAGE_KEY = 'five-side.touch-pad';
 const DEFAULTS = { size: 100, transparency: 45 };
@@ -38,18 +39,18 @@ export class TouchSettings {
     const panel = el('section', 'pad-settings');
     const preview = el('div', 'pad-preview');
     preview.setAttribute('aria-hidden', 'true');
-    preview.append(el('span', 'pad-example', '패스'));
-    const heading = el('div', 'pad-heading', '모바일 버튼');
-    const reset = el('button', 'pad-reset', '기본값');
+    preview.append(el('span', 'pad-example', tr('패스', 'Pass')));
+    const heading = el('div', 'pad-heading', tr('모바일 버튼', 'Mobile buttons'));
+    const reset = el('button', 'pad-reset', tr('기본값', 'Default'));
     reset.type = 'button';
-    reset.setAttribute('aria-label', '모바일 버튼 기본값 복원');
+    reset.setAttribute('aria-label', tr('모바일 버튼 기본값 복원', 'Restore default mobile buttons'));
     reset.addEventListener('click', () => {
       Object.assign(this.values, DEFAULTS);
       this.apply();
       this.save();
     });
     heading.append(reset);
-    panel.append(heading, preview, this.slider('size', '버튼 크기'), this.slider('transparency', '버튼 투명도'));
+    panel.append(heading, preview, this.slider('size', tr('버튼 크기', 'Button size')), this.slider('transparency', tr('버튼 투명도', 'Button opacity')));
     return panel;
   }
 

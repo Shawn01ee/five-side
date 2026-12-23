@@ -2973,3 +2973,19 @@ details.howto summary {
   background: var(--deep);
   border: 2px solid var(--ink);
 }
+
+/* Language switch on the title screen */
+.t-lang {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 3;
+  padding: 6px 12px;
+  font: 700 12px var(--display);
+  letter-spacing: 0.14em;
+  color: var(--chalk);
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--mute);
+  cursor: pointer;
+}
+.t-lang:hover { border-color: var(--ball); color: var(--ball); }

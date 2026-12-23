@@ -1,3 +1,4 @@
+import { tr } from '../i18n/Language';
 export type CameraPresetId = 'classic' | 'retro' | 'high' | 'tactical';
 
 export interface CameraPreset {
@@ -21,7 +22,7 @@ export const CameraConfig = {
   presets: {
     classic: {
       id: 'classic',
-      label: '중계 (기본)',
+      label: tr('중계 (기본)', 'Broadcast (default)'),
       elevationDeg: 34,
       yawDeg: 0,
       fovDeg: 38,
@@ -32,7 +33,7 @@ export const CameraConfig = {
     },
     retro: {
       id: 'retro',
-      label: '레트로 사선',
+      label: tr('레트로 사선', 'Retro diagonal'),
       elevationDeg: 40,
       yawDeg: -27,
       fovDeg: 36,
@@ -45,7 +46,7 @@ export const CameraConfig = {
     // (paired with the Wide Classic look).
     high: {
       id: 'high',
-      label: '하이 와이드',
+      label: tr('하이 와이드', 'High wide'),
       elevationDeg: 47,
       yawDeg: -12,
       fovDeg: 32,
@@ -56,7 +57,7 @@ export const CameraConfig = {
     },
     tactical: {
       id: 'tactical',
-      label: '전술 와이드',
+      label: tr('전술 와이드', 'Tactical wide'),
       elevationDeg: 56,
       yawDeg: 0,
       fovDeg: 40,

@@ -1,5 +1,6 @@
 import type { ControlAction } from '../domain/interfaces/IHumanInput';
 import type { SystemCommand } from '../infrastructure/InputManager';
+import { tr } from '../i18n/Language';
 
 export type TouchContext = 'attack' | 'defend' | 'keeper';
 
@@ -29,31 +30,31 @@ export type PadSlot = { readonly cls: string } & Readonly<Record<TouchContext, B
 export const TOUCH_PAD: readonly PadSlot[] = [
   {
     cls: 'b-through',
-    attack: { action: 'throughPass', label: '스루', onRelease: true, up: { action: 'loftedPass', label: '로빙' } },
-    defend: { action: 'precise', label: '견제', up: { action: 'throughPass', label: '키퍼' } },
-    keeper: { action: 'throughPass', label: '스루' },
+    attack: { action: 'throughPass', label: tr('스루', 'Through'), onRelease: true, up: { action: 'loftedPass', label: tr('로빙', 'Lofted') } },
+    defend: { action: 'precise', label: tr('견제', 'Jockey'), up: { action: 'throughPass', label: tr('키퍼', 'Keeper') } },
+    keeper: { action: 'throughPass', label: tr('스루', 'Through') },
   },
   {
     cls: 'b-shoot',
-    attack: { action: 'shoot', label: '슛', up: { action: 'modifier', label: '감아차기' } },
-    defend: { action: 'shoot', label: '태클', onRelease: true, down: { action: 'loftedPass', label: '슬라이딩' } },
-    keeper: { action: 'shoot', label: '롱킥' },
+    attack: { action: 'shoot', label: tr('슛', 'Shoot'), up: { action: 'modifier', label: tr('감아차기', 'Curler') } },
+    defend: { action: 'shoot', label: tr('태클', 'Tackle'), onRelease: true, down: { action: 'loftedPass', label: tr('슬라이딩', 'Slide') } },
+    keeper: { action: 'shoot', label: tr('롱킥', 'Long kick') },
   },
   {
     cls: 'b-pass',
-    attack: { action: 'shortPass', label: '패스' },
-    defend: { action: 'shortPass', label: '전환' },
-    keeper: { action: 'shortPass', label: '굴리기' },
+    attack: { action: 'shortPass', label: tr('패스', 'Pass') },
+    defend: { action: 'shortPass', label: tr('전환', 'Switch') },
+    keeper: { action: 'shortPass', label: tr('굴리기', 'Roll') },
   },
   {
     cls: 'b-dash',
     attack: {
-      action: 'sprint', label: '대시',
-      up: { action: 'skill', label: '스킬' },
-      left: { action: 'precise', label: '컨트롤' },
+      action: 'sprint', label: tr('대시', 'Sprint'),
+      up: { action: 'skill', label: tr('스킬', 'Skill') },
+      left: { action: 'precise', label: tr('컨트롤', 'Control') },
     },
-    defend: { action: 'sprint', label: '대시' },
-    keeper: { action: 'view', label: '시야' },
+    defend: { action: 'sprint', label: tr('대시', 'Sprint') },
+    keeper: { action: 'view', label: tr('시야', 'View') },
   },
 ];
 
