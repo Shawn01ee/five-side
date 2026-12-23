@@ -14,6 +14,7 @@ import {
   type Texture,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { tr } from '../../i18n/Language';
 
 /** Visual description of one footballer (derived from identity and kit). */
 export interface RigLook {
@@ -120,17 +121,17 @@ const cut = (name: string, c: Partial<Omit<HairCut, 'name'>> & Pick<HairCut, 'fr
  */
 export const HAIR_CUTS: readonly HairCut[] = [
   // Short textured crop over faded sides.
-  cut('크롭', { front: 0.26, side: 0.06, back: -0.2, crown: 1.08, sides: 1.05, taper: 0.45, quiff: 0.2 }),
+  cut(tr('크롭', 'Crop'), { front: 0.26, side: 0.06, back: -0.2, crown: 1.08, sides: 1.05, taper: 0.45, quiff: 0.2 }),
   // Clipped all over, tight to the skull.
-  cut('버즈컷', { front: 0.31, side: 0.1, back: -0.12, crown: 1.03, sides: 1.025 }),
+  cut(tr('버즈컷', 'Buzz cut'), { front: 0.31, side: 0.1, back: -0.12, crown: 1.03, sides: 1.025 }),
   // Longer hair over the ears, down to the collar.
-  cut('긴 머리', { front: 0.21, side: -0.32, back: -0.5, crown: 1.1, sides: 1.12, drape: 0.9, quiff: 0.03, length: 0.22, ears: false }),
+  cut(tr('긴 머리', 'Long'), { front: 0.21, side: -0.32, back: -0.5, crown: 1.1, sides: 1.12, drape: 0.9, quiff: 0.03, length: 0.22, ears: false }),
   // A big round head of curls.
-  cut('곱슬', { front: 0.2, side: -0.02, back: -0.27, crown: 1.36, sides: 1.3, drape: 0.45, curl: 0.13 }),
+  cut(tr('곱슬', 'Curly'), { front: 0.2, side: -0.02, back: -0.27, crown: 1.36, sides: 1.3, drape: 0.45, curl: 0.13 }),
   // Swept-up quiff with a side part over a skin fade.
-  cut('포마드', { front: 0.28, side: 0.13, back: -0.08, crown: 1.1, sides: 1.02, taper: 0.8, part: 0.1, quiff: 0.6 }),
+  cut(tr('포마드', 'Pomade'), { front: 0.28, side: 0.13, back: -0.08, crown: 1.1, sides: 1.02, taper: 0.8, part: 0.1, quiff: 0.6 }),
   // Dreadlocks to the shoulders, full on top.
-  cut('드레드', { front: 0.22, side: -0.3, back: -0.5, crown: 1.14, sides: 1.1, drape: 0.7, length: 0.12, locks: 13, ears: false }),
+  cut(tr('드레드', 'Dreads'), { front: 0.22, side: -0.3, back: -0.5, crown: 1.14, sides: 1.1, drape: 0.7, length: 0.12, locks: 13, ears: false }),
 ];
 
 /** The cut for a player's `hairStyle` (any integer wraps into the list). */

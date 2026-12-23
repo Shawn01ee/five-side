@@ -1,5 +1,6 @@
 import { el } from './dom';
 import { PadPress, TOUCH_PAD, type PadInput, type PadSlot, type TouchContext } from './TouchPad';
+import { tr } from '../i18n/Language';
 
 export type { TouchContext } from './TouchPad';
 
@@ -44,7 +45,7 @@ export class TouchControls {
     this.updateLabels();
     const pause = el('button', 't-pause', 'Ⅱ');
     pause.type = 'button';
-    pause.setAttribute('aria-label', '일시정지');
+    pause.setAttribute('aria-label', tr('일시정지', 'Pause'));
     // Opening the menu on primary pointerdown sends the following click
     // through to RESUME. A second finger holding the stick won't emit a click.
     pause.addEventListener('click', () => this.sink.triggerSystem('pause'));
@@ -53,7 +54,7 @@ export class TouchControls {
       e.preventDefault();
       this.sink.triggerSystem('pause');
     });
-    const rotate = el('div', 't-rotate', '가로로 돌려서 플레이하세요');
+    const rotate = el('div', 't-rotate', tr('가로로 돌려서 플레이하세요', 'Rotate your phone to landscape to play'));
     this.root.append(this.zone, pad, pause, rotate);
     parent.append(this.root);
 

@@ -1,5 +1,6 @@
 import type { TutorialInfo, TutorialView } from '../application/Tutorial';
 import { el } from './dom';
+import { tr } from '../i18n/Language';
 
 /**
  * The prologue's lesson panel: which lesson, what to do, which keys, and how far along.
@@ -54,12 +55,12 @@ export class TutorialHUD implements TutorialView {
       this.body.textContent = this.onTapNext ? info.touchBody : info.body;
       this.keys.replaceChildren(...info.keys.map((k) => el('kbd', '', k)));
       const hint = this.onTapNext ? '' : 'ENTER  ';
-      this.skip.textContent = hint + (info.last ? '퀵 매치 시작' : '건너뛰기');
+      this.skip.textContent = hint + (info.last ? tr('퀵 매치 시작', 'Start Quick Match') : tr('건너뛰기', 'Skip'));
     }
     this.bar.style.width = `${Math.round(info.progress * 100)}%`;
     this.root.classList.toggle('done', info.done);
     this.root.classList.toggle('last', info.last);
-    this.notice.textContent = info.done ? '좋아요!' : (info.notice ?? '');
+    this.notice.textContent = info.done ? tr('좋아요!', 'Nice!') : (info.notice ?? '');
     this.notice.classList.toggle('show', info.done || info.notice !== null);
   }
 

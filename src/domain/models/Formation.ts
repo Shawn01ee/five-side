@@ -1,4 +1,5 @@
 import type { AttackDirection, PlayerRole } from './Types';
+import { tr } from '../../i18n/Language';
 
 /**
  * Formation coordinates are team-relative and normalised:
@@ -39,8 +40,8 @@ export interface Formation {
  */
 export const Formation121: Formation = {
   id: '1-2-1',
-  label: '3-1 다이아몬드',
-  description: '균형형. 피보가 앞에서 버티고 알라가 측면을 넓힙니다.',
+  label: tr('3-1 다이아몬드', '3-1 Diamond'),
+  description: tr('균형형. 피보가 앞에서 버티고 알라가 측면을 넓힙니다.', 'Balanced. The pivot holds the ball up front and the alas stretch the wings.'),
   style: { block: 'mid', counterPressers: 1, runEvery: 3.5, pivotTarget: true },
   slots: [
     { role: 'GK', attack: { x: -0.93, z: 0 }, defend: { x: -0.95, z: 0 }, kickOff: { x: -0.94, z: 0 } },
@@ -54,8 +55,8 @@ export const Formation121: Formation = {
 /** 2-2 box: two at the back (fixo and left ala), two up (right ala and pivot). */
 export const Formation22: Formation = {
   id: '2-2',
-  label: '2-2 박스',
-  description: '수비 둘, 공격 둘. 단순하고 안정적인 빌드업.',
+  label: tr('2-2 박스', '2-2 Box'),
+  description: tr('수비 둘, 공격 둘. 단순하고 안정적인 빌드업.', 'Two back, two forward. Simple, steady build-up.'),
   style: { block: 'mid', counterPressers: 1, runEvery: 4, pivotTarget: true },
   slots: [
     { role: 'GK', attack: { x: -0.93, z: 0 }, defend: { x: -0.95, z: 0 }, kickOff: { x: -0.94, z: 0 } },
@@ -69,8 +70,8 @@ export const Formation22: Formation = {
 /** 4-0: no fixed pivot. Four across the pitch who rotate and run into the space behind. */
 export const Formation40: Formation = {
   id: '4-0',
-  label: '4-0 로테이션',
-  description: '고정 피보 없이 넷이 넓게 서서 돌아가며 뒷공간으로 침투.',
+  label: tr('4-0 로테이션', '4-0 Rotation'),
+  description: tr('고정 피보 없이 넷이 넓게 서서 돌아가며 뒷공간으로 침투.', 'No fixed pivot: four spread wide, rotating and running in behind.'),
   style: { block: 'low', counterPressers: 1, runEvery: 2.2, pivotTarget: false },
   slots: [
     { role: 'GK', attack: { x: -0.93, z: 0 }, defend: { x: -0.95, z: 0 }, kickOff: { x: -0.94, z: 0 } },
@@ -84,8 +85,8 @@ export const Formation40: Formation = {
 /** 1-3: the fixo alone at the back, three high. Presses high and wins the ball up the pitch. */
 export const Formation13: Formation = {
   id: '1-3',
-  label: '1-3 전방 압박',
-  description: '픽소 혼자 뒤, 셋이 높게. 앞에서 압박해 공을 뺏습니다.',
+  label: tr('1-3 전방 압박', '1-3 High press'),
+  description: tr('픽소 혼자 뒤, 셋이 높게. 앞에서 압박해 공을 뺏습니다.', 'The fixo stays back alone, three push high and press to win the ball.'),
   style: { block: 'high', counterPressers: 2, runEvery: 3, pivotTarget: true },
   slots: [
     { role: 'GK', attack: { x: -0.93, z: 0 }, defend: { x: -0.95, z: 0 }, kickOff: { x: -0.94, z: 0 } },

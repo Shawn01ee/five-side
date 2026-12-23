@@ -3,24 +3,25 @@ import { Formations } from '../models/Formation';
 import { PlayerAttributes, type AttributePresetId, type AttributeValues } from '../models/PlayerAttributes';
 import type { PlayerSetup, TeamSetup } from '../models/TeamSetup';
 import type { PlayerRole } from '../models/Types';
+import { tr } from '../../i18n/Language';
 
 export const ROLES: readonly PlayerRole[] = ['GK', 'FIX', 'ALA_L', 'ALA_R', 'PIV'];
 export const ROLE_NAMES: Readonly<Record<PlayerRole, string>> = {
-  GK: '골키퍼',
-  FIX: '픽소',
-  ALA_L: '왼쪽 알라',
-  ALA_R: '오른쪽 알라',
-  PIV: '피보',
+  GK: tr('골키퍼', 'Goalkeeper'),
+  FIX: tr('픽소', 'Fixo'),
+  ALA_L: tr('왼쪽 알라', 'Left ala'),
+  ALA_R: tr('오른쪽 알라', 'Right ala'),
+  PIV: tr('피보', 'Pivot'),
 };
 export const PLAY_STYLES: readonly AttributePresetId[] = ['balanced', 'playmaker', 'finisher', 'dribbler', 'defender', 'speedster', 'goalkeeper'];
 export const PLAY_STYLE_NAMES: Readonly<Record<AttributePresetId, string>> = {
-  balanced: '밸런스',
-  playmaker: '플레이메이커',
-  finisher: '피니셔',
-  dribbler: '드리블러',
-  defender: '수비수',
-  speedster: '스피드',
-  goalkeeper: '골키퍼',
+  balanced: tr('밸런스', 'Balanced'),
+  playmaker: tr('플레이메이커', 'Playmaker'),
+  finisher: tr('피니셔', 'Finisher'),
+  dribbler: tr('드리블러', 'Dribbler'),
+  defender: tr('수비수', 'Defender'),
+  speedster: tr('스피드', 'Speedster'),
+  goalkeeper: tr('골키퍼', 'Goalkeeper'),
 };
 export const ATTRIBUTE_KEYS = ['pac', 'sho', 'pas', 'dri', 'def', 'sta', 'agi', 'cmp', 'ftc', 'wkf', 'rea', 'ref', 'han', 'pos'] as const satisfies readonly (keyof AttributeValues)[];
 /** The ratings an outfield player's editor shows (everything but the goalkeeper three). */
@@ -45,24 +46,24 @@ export interface RosterIssue {
 /** What the team editor refuses to save, and what it only warns about. */
 export const checkTeam = (team: TeamSetup, label: string): RosterIssue[] => {
   const issues: RosterIssue[] = [];
-  if (!team.name.trim()) issues.push({ level: 'error', message: `${label}: 팀 이름을 입력하세요.` });
+  if (!team.name.trim()) issues.push({ level: 'error', message: tr(`${label}: 팀 이름을 입력하세요.`, `${label}: enter a team name.`) });
   for (const role of ROLES) {
     const n = team.players.filter((p) => p.role === role).length;
-    if (n !== 1) issues.push({ level: 'error', message: `${label}: ${ROLE_NAMES[role]}는 정확히 한 명이어야 합니다 (지금 ${n}명).` });
+    if (n !== 1) issues.push({ level: 'error', message: tr(`${label}: ${ROLE_NAMES[role]}는 정확히 한 명이어야 합니다 (지금 ${n}명).`, `${label}: exactly one ${ROLE_NAMES[role]} is required (now ${n}).`) });
   }
   const numbers = new Map<number, number>();
   for (const p of team.players) numbers.set(p.shirtNumber, (numbers.get(p.shirtNumber) ?? 0) + 1);
-  for (const [num, count] of numbers) if (count > 1) issues.push({ level: 'error', message: `${label}: 등번호 ${num}번이 겹칩니다.` });
+  for (const [num, count] of numbers) if (count > 1) issues.push({ level: 'error', message: tr(`${label}: 등번호 ${num}번이 겹칩니다.`, `${label}: shirt number ${num} is used twice.`) });
   team.players.forEach((p, i) => {
-    if (!p.name.trim()) issues.push({ level: 'error', message: `${label}: ${i + 1}번째 선수의 이름이 비었습니다.` });
+    if (!p.name.trim()) issues.push({ level: 'error', message: tr(`${label}: ${i + 1}번째 선수의 이름이 비었습니다.`, `${label}: player ${i + 1} has no name.`) });
   });
   return issues;
 };
 
 export const checkTeams = (home: TeamSetup, away: TeamSetup): RosterIssue[] => {
-  const issues = [...checkTeam(home, '홈'), ...checkTeam(away, '원정')];
+  const issues = [...checkTeam(home, tr('홈', 'Home')), ...checkTeam(away, tr('원정', 'Away'))];
   if (colourDistance(home.kit.primary, away.kit.primary) < 70) {
-    issues.push({ level: 'warning', message: '두 팀 유니폼 색이 비슷해서 경기 중 구분하기 어렵습니다.' });
+    issues.push({ level: 'warning', message: tr('두 팀 유니폼 색이 비슷해서 경기 중 구분하기 어렵습니다.', 'The two kits look alike, so the teams are hard to tell apart in play.') });
   }
   return issues;
 };

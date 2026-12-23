@@ -11,70 +11,71 @@ import { el, hex } from './dom';
 import type { TouchSettings } from './TouchSettings';
 import { LineupPicker } from './LineupPicker';
 import { portraitImg } from './Portrait';
+import { getLanguage, setLanguage, tr, type LanguageId } from '../i18n/Language';
 
 // ---------------------------------------------------------------------------
 // Controls (only controls that work are listed)
 // ---------------------------------------------------------------------------
 
 const CONTROLS: ReadonlyArray<readonly [string, string] | string> = [
-  '공을 가졌을 때',
-  ['← ↑ → ↓', '드리블 — 발로 툭툭 치며 몰고 갑니다 · 손을 떼면 발바닥으로 공을 멈춤'],
-  ['E', '대시 (공을 더 길게 치고 달림)'],
-  ['C', '컨트롤 드리블 · 가까운 수비수 반대편으로 공 감추기'],
-  ['S', '짧은 패스 · Z+S 드리븐 · Q+S 패스 앤 런'],
-  ['W', '스루 패스 · Q+W 로빙 스루'],
-  ['A', '로빙 패스 · 크로스'],
-  ['S · W · A 길게', '뗄 때 나갑니다. 톡 치면 알아서 맞는 세기, 길게 누를수록 세게(너무 세면 지나감)'],
-  ['D', '슛 (누른 만큼 파워) · Z+D 감아차기 · Q+D 칩슛'],
-  ['D → S', '페이크 슛'],
-  ['SHIFT', '스텝오버 · 두 번: 바디 페인트'],
-  ['SHIFT + 방향', '앞: 치고 달리기(수비가 바로 앞이면 알까기) · 뒤: 드래그백 · 옆: 사이드스텝'],
-  ['이어서', '사이드스텝→반대쪽: 엘라스티코 · 드래그백→옆: 룰렛 · 드래그백→앞: 레인보우 플릭(수비가 앞이면 솜브레로)'],
-  ['SHIFT + D / S', '라보나 슛 / 라보나 패스 (약발 쪽 공도 주발로)'],
-  '공이 떠 있을 때 (몸 앞 가까이)',
-  ['D', '발리·사이드 발리·헤더 — 몸 방향과 공 높이에 따라 즉시'],
-  ['SHIFT + D', '오버헤드 킥 — 골대에 등을 지고 가까이 떨어지는 공을 타이밍에 맞춰 슛'],
-  ['S · A · Q+D', '발리·헤더 패스 · 로빙 · 칩'],
-  '패스를 받을 때',
-  ['자동', '받는 선수가 알아서 공 쪽으로 움직입니다'],
-  ['← ↑ → ↓', '누르고 있으면 그 방향으로 첫 터치'],
-  ['S · W · A · D', '공이 오는 동안 미리 누르면 원터치 패스 · 논스톱 슛 (머리 위 \'준비\' 표시)'],
-  '골키퍼가 공을 잡았을 때 (자동으로 조작이 넘어옴)',
-  ['← ↑ → ↓', '박스 안에서 이동'],
-  ['S · W', '굴려주기 · 스루 던지기 (방향키로 받을 선수 지정)'],
-  ['A / D', '롱킥'],
-  ['4초', '안에 내보내야 합니다 (넘으면 자동으로 패스)'],
-  '수비할 때',
-  ['S', '선수 전환 (방향키로 방향 지정)'],
-  ['D / A', '스탠딩 태클 / 슬라이딩 태클'],
-  ['C', '견제 (공을 보며 버티기)'],
-  ['Q 누르기', '동료 압박 요청'],
-  ['W 누르기', '골키퍼 전진'],
-  '경기',
-  ['ESC', '일시정지'],
-  ['V · TAB', '카메라 전환 · 전술 와이드 뷰'],
-  ['F4 · F3', '픽셀 ↔ Raw 3D · 디버그 정보'],
-  ['M', '소리 켜기 / 끄기'],
+  tr('공을 가졌을 때', 'With the ball'),
+  ['← ↑ → ↓', tr('드리블 — 발로 툭툭 치며 몰고 갑니다 · 손을 떼면 발바닥으로 공을 멈춤', 'Dribble — nudge the ball along · release to stop it under your sole')],
+  ['E', tr('대시 (공을 더 길게 치고 달림)', 'Sprint (knock the ball further ahead)')],
+  ['C', tr('컨트롤 드리블 · 가까운 수비수 반대편으로 공 감추기', 'Close control · shield the ball from the nearest defender')],
+  ['S', tr('짧은 패스 · Z+S 드리븐 · Q+S 패스 앤 런', 'Short pass · Z+S driven · Q+S pass and run')],
+  ['W', tr('스루 패스 · Q+W 로빙 스루', 'Through pass · Q+W lofted through')],
+  ['A', tr('로빙 패스 · 크로스', 'Lofted pass · cross')],
+  [tr('S · W · A 길게', 'Hold S · W · A'), tr('뗄 때 나갑니다. 톡 치면 알아서 맞는 세기, 길게 누를수록 세게(너무 세면 지나감)', 'Goes on release. A tap picks the right pace; the longer you hold, the harder (too hard and it runs past)')],
+  ['D', tr('슛 (누른 만큼 파워) · Z+D 감아차기 · Q+D 칩슛', 'Shot (power builds while held) · Z+D curler · Q+D chip')],
+  ['D → S', tr('페이크 슛', 'Fake shot')],
+  ['SHIFT', tr('스텝오버 · 두 번: 바디 페인트', 'Step-over · twice: body feint')],
+  [tr('SHIFT + 방향', 'SHIFT + direction'), tr('앞: 치고 달리기(수비가 바로 앞이면 알까기) · 뒤: 드래그백 · 옆: 사이드스텝', 'Forward: burst (nutmeg if a defender is right ahead) · Back: drag-back · Side: side-step')],
+  [tr('이어서', 'Then'), tr('사이드스텝→반대쪽: 엘라스티코 · 드래그백→옆: 룰렛 · 드래그백→앞: 레인보우 플릭(수비가 앞이면 솜브레로)', 'Side-step → opposite: elástico · drag-back → side: roulette · drag-back → forward: rainbow flick (sombrero if a defender is ahead)')],
+  ['SHIFT + D / S', tr('라보나 슛 / 라보나 패스 (약발 쪽 공도 주발로)', 'Rabona shot / rabona pass (use your strong foot for balls on the weak side)')],
+  tr('공이 떠 있을 때 (몸 앞 가까이)', 'Ball in the air (close in front)'),
+  ['D', tr('발리·사이드 발리·헤더 — 몸 방향과 공 높이에 따라 즉시', 'Volley · side volley · header — chosen instantly by body direction and ball height')],
+  ['SHIFT + D', tr('오버헤드 킥 — 골대에 등을 지고 가까이 떨어지는 공을 타이밍에 맞춰 슛', 'Overhead kick — back to goal, time a ball dropping close')],
+  ['S · A · Q+D', tr('발리·헤더 패스 · 로빙 · 칩', 'Volley / header pass · lofted · chip')],
+  tr('패스를 받을 때', 'Receiving a pass'),
+  [tr('자동', 'Auto'), tr('받는 선수가 알아서 공 쪽으로 움직입니다', 'The receiver moves to the ball on their own')],
+  ['← ↑ → ↓', tr('누르고 있으면 그 방향으로 첫 터치', 'Hold a direction to take your first touch that way')],
+  ['S · W · A · D', tr('공이 오는 동안 미리 누르면 원터치 패스 · 논스톱 슛 (머리 위 \'준비\' 표시)', 'Press early while the ball travels for a one-touch pass or a first-time shot (a \'ready\' tag shows above the head)')],
+  tr('골키퍼가 공을 잡았을 때 (자동으로 조작이 넘어옴)', 'Goalkeeper has the ball (control passes over automatically)'),
+  ['← ↑ → ↓', tr('박스 안에서 이동', 'Move inside the box')],
+  ['S · W', tr('굴려주기 · 스루 던지기 (방향키로 받을 선수 지정)', 'Roll out · throw through (aim with the arrows)')],
+  ['A / D', tr('롱킥', 'Long kick')],
+  [tr('4초', '4 sec'), tr('안에 내보내야 합니다 (넘으면 자동으로 패스)', 'to release it (after that it is passed automatically)')],
+  tr('수비할 때', 'Defending'),
+  ['S', tr('선수 전환 (방향키로 방향 지정)', 'Switch player (aim with the arrows)')],
+  ['D / A', tr('스탠딩 태클 / 슬라이딩 태클', 'Standing tackle / slide tackle')],
+  ['C', tr('견제 (공을 보며 버티기)', 'Jockey (hold your ground facing the ball)')],
+  [tr('Q 누르기', 'Hold Q'), tr('동료 압박 요청', 'Call a teammate to press')],
+  [tr('W 누르기', 'Hold W'), tr('골키퍼 전진', 'Keeper rushes out')],
+  tr('경기', 'Match'),
+  ['ESC', tr('일시정지', 'Pause')],
+  ['V · TAB', tr('카메라 전환 · 전술 와이드 뷰', 'Change camera · tactical wide view')],
+  ['F4 · F3', tr('픽셀 ↔ Raw 3D · 디버그 정보', 'Pixel ↔ Raw 3D · debug info')],
+  ['M', tr('소리 켜기 / 끄기', 'Sound on / off')],
 ];
 
 const isTouchDevice = (): boolean => document.documentElement.classList.contains('touch-device');
 
 const TOUCH_CONTROLS: typeof CONTROLS = [
-  '왼손은 이동 · 오른손은 네 버튼',
-  ['왼쪽 스틱', '방향을 정하고 움직입니다. 손을 떼면 멈춥니다.'],
-  ['버튼의 화살표', '누른 채 화살표 방향으로 밀면 다른 기술을 씁니다.'],
-  '공격',
-  ['패스', '짧은 패스 · 공이 오기 전에 누르면 논스톱 패스'],
-  ['스루', '짧게 탭하면 스루 패스 · 위로 밀면 로빙 패스'],
-  ['슛', '누른 만큼 힘을 모읍니다. 위로 밀고 놓으면 감아차기'],
-  ['대시', '누르면 달리기 · 위로 밀면 스킬 · 왼쪽으로 밀어 유지하면 볼 컨트롤'],
-  '수비',
-  ['전환 · 대시', '조작 선수 바꾸기 · 빠르게 달리기'],
-  ['태클', '탭하면 태클 · 아래로 밀면 슬라이딩'],
-  ['견제', '누르면 상대를 견제합니다. 위로 밀어 유지하면 골키퍼 전진'],
-  '골키퍼가 공을 잡았을 때',
-  ['굴리기 · 스루', '가까운 동료에게 굴리거나 달려갈 공간으로 던집니다.'],
-  ['롱킥 · 시야', '멀리 차거나 시야를 누르고 있는 동안 경기장을 넓게 봅니다.'],
+  tr('왼손은 이동 · 오른손은 네 버튼', 'Left hand moves · right hand has four buttons'),
+  [tr('왼쪽 스틱', 'Left stick'), tr('방향을 정하고 움직입니다. 손을 떼면 멈춥니다.', 'Sets your direction. Let go to stop.')],
+  [tr('버튼의 화살표', 'Button arrows'), tr('누른 채 화살표 방향으로 밀면 다른 기술을 씁니다.', 'Hold and slide toward an arrow for another move.')],
+  tr('공격', 'Attack'),
+  [tr('패스', 'Pass'), tr('짧은 패스 · 공이 오기 전에 누르면 논스톱 패스', 'Short pass · press before the ball arrives for a one-touch pass')],
+  [tr('스루', 'Through'), tr('짧게 탭하면 스루 패스 · 위로 밀면 로빙 패스', 'Tap for a through pass · slide up for a lofted pass')],
+  [tr('슛', 'Shoot'), tr('누른 만큼 힘을 모읍니다. 위로 밀고 놓으면 감아차기', 'Power builds while held. Slide up and release to curl it')],
+  [tr('대시', 'Sprint'), tr('누르면 달리기 · 위로 밀면 스킬 · 왼쪽으로 밀어 유지하면 볼 컨트롤', 'Hold to run · slide up for a skill · slide left and hold for close control')],
+  tr('수비', 'Defence'),
+  [tr('전환 · 대시', 'Switch · Sprint'), tr('조작 선수 바꾸기 · 빠르게 달리기', 'Change player · run fast')],
+  [tr('태클', 'Tackle'), tr('탭하면 태클 · 아래로 밀면 슬라이딩', 'Tap to tackle · slide down for a slide tackle')],
+  [tr('견제', 'Jockey'), tr('누르면 상대를 견제합니다. 위로 밀어 유지하면 골키퍼 전진', 'Hold to jockey the opponent. Slide up and hold to send the keeper forward')],
+  tr('골키퍼가 공을 잡았을 때', 'Goalkeeper has the ball'),
+  [tr('굴리기 · 스루', 'Roll · Through'), tr('가까운 동료에게 굴리거나 달려갈 공간으로 던집니다.', 'Roll it to a close teammate or throw it into space for a run.')],
+  [tr('롱킥 · 시야', 'Long kick · View'), tr('멀리 차거나 시야를 누르고 있는 동안 경기장을 넓게 봅니다.', 'Kick it long, or hold View to see more of the pitch.')],
 ];
 
 export const controlsList = (): HTMLDListElement => {
@@ -156,11 +157,19 @@ export class TitleScreen extends Screen {
     this.root.id = 'title';
     const logo = el('div', 't-logo');
     const open = el('div', 't-open');
-    open.append(el('span', '', '풋살 한판'), el('i', 't-ball'));
+    open.append(el('span', '', tr('풋살 한판', 'FUTSAL ONE')), el('i', 't-ball'));
     logo.append(el('div', 't-top', 'FIVE SIDE'), open, el('div', 't-sub', '5 VS 5 · NIGHT FUTSAL'));
     const foot = el('div', 't-foot');
     foot.append(el('span', '', '10 PLAYERS · 40 × 20 M · ONE BALL'), el('span', '', 'FIVE SIDE'));
-    this.root.append(el('div', 'fe-shade'), logo, el('div', 't-press', isTouchDevice() ? '화면을 탭해 시작' : 'PRESS ENTER'), foot);
+    this.root.append(el('div', 'fe-shade'), logo, el('div', 't-press', isTouchDevice() ? tr('화면을 탭해 시작', 'Tap the screen to start') : 'PRESS ENTER'), foot);
+    const lang = el('button', 't-lang', getLanguage() === 'ko' ? 'EN' : '한국어');
+    lang.type = 'button';
+    lang.setAttribute('aria-label', 'Language / 언어');
+    lang.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      setLanguage(getLanguage() === 'ko' ? 'en' : 'ko');
+    });
+    this.root.append(lang);
     this.root.addEventListener('click', () => this.onStart());
   }
 
@@ -187,10 +196,10 @@ export interface MainMenuContext {
 }
 
 const MENU_ITEMS: ReadonlyArray<readonly [MenuItemId, string, string]> = [
-  ['play', 'QUICK MATCH', '친구들과 CPU를 상대로 한 판. 전후반, 하프타임, 결과까지.'],
-  ['teams', 'EDIT TEAMS', '친구 이름, 등번호, 포지션, 외모와 능력치를 넣고 저장합니다.'],
-  ['settings', 'SETTINGS', '픽셀 렌더링, 카메라, 그래픽 품질.'],
-  ['howto', 'HOW TO PLAY', '드리블, 패스, 슛, 스킬 무브, 수비 조작.'],
+  ['play', 'QUICK MATCH', tr('친구들과 CPU를 상대로 한 판. 전후반, 하프타임, 결과까지.', 'One match with friends against the CPU. Two halves, half-time, and the result.')],
+  ['teams', 'EDIT TEAMS', tr('친구 이름, 등번호, 포지션, 외모와 능력치를 넣고 저장합니다.', 'Enter your friends\' names, numbers, positions, looks and stats, then save.')],
+  ['settings', 'SETTINGS', tr('픽셀 렌더링, 카메라, 그래픽 품질.', 'Pixel rendering, camera, graphics quality.')],
+  ['howto', 'HOW TO PLAY', tr('드리블, 패스, 슛, 스킬 무브, 수비 조작.', 'Dribbling, passing, shooting, skill moves, defending.')],
 ];
 
 export class MainMenu extends Screen {
@@ -204,12 +213,12 @@ export class MainMenu extends Screen {
     const wrap = el('div', 'm-wrap');
     const left = el('div');
     const logo = el('div', 'm-logo', 'FIVE SIDE ');
-    logo.append(el('em', '', '풋살'));
+    logo.append(el('em', '', tr('풋살', 'FUTSAL')));
     const list = el('nav', 'm-list');
     MENU_ITEMS.forEach(([id, title, desc], i) => {
       const b = el('button');
       b.type = 'button';
-      const detail = id === 'settings' && isTouchDevice() ? '버튼 크기와 투명도, 카메라, 그래픽, 소리.' : desc;
+      const detail = id === 'settings' && isTouchDevice() ? tr('버튼 크기와 투명도, 카메라, 그래픽, 소리.', 'Button size and opacity, camera, graphics, sound.') : desc;
       b.append(el('i', '', '▶'), el('b', '', title), el('small', '', detail));
       b.addEventListener('mouseenter', () => this.highlight(i));
       b.addEventListener('click', () => {
@@ -224,9 +233,9 @@ export class MainMenu extends Screen {
     const keys = el('div', 'fe-keys');
     keys.innerHTML = '';
     for (const [k, label] of [
-      ['↑↓', '선택'],
-      ['ENTER', '확인'],
-      ['ESC', '타이틀'],
+      ['↑↓', tr('선택', 'Select')],
+      ['ENTER', tr('확인', 'Confirm')],
+      ['ESC', tr('타이틀', 'Title')],
     ] as const) {
       const s = el('span');
       s.append(el('kbd', '', k), label);
@@ -276,9 +285,9 @@ export class MainMenu extends Screen {
       }
       const ul = el('ul');
       for (const [b, text] of [
-        ['5 VS 5', '골키퍼 1 + 필드 4, 경기 전에 포메이션 선택'],
-        ['40 × 20 M', '인조잔디 풋살장, 오프사이드 없음'],
-        ['3분 × 2', '하프타임에 진영 교체 (준비 화면에서 변경)'],
+        ['5 VS 5', tr('골키퍼 1 + 필드 4, 경기 전에 포메이션 선택', '1 keeper + 4 outfield, pick a formation before kick-off')],
+        ['40 × 20 M', tr('인조잔디 풋살장, 오프사이드 없음', 'Artificial turf court, no offside')],
+        [tr('3분 × 2', '3 min × 2'), tr('하프타임에 진영 교체 (준비 화면에서 변경)', 'Sides switch at half-time (change it on the setup screen)')],
       ] as const) {
         const li = el('li');
         li.append(el('b', '', b), text);
@@ -344,8 +353,8 @@ export class SetupScreen extends Screen {
     this.choice = initial();
     const head = header('QUICK MATCH', onBack);
     head.append(el('span', 'su-hint', isTouchDevice()
-      ? '같은 팀 두 선수를 눌러 자리 교체'
-      : '같은 팀 선수 두 명을 차례로 눌러 자리를 바꾸세요.'));
+      ? tr('같은 팀 두 선수를 눌러 자리 교체', 'Tap two teammates to swap places')
+      : tr('같은 팀 선수 두 명을 차례로 눌러 자리를 바꾸세요.', 'Tap two players of the same team in turn to swap their places.')));
     this.root.append(el('div', 'fe-shade'), head, this.body);
   }
 
@@ -401,7 +410,7 @@ export class SetupScreen extends Screen {
       chooser.className = 'su-team';
       chooser.setAttribute('aria-label', `${side === 'home' ? 'HOME' : 'AWAY'} TEAM`);
       const mine = this.teams()[side];
-      chooser.append(new Option(`내 팀 · ${mine.name}`, 'mine'));
+      chooser.append(new Option(tr(`내 팀 · ${mine.name}`, `My team · ${mine.name}`), 'mine'));
       TeamCatalogue.forEach((t, i) => chooser.append(new Option(t.name, String(i))));
       chooser.value = this.pick[side];
       chooser.addEventListener('change', () => {
@@ -445,7 +454,7 @@ export class SetupScreen extends Screen {
     );
     const acts = el('div', 'su-acts');
     acts.append(
-      btn('배치 초기화', () => this.resetLineups(), 'btn su-reset'),
+      btn(tr('배치 초기화', 'Reset lineup'), () => this.resetLineups(), 'btn su-reset'),
       btn('KICK OFF ▶', () => this.kickOff(), 'btn go'),
     );
     this.body.replaceChildren(grid, opts, acts);
@@ -482,7 +491,7 @@ export class SettingsPanel {
    * What players need up front (camera, graphics, sound, shake); the pixel-art tuning
    * knobs live in a collapsed "advanced" section.
    */
-  constructor(initial: GraphicsSettings, camera: CameraPresetId, private readonly callbacks: SettingsCallbacks) {
+  constructor(initial: GraphicsSettings, camera: CameraPresetId, private readonly callbacks: SettingsCallbacks, withLanguage = false) {
     this.settings = { ...initial };
     const root = callbacks.touch ? el('div', 'settings') : this.root;
     if (callbacks.touch) {
@@ -492,7 +501,7 @@ export class SettingsPanel {
     // The overall look: a render mode with the camera that suits it (both stay adjustable).
     this.look = this.select(
       root,
-      '화면 스타일',
+      tr('화면 스타일', 'Screen style'),
       (Object.keys(ScreenStyles) as ScreenStyleId[]).map((id) => [id, ScreenStyles[id].label]),
       lookOf(initial.renderMode),
       (v) => {
@@ -503,37 +512,39 @@ export class SettingsPanel {
     );
     this.camera = this.select(
       root,
-      '카메라',
+      tr('카메라', 'Camera'),
       CameraConfig.order.map((id) => [id, CameraConfig.presets[id].label]),
       camera,
       (v) => this.callbacks.onCamera(v as CameraPresetId),
     );
     this.select(
       root,
-      '그래픽',
+      tr('그래픽', 'Graphics'),
       (Object.keys(QualityPresets) as QualityPresetId[]).map((id) => [id, QualityPresets[id].label]),
       initial.quality,
       (v) => this.change({ quality: v as QualityPresetId }),
     );
-    this.range(root, '소리', 0, 1, 0.05, initial.volume, (v) => this.change({ volume: v }));
-    this.select(root, '화면 흔들림', [['on', '켬'], ['off', '끔']], initial.screenShake ? 'on' : 'off', (v) => this.change({ screenShake: v === 'on' }));
+    this.range(root, tr('소리', 'Sound'), 0, 1, 0.05, initial.volume, (v) => this.change({ volume: v }));
+    this.select(root, tr('화면 흔들림', 'Screen shake'), [['on', tr('켬', 'On')], ['off', tr('끔', 'Off')]], initial.screenShake ? 'on' : 'off', (v) => this.change({ screenShake: v === 'on' }));
+    // Switching reloads the page, so it is only offered outside a match.
+    if (withLanguage) this.select(root, 'LANGUAGE / 언어', [['ko', '한국어'], ['en', 'English']], getLanguage(), (v) => setLanguage(v as LanguageId));
 
     const advanced = el('details', 'adv');
-    advanced.append(el('summary', '', '고급 — 픽셀아트 세부 조정'));
+    advanced.append(el('summary', '', tr('고급 — 픽셀아트 세부 조정', 'Advanced — pixel-art tuning')));
     const grid = el('div', 'settings');
     advanced.append(grid);
     root.append(advanced);
     this.mode = this.select(
       grid,
-      '렌더링',
+      tr('렌더링', 'Rendering'),
       (Object.keys(RenderModes) as RenderModeId[]).map((id) => [id, RenderModes[id].label]),
       initial.renderMode,
       (v) => this.change({ renderMode: v as RenderModeId }),
     );
-    this.range(grid, '픽셀 크기', GraphicsLimits.pixelSizeMin, GraphicsLimits.pixelSizeMax, 0.5, initial.pixelSize, (v) => this.change({ pixelSize: v }));
-    this.range(grid, '팔레트', 0, 1, 0.05, initial.paletteStrength, (v) => this.change({ paletteStrength: v }));
-    this.range(grid, '외곽선', 0, 1, 0.05, initial.outlineStrength, (v) => this.change({ outlineStrength: v }));
-    this.select(grid, '디더링', [['off', '끔'], ['on', '켬']], initial.dithering ? 'on' : 'off', (v) => this.change({ dithering: v === 'on' }));
+    this.range(grid, tr('픽셀 크기', 'Pixel size'), GraphicsLimits.pixelSizeMin, GraphicsLimits.pixelSizeMax, 0.5, initial.pixelSize, (v) => this.change({ pixelSize: v }));
+    this.range(grid, tr('팔레트', 'Palette'), 0, 1, 0.05, initial.paletteStrength, (v) => this.change({ paletteStrength: v }));
+    this.range(grid, tr('외곽선', 'Outline'), 0, 1, 0.05, initial.outlineStrength, (v) => this.change({ outlineStrength: v }));
+    this.select(grid, tr('디더링', 'Dithering'), [['off', tr('끔', 'Off')], ['on', tr('켬', 'On')]], initial.dithering ? 'on' : 'off', (v) => this.change({ dithering: v === 'on' }));
   }
 
   sync(settings: GraphicsSettings, camera: CameraPresetId): void {
@@ -599,7 +610,7 @@ export class HowToPlayScreen extends Screen {
     box.style.width = 'min(760px, 100%)';
     box.style.padding = '18px 22px';
     box.append(controlsList());
-    const replay = el('button', 'ms-replay', isTouchDevice() ? '프롤로그 다시 보기' : 'P  프롤로그 다시 보기 (처음 배우는 사람용 안내)');
+    const replay = el('button', 'ms-replay', isTouchDevice() ? tr('프롤로그 다시 보기', 'Watch the prologue again') : tr('P  프롤로그 다시 보기 (처음 배우는 사람용 안내)', 'P  Watch the prologue again (a guide for beginners)'));
     replay.type = 'button';
     replay.addEventListener('click', () => this.onPrologue());
     this.root.append(el('div', 'fe-shade'), header('HOW TO PLAY', onBack), box, replay);
@@ -697,7 +708,7 @@ export class ResultsScreen extends Screen {
     const homeList = el('div');
     const awayList = el('div', 'r');
     for (const g of data.goals) {
-      (g.side === 'home' ? homeList : awayList).append(el('div', '', `${g.scorerName}${g.ownGoal ? ' (자책)' : ''} ${g.minute}'`));
+      (g.side === 'home' ? homeList : awayList).append(el('div', '', `${g.scorerName}${g.ownGoal ? tr(' (자책)', ' (OG)') : ''} ${g.minute}'`));
     }
     scorers.append(homeList, awayList);
 
@@ -705,13 +716,13 @@ export class ResultsScreen extends Screen {
     const s = data.stats;
     const pct = (done: number, total: number): string => (total > 0 ? `${Math.round((done / total) * 100)}%` : '-');
     const rows: Array<[string, string | number, string | number]> = [
-      ['점유율', `${data.possession.home}%`, `${data.possession.away}%`],
-      ['슈팅', s.home.shots, s.away.shots],
-      ['유효 슈팅', s.home.shotsOnTarget, s.away.shotsOnTarget],
-      ['패스', s.home.passes, s.away.passes],
-      ['패스 성공률', pct(s.home.passesCompleted, s.home.passes), pct(s.away.passesCompleted, s.away.passes)],
-      ['태클 성공', s.home.tackles, s.away.tackles],
-      ['세이브', s.home.saves, s.away.saves],
+      [tr('점유율', 'Possession'), `${data.possession.home}%`, `${data.possession.away}%`],
+      [tr('슈팅', 'Shots'), s.home.shots, s.away.shots],
+      [tr('유효 슈팅', 'Shots on target'), s.home.shotsOnTarget, s.away.shotsOnTarget],
+      [tr('패스', 'Pass'), s.home.passes, s.away.passes],
+      [tr('패스 성공률', 'Pass accuracy'), pct(s.home.passesCompleted, s.home.passes), pct(s.away.passesCompleted, s.away.passes)],
+      [tr('태클 성공', 'Tackles won'), s.home.tackles, s.away.tackles],
+      [tr('세이브', 'Saves'), s.home.saves, s.away.saves],
     ];
     for (const [label, h, a] of rows) {
       const tr = el('tr');
@@ -721,7 +732,7 @@ export class ResultsScreen extends Screen {
     const ratings = el('div', 'res-rate');
     for (const side of ['home', 'away'] as const) {
       const col = el('div', side === 'away' ? 'r' : '');
-      col.append(el('h3', '', `${data.teams[side].name} 평점`));
+      col.append(el('h3', '', tr(`${data.teams[side].name} 평점`, `${data.teams[side].name} ratings`)));
       for (const r of data.ratings.filter((x) => x.side === side)) {
         const row = el('div', r.mom ? 'row mom' : 'row');
         const tone = r.rating >= 8 ? 'hi' : r.rating < 5.5 ? 'lo' : '';
@@ -763,9 +774,9 @@ export const roleLabel = (role: keyof typeof ROLE_NAMES): string => ROLE_NAMES[r
 // ---------------------------------------------------------------------------
 
 const PROLOGUE_PAGES: ReadonlyArray<readonly [string, string]> = [
-  ['금요일 밤, 비가 막 그친 동네 풋살장.', '젖은 인조잔디 위로 투광등이 하나둘 켜진다.'],
-  ['낡은 공 하나, 다섯 명이면 충분하다.', '오늘은 친구들과 한 판. 한판 FC의 유니폼을 입었다.'],
-  ['"몸부터 풀자. 하나씩 차근차근."', '코치가 휘슬을 목에 건다. 킥오프까지, 필요한 건 다 알려 줄게.'],
+  [tr('금요일 밤, 비가 막 그친 동네 풋살장.', 'Friday night, a neighbourhood court just after the rain.'), tr('젖은 인조잔디 위로 투광등이 하나둘 켜진다.', 'Floodlights flicker on over the wet turf, one by one.')],
+  [tr('낡은 공 하나, 다섯 명이면 충분하다.', 'One worn ball and five players are all it takes.'), tr('오늘은 친구들과 한 판. 한판 FC의 유니폼을 입었다.', 'Tonight it is a match with friends, in the Hanpan FC kit.')],
+  [tr('"몸부터 풀자. 하나씩 차근차근."', '"Warm up first. One step at a time."'), tr('코치가 휘슬을 목에 건다. 킥오프까지, 필요한 건 다 알려 줄게.', 'The coach slips a whistle on. Until kick-off, I will show you everything you need.')],
 ];
 
 /** The story before the lessons: a few lines over the night pitch, ENTER to turn the page. */
@@ -784,17 +795,17 @@ export class PrologueScreen extends Screen {
     const box = el('div', 'pr-box');
     const keys = el('div', 'fe-keys');
     for (const [k, label] of [
-      ['ENTER', '다음'],
-      ['ESC', '메뉴로'],
+      ['ENTER', tr('다음', 'Next')],
+      ['ESC', tr('메뉴로', 'Menu')],
     ] as const) {
       const s = el('span');
       s.append(el('kbd', '', k), label);
       keys.append(s);
     }
     if (isTouchDevice()) {
-      const menu = btn('메뉴로', this.onBack);
+      const menu = btn(tr('메뉴로', 'Menu'), this.onBack);
       menu.addEventListener('click', (e) => e.stopPropagation());
-      keys.replaceChildren(el('span', '', '화면을 탭해 다음으로'), menu);
+      keys.replaceChildren(el('span', '', tr('화면을 탭해 다음으로', 'Tap to continue')), menu);
     }
     box.append(el('span', 'pr-tag', 'PROLOGUE'), this.line, this.sub, this.dots);
     this.root.append(el('div', 'fe-shade'), box, keys);

@@ -6,6 +6,7 @@ import type { PitchGeometry } from '../domain/models/PitchGeometry';
 import { RoleLabels, type TeamSide } from '../domain/models/Types';
 import { el, hex } from './dom';
 import { Minimap } from './Minimap';
+import { tr } from '../i18n/Language';
 
 export interface HudTeam {
   readonly name: string;
@@ -34,32 +35,32 @@ interface BannerRequest {
 }
 
 const TECHNIQUE_NAMES: Readonly<Record<Technique, string>> = {
-  finesse: '감아차기',
-  weakFoot: '약발',
-  synergy: '콤비 플레이',
-  chip: '칩슛',
-  driven: '드리븐 패스',
-  loftedThrough: '로빙 스루',
-  passAndRun: '패스 앤 런',
-  stepOver: '스텝오버',
-  dragBack: '드래그백',
-  sideStep: '사이드스텝',
-  burst: '치고 달리기',
-  fakeShot: '페이크 슛',
-  elastico: '엘라스티코',
-  roulette: '룰렛',
-  bodyFeint: '바디 페인트',
-  rainbow: '레인보우 플릭',
-  sombrero: '솜브레로',
-  nutmeg: '알까기',
-  rabona: '라보나',
-  volley: '발리 슛',
-  header: '헤더',
-  sideVolley: '사이드 발리',
-  overhead: '오버헤드 킥',
-  oneTouch: '원터치 패스',
-  firstTime: '논스톱 슛',
-  keeperRush: '골키퍼 전진',
+  finesse: tr('감아차기', 'Curler'),
+  weakFoot: tr('약발', 'Weak foot'),
+  synergy: tr('콤비 플레이', 'Combo play'),
+  chip: tr('칩슛', 'Chip'),
+  driven: tr('드리븐 패스', 'Driven pass'),
+  loftedThrough: tr('로빙 스루', 'Lofted through'),
+  passAndRun: tr('패스 앤 런', 'Pass and run'),
+  stepOver: tr('스텝오버', 'Step-over'),
+  dragBack: tr('드래그백', 'Drag-back'),
+  sideStep: tr('사이드스텝', 'Side-step'),
+  burst: tr('치고 달리기', 'Burst'),
+  fakeShot: tr('페이크 슛', 'Fake shot'),
+  elastico: tr('엘라스티코', 'Elástico'),
+  roulette: tr('룰렛', 'Roulette'),
+  bodyFeint: tr('바디 페인트', 'Body feint'),
+  rainbow: tr('레인보우 플릭', 'Rainbow flick'),
+  sombrero: tr('솜브레로', 'Sombrero'),
+  nutmeg: tr('알까기', 'Nutmeg'),
+  rabona: tr('라보나', 'Rabona'),
+  volley: tr('발리 슛', 'Volley'),
+  header: tr('헤더', 'Header'),
+  sideVolley: tr('사이드 발리', 'Side volley'),
+  overhead: tr('오버헤드 킥', 'Overhead kick'),
+  oneTouch: tr('원터치 패스', 'One-touch pass'),
+  firstTime: tr('논스톱 슛', 'First-time shot'),
+  keeperRush: tr('골키퍼 전진', 'Keeper rush'),
 };
 
 /**
@@ -141,20 +142,20 @@ export class MatchHUD {
     };
     keys.append(
       keySet('keys-play', [
-        ['S', '패스'],
-        ['W', '스루'],
-        ['A', '로빙'],
-        ['D', '슛'],
-        ['E', '대시'],
-        ['SHIFT', '스킬'],
-        ['ESC', '메뉴'],
+        ['S', tr('패스', 'Pass')],
+        ['W', tr('스루', 'Through')],
+        ['A', tr('로빙', 'Lofted')],
+        ['D', tr('슛', 'Shoot')],
+        ['E', tr('대시', 'Sprint')],
+        ['SHIFT', tr('스킬', 'Skill')],
+        ['ESC', tr('메뉴', 'Menu')],
       ]),
       keySet('keys-keeper', [
-        ['방향키', '이동 (박스 안)'],
-        ['S', '굴려주기'],
-        ['W', '스루 던지기'],
-        ['A/D', '롱킥'],
-        ['4초', '안에 내보내기'],
+        [tr('방향키', 'Arrows'), tr('이동 (박스 안)', 'Move (in the box)')],
+        ['S', tr('굴려주기', 'Roll out')],
+        ['W', tr('스루 던지기', 'Throw through')],
+        ['A/D', tr('롱킥', 'Long kick')],
+        [tr('4초', '4 sec'), tr('안에 내보내기', 'to release')],
       ]),
     );
     this.keys = keys;
@@ -181,7 +182,7 @@ export class MatchHUD {
     this.unsubscribe.push(
       events.on('GoalScored', (e) => {
         const team = this.ctx.teams[e.scoringSide].name;
-        const sub = e.ownGoal ? `자책골 · ${name(e.scorerId)}` : `${name(e.scorerId)} · ${team}`;
+        const sub = e.ownGoal ? tr(`자책골 · ${name(e.scorerId)}`, `Own goal · ${name(e.scorerId)}`) : `${name(e.scorerId)} · ${team}`;
         this.show({ text: 'GOAL!', sub, big: true, seconds: 0.85, priority: 3 });
         this.scores[e.scoringSide].classList.remove('hot');
         void this.scores[e.scoringSide].offsetWidth;
@@ -194,19 +195,19 @@ export class MatchHUD {
       events.on('BallHitPost', (e) => this.show({ text: e.crossbar ? 'OFF THE BAR!' : 'OFF THE POST!', seconds: 1.6, priority: 2 })),
       events.on('TackleWon', (e) => this.show({ text: 'TACKLE!', sub: name(e.tacklerId), seconds: 1.1, priority: 1 })),
       events.on('FoulCalled', (e) => {
-        const reason = e.reason === 'fromBehind' ? '뒤에서 걸기' : e.reason === 'dangerousSlide' ? '위험한 슬라이딩' : '늦은 태클';
-        const text = e.restart === 'penalty' ? '페널티킥' : e.tenMetre ? '10 m 프리킥' : '직접 프리킥';
-        const count = e.tenMetre ? ` · 누적 파울 ${e.fouls}` : '';
-        const late = e.afterAdvantage ? '어드밴티지 취소 · ' : '';
+        const reason = e.reason === 'fromBehind' ? tr('뒤에서 걸기', 'Tackle from behind') : e.reason === 'dangerousSlide' ? tr('위험한 슬라이딩', 'Dangerous slide') : tr('늦은 태클', 'Late tackle');
+        const text = e.restart === 'penalty' ? tr('페널티킥', 'Penalty kick') : e.tenMetre ? tr('10 m 프리킥', '10 m free kick') : tr('직접 프리킥', 'Direct free kick');
+        const count = e.tenMetre ? tr(` · 누적 파울 ${e.fouls}`, ` · ${e.fouls} team fouls`) : '';
+        const late = e.afterAdvantage ? tr('어드밴티지 취소 · ', 'Advantage called back · ') : '';
         this.show({ text, sub: `${late}${reason} · ${name(e.tacklerId)}${count}`, seconds: 2.2, priority: 2 });
       }),
-      events.on('AdvantagePlayed', () => this.show({ text: '어드밴티지', sub: '계속 진행', seconds: 1.4, priority: 1 })),
+      events.on('AdvantagePlayed', () => this.show({ text: tr('어드밴티지', 'Advantage'), sub: tr('계속 진행', 'Play on'), seconds: 1.4, priority: 1 })),
       events.on('CardShown', (e) => {
-        const text = e.color === 'red' ? '🟥 레드카드' : '🟨 옐로카드';
-        const sub = e.secondYellow ? `${name(e.playerId)} · 경고 누적 퇴장` : name(e.playerId);
+        const text = e.color === 'red' ? tr('🟥 레드카드', '🟥 Red card') : tr('🟨 옐로카드', '🟨 Yellow card');
+        const sub = e.secondYellow ? tr(`${name(e.playerId)} · 경고 누적 퇴장`, `${name(e.playerId)} · second yellow, sent off`) : name(e.playerId);
         this.show({ text, sub, seconds: 2.4, priority: 3 });
       }),
-      events.on('PlayerReturned', (e) => this.show({ text: '인원 복귀', sub: name(e.playerId), seconds: 1.4, priority: 1 })),
+      events.on('PlayerReturned', (e) => this.show({ text: tr('인원 복귀', 'Back to full strength'), sub: name(e.playerId), seconds: 1.4, priority: 1 })),
       events.on('BallOutOfPlay', (e) => {
         const label = e.restart === 'corner' ? 'CORNER' : e.restart === 'kickIn' ? 'KICK IN' : 'GOAL CLEARANCE';
         this.show({ text: label, sub: this.ctx.teams[e.side].abbreviation, seconds: 1.3, priority: 1 });
@@ -255,7 +256,7 @@ export class MatchHUD {
       for (const side of ['home', 'away'] as const) {
         const short = s.players.filter((p) => p.side === side && p.sentOff).length;
         const cell = this.foulCells[side];
-        cell.textContent = `파울 ${s.fouls[side]}${short > 0 ? ` · −${short}` : ''}`;
+        cell.textContent = `${tr('파울', 'Fouls')} ${s.fouls[side]}${short > 0 ? ` · −${short}` : ''}`;
         // The next foul is already a 10 m kick.
         cell.classList.toggle('hot', s.fouls[side] >= GameplayConfig.discipline.foulsAllowed);
       }
@@ -283,7 +284,7 @@ export class MatchHUD {
     // A pass or shot pressed for a ball still on its way: show that it is primed.
     const ready = s.oneTouch;
     if (ready && this.time >= this.techUntil) {
-      const label = ready === 'pass' ? '원터치 준비' : '논스톱 준비';
+      const label = ready === 'pass' ? tr('원터치 준비', 'One-touch ready') : tr('논스톱 준비', 'First-time ready');
       if (this.tech.textContent !== label) this.tech.textContent = label;
       this.tech.classList.add('show', 'ready');
       this.readyShown = true;
@@ -298,7 +299,7 @@ export class MatchHUD {
     if (holding) {
       if (this.holdingSince < 0) this.holdingSince = this.time;
       const left = Math.max(0, GameplayConfig.goalkeeper.holdLimit - (this.time - this.holdingSince));
-      this.tech.textContent = `${Math.ceil(left)}초`;
+      this.tech.textContent = `${Math.ceil(left)}${tr('초', ' s')}`;
       this.tech.classList.add('show', 'count');
       this.techUntil = this.time;
     } else if (this.holdingSince >= 0) {
