@@ -27,7 +27,7 @@ import { ShootingSystem } from '../simulation/actions/ShootingSystem';
 import { TacklingSystem } from '../simulation/actions/TacklingSystem';
 import { DisciplineSystem } from '../simulation/DisciplineSystem';
 import { FormationSystem } from '../simulation/ai/FormationSystem';
-import { TeamTactics } from '../simulation/ai/TeamTactics';
+import { TeamTactics, type OffBallTuning, type SupportWeights, type TacticsAi } from '../simulation/ai/TeamTactics';
 import { AIController, type AiTuning } from '../simulation/controllers/AIController';
 import { GoalkeeperAIController, type KeeperTuning } from '../simulation/controllers/GoalkeeperAIController';
 import { HumanController } from '../simulation/controllers/HumanController';
@@ -62,6 +62,14 @@ export interface MatchOptions {
   readonly difficulty?: DifficultyId;
   /** The side the difficulty applies to; by default the one the user does not control. */
   readonly difficultySide?: TeamSide;
+  /** Per-team tactics tuning, for self-play experiments (the game leaves it out). */
+  readonly tactics?: Partial<Record<TeamSide, TacticsOverride>>;
+}
+
+export interface TacticsOverride {
+  readonly support?: Partial<SupportWeights>;
+  readonly offBall?: Partial<OffBallTuning>;
+  readonly ai?: Partial<TacticsAi>;
 }
 
 /** Everything a match needs, built once and owned by the caller. */
@@ -110,9 +118,22 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
     reactionDelayMin: GameplayConfig.goalkeeper.reactionDelayMin * profile.cpuReaction,
   };
   const tuningFor = (side: TeamSide): CpuTuning => (side === cpuSide ? { ai, keeper } : {});
+  const tacticsFor = (side: TeamSide): TeamTactics => {
+    const o = options.tactics?.[side];
+    return new TeamTactics(
+      side,
+      shapes[side],
+      pitch,
+      aiRng,
+      { ...GameplayConfig.ai, ...o?.ai },
+      GameplayConfig.match,
+      { ...GameplayConfig.support, ...o?.support },
+      { ...GameplayConfig.offBall, ...o?.offBall },
+    );
+  };
   const tactics: Record<TeamSide, TeamTactics> = {
-    home: new TeamTactics('home', shapes.home, pitch, aiRng),
-    away: new TeamTactics('away', shapes.away, pitch, aiRng),
+    home: tacticsFor('home'),
+    away: tacticsFor('away'),
   };
   const teams: Record<TeamSide, Team> = {
     home: buildTeam('home', options.home, 1, 0, pitch, tactics.home, aiRng, tuningFor('home')),

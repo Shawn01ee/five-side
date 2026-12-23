@@ -408,6 +408,8 @@ export const GameplayConfig = {
    * staggered per player; `idleFactor` times that while the carrier stands still), so nobody
    * stands waiting for the ball. 0 on `shiftEvery` = off.
    */
+  /** How a supporting player scores a spot to move to (see TeamTactics.supportSpot). */
+  support: { open: 1, lane: 1.3, passDistance: 0.6, idealPass: 8, crowd: 0.8, pull: 0.35, progress: 0.3, threat: 0 },
   offBall: { blockedLane: 0.4, markedDistance: 1.8, searchScale: 2.1, shiftEvery: 1.6, minShift: 2.6, idleFactor: 0.5 },
 
   ai: {

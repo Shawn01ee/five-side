@@ -47,7 +47,10 @@ interface MutableAssignment {
   targetId: PlayerId | null;
 }
 
-type AiTuning = typeof GameplayConfig.ai;
+export type TacticsAi = { -readonly [K in keyof typeof GameplayConfig.ai]: number };
+type AiTuning = TacticsAi;
+export type SupportWeights = { -readonly [K in keyof typeof GameplayConfig.support]: number };
+export type OffBallTuning = { -readonly [K in keyof typeof GameplayConfig.offBall]: number };
 
 /** Nominal sprint speed used for team-level reach estimates (attributes refine individual play). */
 const REACH_SPEED = 6.6;
@@ -111,6 +114,8 @@ export class TeamTactics implements ITacticalBoard {
     private readonly rng: IRandom,
     private readonly cfg: AiTuning = GameplayConfig.ai,
     private readonly restartCfg = GameplayConfig.match,
+    private readonly weights: SupportWeights = GameplayConfig.support,
+    private readonly move: OffBallTuning = GameplayConfig.offBall,
   ) {
     this.space = new SpaceControl(pitch);
     this.patterns = new AttackPatterns(side, pitch, this.space);
@@ -448,16 +453,17 @@ export class TeamTactics implements ITacticalBoard {
     time: number,
     carrierSpeed: number,
   ): MutablePoint {
-    const move = GameplayConfig.offBall;
+    const move = this.move;
+    const w = this.weights;
     let radius = this.cfg.supportSampleRadius;
     const from = { x: fromX, z: fromZ };
     const opponentSide = otherSide(this.side);
     const score = (x: number, z: number): number => {
       // Room to receive: the ground around the spot belongs to us, and no opponent is on it.
-      const open = 0.5 * clamp(nearestOpponentDistance(theirs, x, z, opponentSide) / 5, 0, 1) + 0.5 * this.space.control(this.side, x, z);
+      const open = w.open * (0.5 * clamp(nearestOpponentDistance(theirs, x, z, opponentSide) / 5, 0, 1) + 0.5 * this.space.control(this.side, x, z));
       const lane = passLaneRisk(from, { x, z }, 11, theirs, false);
       const d = Math.hypot(x - fromX, z - fromZ);
-      const passDistance = 1 - clamp(Math.abs(d - 8) / 8, 0, 1);
+      const passDistance = 1 - clamp(Math.abs(d - w.idealPass) / w.idealPass, 0, 1);
       let crowd = 0;
       for (const m of mine) {
         if (m.id === p.id || m.id === carrierId || m.isGoalkeeper) continue;
@@ -468,7 +474,9 @@ export class TeamTactics implements ITacticalBoard {
       const isolate = this.isolating ? 0.9 * clamp((5 - Math.hypot(x - fromX, z - fromZ)) / 5, 0, 1) : 0;
       const pull = Math.hypot(x - anchorX, z - anchorZ) / radius;
       const progress = clamp(((x - fromX) * dir) / 10, -1, 1);
-      return open - 1.3 * lane + 0.6 * passDistance - 0.8 * crowd - 0.35 * pull + 0.3 * progress - isolate;
+      // Closeness to their goal, and to its centre line, is worth something in itself.
+      const threat = w.threat === 0 ? 0 : clamp(1 - Math.hypot(this.pitch.halfLength - x * dir, z * 0.6) / this.pitch.halfLength, 0, 1);
+      return open - w.lane * lane + w.passDistance * passDistance - w.crowd * crowd - w.pull * pull + w.progress * progress + w.threat * threat - isolate;
     };
 
     let spot = this.supportSpots.get(p.id);
