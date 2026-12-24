@@ -12,7 +12,7 @@ AI가 어떤 상황에서 무엇을 선택하고, 게임의 어느 부분을 보
 
 <!-- shot-check:begin -->
 
-엔진 기준 [`61b2aac`](https://github.com/Shawn01ee/five-side/commit/61b2aac9beaf3b9ca1d72303c865e413c92c6455) · 4,096쌍 · 8,192슛 · [자동 실행 기록](https://github.com/Shawn01ee/five-side/actions/runs/51485870448)
+엔진 기준 [`61b2aac`](https://github.com/Shawn01ee/five-side/commit/61b2aac9beaf3b9ca1d72303c865e413c92c6455) · 4,096쌍 · 8,192슛 · [자동 실행 기록](https://github.com/Shawn01ee/five-side/actions/runs/51487584132)
 
 | 골대까지의 배치 거리 | 난이도 | 일반 슛 | 감아차기 |
 | --- | --- | ---: | ---: |
