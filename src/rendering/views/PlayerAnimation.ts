@@ -746,20 +746,28 @@ export class PlayerAnimation {
       return;
     }
     if (kick === 'header') {
-      // Lean back, then snap the head forward through the ball; knees spring, arms out for balance.
+      // The simulation releases the ball almost at once (0.05 s), so there is no time to
+      // show a back-swing: the pose is the contact itself, the head arriving at the ball, then it
+      // settles. A ball below the head is met by bending the knees and folding forward; a ball
+      // above it, by springing up with the legs tucked.
       const p = input.progress;
       const windup = input.phase === 'windup';
-      const back = windup ? smoothstep(0, 1, p) : 0;
-      const spring = windup ? smoothstep(0.4, 1, p) : 1 - smoothstep(0, 0.6, p);
-      t.lean = windup ? -0.3 * back : 0.4 * (1 - p);
-      t.head = windup ? -0.4 * back : 0.55 * (1 - p);
+      const hit = windup ? smoothstep(0, 1, p) : 1 - smoothstep(0.2, 1, p);
+      const scale = this.rig.dims.hipHeight / STANDING_HIP;
+      const need = clamp((input.ballHeight - 1.68 * scale) / scale, -0.5, 0.5);
+      const stoop = clamp(-need / 0.4, 0, 1);
+      const spring = clamp(need / 0.4, 0, 1);
+      t.lean = (0.3 + 0.55 * stoop) * hit;
+      t.head = 0.45 * hit;
+      t.lift = 0.5 * spring * hit * scale;
       for (const leg of [0, 1] as const) {
-        t.thigh[leg] = 0.12 + 0.1 * spring;
-        t.knee[leg] = -0.45 * (1 - spring) - 0.1;
-        t.ankle[leg] = 0.2 * spring;
+        const trail = leg === this.kickingLeg ? 1 : 0;
+        t.thigh[leg] = (0.1 + 0.6 * stoop + 0.35 * spring * trail) * hit;
+        t.knee[leg] = -(0.1 + 1.0 * stoop + 0.9 * spring * (0.4 + 0.6 * trail)) * hit;
+        t.ankle[leg] = 0.2 * hit;
       }
-      t.raise[0] = t.raise[1] = 0.55;
-      t.swing[0] = t.swing[1] = 0.25 * (windup ? back : 1 - p);
+      t.raise[0] = t.raise[1] = 0.55 * hit;
+      t.swing[0] = t.swing[1] = 0.25 * hit;
       t.elbow[0] = t.elbow[1] = 0.6;
       return;
     }
