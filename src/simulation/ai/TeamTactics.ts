@@ -669,8 +669,24 @@ export class TeamTactics implements ITacticalBoard {
       const gz = -o.z / gl;
       const off = danger ? 1.0 : 1.4;
       const w = danger ? 0.88 : 0.65;
-      const mx = o.x + gx * off;
-      const mz = o.z + gz * off;
+      let mx = o.x + gx * off;
+      let mz = o.z + gz * off;
+      if (!danger) {
+        // Deny the pass: a step onto the line between the man and the ball.
+        if (this.cfg.denyLane > 0) {
+          const lx = bx - o.x;
+          const lz = bz - o.z;
+          const ll = Math.hypot(lx, lz) || 1;
+          const step = Math.min(1.6, ll * 0.3);
+          mx += (o.x + (lx / ll) * step - mx) * this.cfg.denyLane;
+          mz += (o.z + (lz / ll) * step - mz) * this.cfg.denyLane;
+        }
+        // Weak side: the further his man is from the ball, the more he tucks in toward it.
+        if (this.cfg.weakTuck > 0) {
+          const lateral = Math.abs(o.z - bz);
+          if (lateral > 7) mz += Math.sign(bz - o.z) * (lateral - 7) * this.cfg.weakTuck;
+        }
+      }
       const away = Math.hypot(mx - pick.x, mz - pick.z);
       this.write(pick.id, 'mark', mx * w + z.x * (1 - w), mz * w + z.z * (1 - w), away > (danger ? 2.5 : 4), o.id);
     }

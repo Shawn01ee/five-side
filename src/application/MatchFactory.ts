@@ -117,7 +117,12 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
     reactionDelayMax: GameplayConfig.goalkeeper.reactionDelayMax * profile.cpuReaction,
     reactionDelayMin: GameplayConfig.goalkeeper.reactionDelayMin * profile.cpuReaction,
   };
-  const tuningFor = (side: TeamSide): CpuTuning => (side === cpuSide ? { ai, keeper } : {});
+  const tuningFor = (side: TeamSide): CpuTuning => {
+    const base: CpuTuning = side === cpuSide ? { ai, keeper } : {};
+    // A candidate tactics override (self-play) reaches the carrier's decisions as well.
+    const o = options.tactics?.[side]?.ai;
+    return o ? { ...base, ai: { ...(base.ai ?? GameplayConfig.ai), ...o } } : base;
+  };
   const tacticsFor = (side: TeamSide): TeamTactics => {
     const o = options.tactics?.[side];
     return new TeamTactics(
