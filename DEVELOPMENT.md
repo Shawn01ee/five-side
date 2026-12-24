@@ -470,6 +470,14 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 | [google-research/football](https://github.com/google-research/football) | Apache-2.0 | GameplayFootball을 바탕으로 한 엔진이라 따로 가져온 것은 없음(라이선스·구조만 확인) |
 | [modelence/open-soccer](https://github.com/modelence/open-soccer) | MIT | 방향 우선 보조 패스와 패스 길 점검, 골키퍼 1대1 조건, 손에 든 공의 박스 제한 |
 
+### 골 리플레이 (RAM만, 건너뛰기 가능)
+- `ReplayRecorder`(src/application/Replay.ts)가 시뮬레이션 스냅샷을 1/60초마다 미리 만들어 둔 링(490칸, 약 1.4MB)에 복사합니다. 새로 할당하지 않으며, 측정으로는 시뮬레이션 한 스텝에 약 1µs입니다.
+- 골이 나면 `ReplayConfig.tail`(1.6초) 뒤에 녹화를 멈추고, 세리머니가 끝나기 직전(`goalCelebrationTime − 0.02`)에 `Game`이 시뮬레이션을 멈추고(mode `replay`) 클립을 재생합니다. 끝나거나 건너뛰면 시뮬레이션이 이어져 킥오프로 넘어갑니다.
+- 클립 범위: 골 지점에서 거슬러 올라가 상대가 마지막으로 공을 가졌던 시점 직후까지(맥락 0.8초 포함), 5.5초를 넘지 않고, 3초보다 짧지 않고, 경기가 멈춘 구간(프리킥 등)을 넘지 않습니다.
+- 렌더러는 이미 (이전, 현재, alpha) 스냅샷 쌍으로 그리므로 같은 `GameRenderer.render`에 녹화 프레임을 그대로 넣습니다. 공 차기·골대·선방·골 이벤트도 같이 기록해 임시 `EventBus`로 다시 내보냅니다(그물 출렁임, 화면 흔들림, 소리).
+- 스코어보드와 미니맵은 녹화 프레임에 현재 점수·파울·시계를 덮어 쓴 스냅샷으로 그립니다. 시뮬레이션과 판정에는 닿지 않습니다.
+- 확인: `tests/Replay.test.ts`(클립 범위, 정지 구간 넘지 않기, 링 크기, 재생 속도·이벤트 순서, 건너뛰기). 브라우저(CDP)에서 골을 넣고 재생, 스페이스로 건너뛰기, 킥오프 이어짐을 확인했습니다.
+
 ### 배포와 버전 관리
 - GitHub: https://github.com/Shawn01ee/five-side (공개). `main`에 합쳐지면 Actions가 테스트·빌드 후 GitHub Pages에 배포합니다.
 - 플레이 링크: https://shawn01ee.github.io/five-side/
@@ -521,7 +529,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 언어: `src/i18n/Language.ts`의 `tr('한글', 'English')`가 문구를 고릅니다. 선택은 localStorage `five-side.language`에 저장하고, 바꾸면 페이지를 다시 읽습니다. 새 문구는 `tr`로 감싸 두 언어를 함께 넣습니다.
 
-`npm run test` — **44개 파일, 305개 테스트 통과(1개는 자기 대결용으로 건너뜀)**.
+`npm run test` — **45개 파일, 311개 테스트 통과(1개는 자기 대결용으로 건너뜀)**.
 
 | 파일 | 다루는 내용 |
 |---|---|
@@ -572,6 +580,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 - 모바일은 헤드리스 Chrome의 터치 에뮬레이션으로만 확인했습니다(실기기 미확인). 저사양 휴대폰에서는 그래픽 품질을 낮춰야 할 수 있습니다.
 - 다리 IK는 앞뒤 평면만 다룹니다(옆으로 벗어난 공은 발이 약간 빗나가 보일 수 있음). 슬라이딩·다이브·태클은 아직 IK가 없습니다.
 - 골키퍼를 수비 중에 수동으로 고르는 키는 없습니다(공을 잡았을 때와 골 클리어런스 때만 조작).
+- 골 리플레이는 직접 손으로 한 경기에서 느낌을 확인하지 못했습니다(브라우저 시나리오로 강제로 넣은 골만 확인). 휴대폰 세로·가로 화면 배치, 영어 화면, 저사양 기기 프레임은 미확인입니다.
 - Safari 미확인. 번들 약 770 KB(gzip 211 KB), 대부분 three.js.
 
 ## 7. 다음 작업 (권장 순서)
