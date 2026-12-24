@@ -47,7 +47,11 @@ export class BallControlSystem {
       if (d > 0.05 && this.movingAway(p, dx, dz, d)) continue;
       const aerial = by > this.cfg.maxReceiveHeight;
       if (!aerial || by <= this.cfg.maxAerialHeight) {
-        const radius = this.receiveRadius(p) * (aerial ? this.cfg.aerialRadiusFactor : 1) + (intended ? 0.15 : 0);
+        let radius = this.receiveRadius(p) * (aerial ? this.cfg.aerialRadiusFactor : 1) + (intended ? 0.15 : 0);
+        // A shot struck by the other side: he blocks it with his body or a leg in the line, not from a metre away.
+        if (possession.state === 'shot' && p.side !== possession.lastTouchSide && !p.isGoalkeeper) {
+          radius = Math.min(radius, this.cfg.shotBlockRadius + this.cfg.shotBlockDefending * p.attributes.defending01);
+        }
         if (d < radius) {
           this.contenders.push(p);
           const score = d - (intended ? 0.25 : 0);

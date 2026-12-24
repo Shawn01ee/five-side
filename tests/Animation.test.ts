@@ -92,6 +92,34 @@ describe('Aerial kick poses', () => {
     expect(v.rig.hips.position.y).toBeGreaterThan(0.85);
   });
 
+  it('meets a header with the head: crouching to a low ball, springing up to a high one', () => {
+    const headY = (ballY: number): { head: number; hips: number } => {
+      const v = makeView();
+      const s = createMatchSnapshot(1);
+      const p = s.players[0]!;
+      p.action = 'kick';
+      p.kickKind = 'header';
+      const ball = { x: 0.35, y: ballY, z: 0 };
+      // The strike is released at the end of the 0.05 s windup: that is the moment of contact.
+      for (let i = 0; i <= 12; i++) {
+        p.actionProgress = i / 12;
+        v.update(s, s, 1, 0.02, ball);
+      }
+      v.rig.root.updateMatrixWorld(true);
+      return { head: v.rig.head.getWorldPosition(new Vector3()).y, hips: v.rig.hips.position.y };
+    };
+    const chest = headY(1.3);
+    const level = headY(1.65);
+    const high = headY(2.05);
+    // The head is brought to the ball at each height (it used to stay at about 1.7 m, so a chest-high ball was "headed" with the chest).
+    expect(Math.abs(chest.head - 1.3)).toBeLessThan(0.3);
+    expect(Math.abs(level.head - 1.65)).toBeLessThan(0.3);
+    expect(Math.abs(high.head - 2.05)).toBeLessThan(0.3);
+    expect(chest.head).toBeLessThan(level.head - 0.15);
+    expect(high.head).toBeGreaterThan(level.head + 0.1);
+    expect(high.hips).toBeGreaterThan(chest.hips);
+  });
+
   it('opens the striking leg sideways on a side volley', () => {
     const v = makeView();
     const s = createMatchSnapshot(1);
