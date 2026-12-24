@@ -535,13 +535,15 @@ export class Game {
   // ---------------------------------------------------------------------------
 
   private step(dt: number): void {
+    // The replay freezes the match; nothing may advance it, whoever calls (the loop is gated too).
+    if (this.mode === 'replay') return;
     if (this.mode === 'playing') this.deps.input.beginStep();
     copyMatchSnapshot(this.runtime.coordinator.snapshot, this.previous);
     this.runtime.coordinator.step(dt);
     if (this.mode === 'playing') this.tutorial?.afterStep(dt);
     if (this.mode === 'playing' && !this.tutorial && this.settings.goalReplay) this.recordReplay();
     // The attract match behind the menus loops forever.
-    const front = this.mode !== 'playing' && this.mode !== 'replay' && this.mode !== 'paused' && this.mode !== 'results';
+    const front = this.mode !== 'playing' && this.mode !== 'paused' && this.mode !== 'results';
     if (front && this.runtime.coordinator.match.phase === 'fullTime') this.runtime.coordinator.restartMatch();
   }
 
