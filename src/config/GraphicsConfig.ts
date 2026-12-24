@@ -23,6 +23,8 @@ export interface GraphicsSettings {
   volume: number;
   /** Camera shake on hard shots, posts and goals. */
   screenShake: boolean;
+  /** Show the goal again (slow motion on the shot) before the restart; skippable. */
+  goalReplay: boolean;
 }
 
 /**
@@ -64,6 +66,7 @@ export const defaultGraphicsSettings = (touchDevice = false): GraphicsSettings =
   quality: touchDevice ? 'low' : 'high',
   volume: 0.7,
   screenShake: true,
+  goalReplay: true,
 });
 
 export const GraphicsLimits = {

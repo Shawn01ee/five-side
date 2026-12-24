@@ -10,7 +10,10 @@ import { QualityPresets, RenderModes, defaultGraphicsSettings, type GraphicsSett
 import { copyMatchSnapshot, createMatchSnapshot, type MatchSnapshot, type MatchSnapshotState } from '../domain/models/MatchSnapshot';
 import type { InputManager, SystemCommand } from '../infrastructure/InputManager';
 import { browserStore, type IRosterRepository, type Rosters } from '../infrastructure/LocalRosterRepository';
+import { EventBus } from '../domain/events/EventBus';
 import { MatchHUD } from '../presentation/MatchHUD';
+import { ReplayOverlay } from '../presentation/ReplayOverlay';
+import { ReplayPlayer, ReplayRecorder, type ReplayClip, type ReplayEvent } from './Replay';
 import { TutorialHUD } from '../presentation/TutorialHUD';
 import { TutorialDirector } from './Tutorial';
 import {
@@ -35,7 +38,7 @@ import { GameLoop } from './GameLoop';
 import { createMatch, type MatchRuntime } from './MatchFactory';
 import { tr } from '../i18n/Language';
 
-type Mode = 'title' | 'menu' | 'setup' | 'teams' | 'settings' | 'howto' | 'prologue' | 'playing' | 'paused' | 'results';
+type Mode = 'title' | 'menu' | 'setup' | 'teams' | 'settings' | 'howto' | 'prologue' | 'playing' | 'replay' | 'paused' | 'results';
 
 /** The same track moves from the front end to the prologue without restarting. */
 const MUSIC_LEVEL = { off: 0, menu: 0.42, story: 1, lesson: 0.6 } as const;
@@ -103,6 +106,12 @@ export class Game {
   private readonly sounds = new SnapshotSoundTracker();
   private readonly cues: SoundCue[] = [];
   private readonly head = { x: 0, y: 0 };
+  /** The last seconds of the match, kept in RAM for the goal replay (never stored). */
+  private recorder: ReplayRecorder;
+  private readonly replayOverlay: ReplayOverlay;
+  /** The goal replay on screen right now, if any. */
+  private replay: { readonly player: ReplayPlayer; readonly bus: EventBus; readonly view: MatchSnapshotState; readonly off: Array<() => void> } | null = null;
+  private readonly replayEvents: ReplayEvent[] = [];
 
   constructor(private readonly deps: GameDependencies) {
     this.settings = { ...(deps.settings ?? defaultGraphicsSettings()) };
@@ -126,10 +135,12 @@ export class Game {
     this.runtime = this.createAttractMatch();
     this.previous = createMatchSnapshot(this.runtime.world.players.length);
     copyMatchSnapshot(this.runtime.coordinator.snapshot, this.previous);
+    this.recorder = new ReplayRecorder(this.runtime.world.players.length);
 
     const ui = deps.uiRoot;
     this.hud = this.createHud();
     this.debug = new DebugOverlay(ui);
+    this.replayOverlay = new ReplayOverlay(ui);
     // Only a first-time player gets the prologue by itself; everyone else goes to the menu.
     this.title = new TitleScreen(ui, () => this.go(this.prologueSeen() ? 'menu' : 'prologue'));
     this.menu = new MainMenu(ui, {
@@ -187,6 +198,7 @@ export class Game {
     this.deps.touch?.dispose();
     this.deps.input.dispose();
     this.hud.dispose();
+    this.replayOverlay.dispose();
     this.deps.renderer.dispose();
   }
 
@@ -276,6 +288,10 @@ export class Game {
   }
 
   private readonly onMenuKey = (e: KeyboardEvent): void => {
+    if (this.mode === 'replay') {
+      if (e.code === 'Enter' && !e.repeat) this.skipReplay();
+      return;
+    }
     if (this.mode === 'playing' && this.tutorial && e.code === 'Enter' && !e.repeat) {
       this.tutorial.skip();
       e.preventDefault();
@@ -330,8 +346,8 @@ export class Game {
       clock: () => this.clockText(),
       locateHead: (id) => this.locateHead(id),
     });
-    hud.visible = this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results';
-    hud.covered = this.mode === 'paused' || this.mode === 'results';
+    hud.visible = this.mode === 'playing' || this.mode === 'replay' || this.mode === 'paused' || this.mode === 'results';
+    hud.covered = this.mode === 'replay' || this.mode === 'paused' || this.mode === 'results';
     hud.bind(this.runtime.coordinator.events);
     return hud;
   }
@@ -410,6 +426,7 @@ export class Game {
     }
     this.runtime.coordinator.restartMatch();
     this.runtime.coordinator.resume();
+    this.recorder.reset();
     copyMatchSnapshot(this.runtime.coordinator.snapshot, this.previous);
     this.finishedAt = -1;
     this.snapCamera = true;
@@ -437,9 +454,9 @@ export class Game {
   private setMode(mode: Mode): void {
     this.mode = mode;
     this.syncPlayState();
-    this.hud.covered = mode === 'paused' || mode === 'results';
+    this.hud.covered = mode === 'replay' || mode === 'paused' || mode === 'results';
     this.tutorialHud.covered = mode !== 'playing';
-    if (mode === 'playing' || mode === 'paused' || mode === 'results') {
+    if (mode === 'playing' || mode === 'replay' || mode === 'paused' || mode === 'results') {
       this.deps.audio?.setMusicLevel(this.tutorial ? MUSIC_LEVEL.lesson : MUSIC_LEVEL.off);
     }
     if (this.deps.touch) this.deps.touch.visible = mode === 'playing';
@@ -453,7 +470,12 @@ export class Game {
       this.deps.renderer.setTeams(next);
     }
     this.runtime.coordinator.stats.dispose();
+    this.endReplay();
     this.runtime = runtime;
+    if (this.recorder.capacity > 0 && runtime.world.players.length !== this.previous.players.length) {
+      this.recorder = new ReplayRecorder(runtime.world.players.length);
+    }
+    this.recorder.reset();
     // A quick match can field other teams than the saved ones: the HUD names, kit colours
     // and the minimap must follow the match that is actually on the pitch.
     if (this.hud && this.hudTeams && (this.hudTeams.home !== next.home || this.hudTeams.away !== next.away)) {
@@ -487,6 +509,13 @@ export class Game {
       events.on('SecondHalfStarted', () => {
         this.snapCamera = true;
       }),
+      // The goal replay shows these again, so it keeps what they looked like.
+      events.on('GoalScored', (e) => this.recorder.markGoal(e.scoringSide, this.runtime.coordinator.snapshot.time)),
+      events.on('GoalScored', (e) => this.recorder.note({ time: this.runtime.coordinator.snapshot.time, type: 'GoalScored', payload: e })),
+      events.on('BallKicked', (e) => this.recorder.note({ time: this.runtime.coordinator.snapshot.time, type: 'BallKicked', payload: e })),
+      events.on('ShotSaved', (e) => this.recorder.note({ time: this.runtime.coordinator.snapshot.time, type: 'ShotSaved', payload: e })),
+      events.on('BallHitPost', (e) => this.recorder.note({ time: this.runtime.coordinator.snapshot.time, type: 'BallHitPost', payload: e })),
+      events.on('NetImpact', (e) => this.recorder.note({ time: this.runtime.coordinator.snapshot.time, type: 'NetImpact', payload: e })),
       events.on('BallKicked', audible('BallKicked')),
       events.on('BallHitPost', audible('BallHitPost')),
       events.on('NetImpact', audible('NetImpact')),
@@ -510,9 +539,80 @@ export class Game {
     copyMatchSnapshot(this.runtime.coordinator.snapshot, this.previous);
     this.runtime.coordinator.step(dt);
     if (this.mode === 'playing') this.tutorial?.afterStep(dt);
+    if (this.mode === 'playing' && !this.tutorial && this.settings.goalReplay) this.recordReplay();
     // The attract match behind the menus loops forever.
-    const front = this.mode !== 'playing' && this.mode !== 'paused' && this.mode !== 'results';
+    const front = this.mode !== 'playing' && this.mode !== 'replay' && this.mode !== 'paused' && this.mode !== 'results';
     if (front && this.runtime.coordinator.match.phase === 'fullTime') this.runtime.coordinator.restartMatch();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Goal replay
+  // ---------------------------------------------------------------------------
+
+  /** Keeps the recent seconds; when the goal celebration is about to end, shows the goal again. */
+  private recordReplay(): void {
+    const c = this.runtime.coordinator;
+    const { match } = c;
+    if (match.phase !== 'goal') {
+      // The clip was shown, skipped or never started: forget the goal and record afresh.
+      if (this.recorder.hasGoal) this.recorder.reset();
+    }
+    this.recorder.sample(c.snapshot);
+    if (match.phase !== 'goal' || match.timeInPhase < match.goalCelebrationTime - 0.02) return;
+    const clip = this.recorder.clip();
+    if (clip) this.startReplay(clip);
+    else this.recorder.reset();
+  }
+
+  private startReplay(clip: ReplayClip): void {
+    const bus = new EventBus();
+    const renderer = this.deps.renderer;
+    renderer.bindEvents(bus);
+    const audio = this.deps.audio;
+    const off: Array<() => void> = [];
+    // The replayed ball is heard again; the crowd roar is the live one.
+    if (audio) {
+      const hear =
+        <K extends 'BallKicked' | 'BallHitPost' | 'NetImpact' | 'ShotSaved'>(name: K) =>
+        (payload: GameEventMap[K]): void => {
+          for (const cue of cuesForEvent({ name, payload } as Parameters<typeof cuesForEvent>[0])) audio.play(cue);
+        };
+      off.push(bus.on('BallKicked', hear('BallKicked')), bus.on('BallHitPost', hear('BallHitPost')), bus.on('NetImpact', hear('NetImpact')), bus.on('ShotSaved', hear('ShotSaved')));
+    }
+    this.replay = { player: new ReplayPlayer(clip), bus, view: createMatchSnapshot(this.runtime.world.players.length), off };
+    this.snapCamera = true;
+    this.replayOverlay.show(() => this.skipReplay());
+    this.setMode('replay');
+  }
+
+  private skipReplay(): void {
+    this.replay?.player.skip();
+  }
+
+  private endReplay(): void {
+    const replay = this.replay;
+    if (!replay) return;
+    for (const off of replay.off) off();
+    this.replay = null;
+    this.deps.renderer.bindEvents(this.runtime.coordinator.events);
+    this.replayOverlay.hide();
+    this.recorder.reset();
+    copyMatchSnapshot(this.runtime.coordinator.snapshot, this.previous);
+    this.snapCamera = true;
+    if (this.mode === 'replay') this.setMode('playing');
+  }
+
+  /** The replayed frames with the live score, fouls and clock, for the scoreboard and minimap. */
+  private replayHudView(replay: NonNullable<Game['replay']>, live: MatchSnapshot): MatchSnapshot {
+    const view = replay.view;
+    copyMatchSnapshot(replay.player.current, view);
+    view.score.home = live.score.home;
+    view.score.away = live.score.away;
+    view.fouls.home = live.fouls.home;
+    view.fouls.away = live.fouls.away;
+    view.half = live.half;
+    view.clockSeconds = live.clockSeconds;
+    return view;
   }
 
   private render(alpha: number, frameSeconds: number): void {
@@ -522,6 +622,22 @@ export class Game {
       this.frameMs += (frameSeconds * 1000 - this.frameMs) * 0.05;
     }
     const snapshot = this.runtime.coordinator.snapshot;
+    const replay = this.replay;
+    if (replay) {
+      const p = replay.player;
+      p.advance(frameSeconds);
+      this.replayEvents.length = 0;
+      p.takeEvents(this.replayEvents);
+      for (const e of this.replayEvents) replay.bus.publish(e.type, e.payload as never);
+      replay.bus.flush();
+      this.deps.renderer.render(p.previous, p.current, p.alpha, frameSeconds, this.snapCamera);
+      this.snapCamera = false;
+      this.replayOverlay.setProgress(p.progress);
+      this.hud.update(this.replayHudView(replay, snapshot), frameSeconds);
+      this.updateAudio(snapshot);
+      if (p.done) this.endReplay();
+      return;
+    }
     this.deps.renderer.render(this.previous, snapshot, alpha, frameSeconds, this.snapCamera);
     this.snapCamera = false;
     if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results') this.hud.update(snapshot, frameSeconds);
@@ -645,7 +761,7 @@ export class Game {
     const audio = this.deps.audio;
     if (!audio) return;
     if (this.mode !== 'playing') {
-      audio.setCrowd(this.mode === 'paused' ? 0.02 : 0.1);
+      audio.setCrowd(this.mode === 'paused' ? 0.02 : this.mode === 'replay' ? 0.4 : 0.1);
       return;
     }
     this.cues.length = 0;
@@ -661,7 +777,8 @@ export class Game {
         this.deps.audio?.setMuted(!this.deps.audio.muted);
         break;
       case 'pause':
-        if (this.mode === 'playing') this.pause();
+        if (this.mode === 'replay') this.skipReplay();
+        else if (this.mode === 'playing') this.pause();
         break;
       case 'camera':
         if (this.mode !== 'playing') return;
@@ -685,6 +802,7 @@ export class Game {
         break;
       }
       case 'confirm':
+        if (this.mode === 'replay') this.skipReplay();
         break;
     }
   }
@@ -695,7 +813,7 @@ export class Game {
     const rotate = this.mode === 'playing' && !!touch && win.innerHeight >= win.innerWidth;
     if (rotate) touch.releaseAll();
     input.enabled = this.mode === 'playing' && !rotate;
-    this.loop.simulating = this.mode !== 'paused' && !rotate;
+    this.loop.simulating = this.mode !== 'paused' && this.mode !== 'replay' && !rotate;
   }
 
   private readonly onResize = (): void => {

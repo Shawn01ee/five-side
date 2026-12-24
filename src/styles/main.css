@@ -3131,3 +3131,95 @@ details.howto summary {
   0% { opacity: 1; }
   100% { opacity: 0; }
 }
+
+/* Goal replay: a tag, a progress bar and the skip hint over the replayed pitch. */
+.replay-ov {
+  position: absolute;
+  inset: 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  z-index: 5;
+}
+.rp-tag {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px 6px 14px;
+  background: rgba(9, 16, 19, 0.82);
+  border-right: 5px solid var(--coral);
+  color: var(--chalk);
+  font: 700 clamp(18px, 2.6vw, 28px) var(--display);
+  letter-spacing: 0.14em;
+  animation: rp-tag-in 0.3s 0.1s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+.rp-dot {
+  width: 12px;
+  height: 12px;
+  background: var(--coral);
+  animation: rp-blink 0.9s steps(2, jump-none) infinite;
+}
+.rp-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 5px;
+  background: rgba(9, 16, 19, 0.6);
+}
+.rp-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--coral);
+}
+.rp-skip {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  background: rgba(9, 16, 19, 0.78);
+  color: var(--chalk);
+  font: 400 16px var(--hangul);
+}
+.rp-skip kbd {
+  padding: 2px 8px;
+  border: 2px solid var(--mute);
+  color: var(--ball);
+  font: 700 14px var(--display);
+}
+.touch-device .rp-skip kbd {
+  display: none;
+}
+.rp-wipe {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  animation: rp-wipe 0.4s ease-out both;
+}
+@keyframes rp-wipe {
+  0% { opacity: 0.9; }
+  100% { opacity: 0; }
+}
+@keyframes rp-tag-in {
+  0% { transform: translateX(120%); }
+  100% { transform: translateX(0); }
+}
+@keyframes rp-blink {
+  0% { opacity: 1; }
+  100% { opacity: 0.15; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-wipe,
+  .rp-tag,
+  .rp-dot {
+    animation: none !important;
+  }
+}

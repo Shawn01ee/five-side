@@ -486,6 +486,7 @@ export class SettingsPanel {
   private readonly camera: HTMLSelectElement;
   private readonly mode: HTMLSelectElement;
   private readonly look: HTMLSelectElement;
+  private readonly replay: HTMLSelectElement;
 
   /**
    * What players need up front (camera, graphics, sound, shake); the pixel-art tuning
@@ -526,6 +527,7 @@ export class SettingsPanel {
     );
     this.range(root, tr('소리', 'Sound'), 0, 1, 0.05, initial.volume, (v) => this.change({ volume: v }));
     this.select(root, tr('화면 흔들림', 'Screen shake'), [['on', tr('켬', 'On')], ['off', tr('끔', 'Off')]], initial.screenShake ? 'on' : 'off', (v) => this.change({ screenShake: v === 'on' }));
+    this.replay = this.select(root, tr('골 리플레이', 'Goal replay'), [['on', tr('켬', 'On')], ['off', tr('끔', 'Off')]], initial.goalReplay ? 'on' : 'off', (v) => this.change({ goalReplay: v === 'on' }));
     // Switching reloads the page, so it is only offered outside a match.
     if (withLanguage) this.select(root, 'LANGUAGE / 언어', [['ko', '한국어'], ['en', 'English']], getLanguage(), (v) => setLanguage(v as LanguageId));
 
@@ -552,6 +554,7 @@ export class SettingsPanel {
     this.mode.value = settings.renderMode;
     this.look.value = lookOf(settings.renderMode);
     this.camera.value = camera;
+    this.replay.value = settings.goalReplay ? 'on' : 'off';
   }
 
   private change(patch: Partial<GraphicsSettings>): void {
