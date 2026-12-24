@@ -23,10 +23,14 @@ const recordGoal = (before: number, seed = 2): { clip: ReplayClip | null; record
   };
   // Get to open play first (kick-off), then let the CPUs play.
   for (let i = 0; i < before / DT; i++) step();
+  // The ball must be live for a goal to count (a restart may be in progress after the CPUs' play).
+  for (let i = 0; i < 20 / DT && coordinator.match.phase !== 'inPlay'; i++) step();
   const home = world.player(2);
   const awayKeeper = world.away.getPlayers().find((p) => p.isGoalkeeper)!;
   const dir = world.home.attackDirection;
   awayKeeper.placeAt(0, 8, 0);
+  // Nobody between the shot and the goal: the test is about the replay, not about the defence.
+  for (const p of world.away.getPlayers()) if (!p.isGoalkeeper) p.placeAt(-dir * 8, -6 + p.id, 0);
   world.possession.recordTouch(home.id, 'home');
   world.ball.placeAt(dir * (world.pitch.halfLength - 0.6), 0);
   world.ball.kick({ x: dir * 18, y: 0.4, z: 0 } as never);

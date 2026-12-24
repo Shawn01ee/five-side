@@ -410,7 +410,14 @@ export const GameplayConfig = {
    */
   /** How a supporting player scores a spot to move to (see TeamTactics.supportSpot). */
   support: { open: 1, lane: 1.3, passDistance: 0.6, idealPass: 8, crowd: 0.8, pull: 0.35, progress: 0.3, threat: 0 },
-  offBall: { blockedLane: 0.4, markedDistance: 1.8, searchScale: 2.1, shiftEvery: 1.6, minShift: 2.6, idleFactor: 0.5 },
+  offBall: {
+    blockedLane: 0.4,
+    markedDistance: 1.8,
+    searchScale: 2.1,
+    shiftEvery: 1.6,
+    minShift: 2.6,
+    idleFactor: 0.5,
+  },
 
   ai: {
     decisionInterval: 0.1,
@@ -443,6 +450,25 @@ export const GameplayConfig = {
     /** Draw and release: a defender closing in within this range makes an open pass more attractive by `releaseBonus`. */
     releaseRange: 3.6,
     releaseBonus: 0.1,
+    /**
+     * Draw and release, the full version: when a second defender has come at the carrier
+     * (two within `drawRange`), the space he left is somewhere on the pitch. A teammate who is
+     * free there (no opponent within `drawFree`, lane risk under `drawMaxRisk`, not behind the
+     * carrier by more than `drawBack`) gets the ball, worth `drawBonus` on top of the pass.
+     * 0 = off.
+     */
+    drawBonus: 0,
+    drawRange: 4.5,
+    drawFree: 3.2,
+    drawMaxRisk: 0.4,
+    drawBack: 3,
+    /**
+     * Marking away from the danger zone: stand this much (0..1) of the way onto the line
+     * between the man and the ball (denying the pass) instead of goal-side of him. 0 = off. 0.6 beat 0 in self-play together with weakTuck (see DEVELOPMENT.md).
+     */
+    denyLane: 0.6,
+    /** Weak side: a marker whose man is more than 7 m (lateral) from the ball tucks this share of the excess toward the ball. 0 = off. */
+    weakTuck: 0.8,
   },
 
   match: {

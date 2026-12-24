@@ -1,17 +1,18 @@
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { ControllerContext, ControllerKind, IPlayerController } from '../../domain/interfaces/IPlayerController';
 import type { IRandom } from '../../domain/math/SeededRandom';
-import { Vec2, lerp } from '../../domain/math/Vec';
+import { Vec2, clamp, lerp } from '../../domain/math/Vec';
 import { createMatchSnapshot, type MatchSnapshot, type MatchSnapshotState, type PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import type { PlayerAttributes } from '../../domain/models/PlayerAttributes';
 import { PlayerCommand, type ShotStyle, type SkillMove } from '../../domain/models/PlayerCommand';
-import type { PlayerId } from '../../domain/models/Types';
+import { otherSide, type AttackDirection, type PlayerId } from '../../domain/models/Types';
 import { arrive } from '../movement/SteeringBehaviour';
-import { findInterception } from '../physics/SpatialQueries';
+import { evaluatePassOptions } from '../actions/PassingSystem';
+import { findInterception, nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
 import { perceivedView } from '../ai/Perception';
 import type { ITacticalBoard } from '../ai/TeamTactics';
-import { carrierPressure, evaluateDribble, evaluatePasses, evaluateShot } from '../ai/UtilityAI';
+import { carrierPressure, evaluateDribble, evaluatePasses, evaluateShot, type PassOption } from '../ai/UtilityAI';
 
 export type AiTuning = { readonly [K in keyof typeof GameplayConfig.ai]: number };
 
@@ -146,12 +147,15 @@ export class AIController implements IPlayerController {
     if (tick) {
       this.nextDecision = time + this.cfg.decisionInterval * (0.85 + 0.3 * this.params.rng.next());
       const shot = evaluateShot(s, self, dir, pitch, attrs, this.cfg.shootRange);
-      const pass = evaluatePasses(s, self, dir, pitch, this.params.board.patternPass?.(self.id));
+      let pass = evaluatePasses(s, self, dir, pitch, this.params.board.patternPass?.(self.id));
       const dribble = evaluateDribble(s, self, dir, pitch, attrs);
       const committed = time < this.committedUntil && pressure < 0.7;
 
       // Draw and release: with a defender closing in, an open pass now beats waiting to be tackled.
       const release = this.defenderClosing(s, self) && pass && pass.plan.risk < 0.45 ? this.cfg.releaseBonus : 0;
+      // A second defender has committed: the teammate he left free is the target.
+      const freed = this.cfg.drawBonus > 0 ? this.releaseOption(s, self, dir, pitch) : null;
+      if (freed && (!pass || freed.utility > pass.utility)) pass = freed;
       const passUtility = pass && pass.plan.risk < 0.62 ? pass.utility + pressure * 0.45 + release : -Infinity;
       const dribbleUtility = dribble.utility - pressure * 0.5 + (committed ? 0.15 : 0);
       const shotUtility = shot.utility;
@@ -184,6 +188,37 @@ export class AIController implements IPlayerController {
       const space = this.freeAhead(s, self);
       cmd.speedTier = space > 4 && self.stamina > 0.35 ? 'sprint' : 'jog';
     }
+  }
+
+  /**
+   * Two defenders within reach of the carrier means one of them left his own job. If a
+   * teammate is now free (nobody near him, a clear lane, not far behind the ball), that is
+   * the pass: along the ground, and worth `drawBonus` over an ordinary one.
+   */
+  private releaseOption(s: MatchSnapshot, self: PlayerSnapshot, dir: AttackDirection, pitch: PitchGeometry): PassOption | null {
+    const cfg = this.cfg;
+    const opponents = s.players.filter((o) => o.side !== self.side && !o.isGoalkeeper && !o.sentOff);
+    let near = 0;
+    for (const o of opponents) if (Math.hypot(o.x - self.x, o.z - self.z) < cfg.drawRange) near++;
+    if (near < 2) return null;
+    let pick: { id: number; score: number } | null = null;
+    for (const m of s.players) {
+      if (m.side !== self.side || m.id === self.id || m.isGoalkeeper || m.sentOff) continue;
+      const d = Math.hypot(m.x - self.x, m.z - self.z);
+      if (d < 3 || d > 16 || (m.x - self.x) * dir < -cfg.drawBack) continue;
+      const free = nearestOpponentDistance(opponents, m.x, m.z, otherSide(self.side));
+      if (free < cfg.drawFree) continue;
+      if (passLaneRisk(self, m, 11, opponents, false) >= cfg.drawMaxRisk) continue;
+      const score = free + 0.12 * (m.x - self.x) * dir;
+      if (!pick || score > pick.score) pick = { id: m.id, score };
+    }
+    if (!pick) return null;
+    const plan = evaluatePassOptions({
+      snapshot: s, passer: self, aim: null, style: 'ground', attackDirection: dir,
+      halfLength: pitch.halfLength, halfWidth: pitch.halfWidth, onlyId: pick.id,
+    });
+    if (!plan || plan.risk >= cfg.drawMaxRisk + 0.1) return null;
+    return { utility: clamp((plan.utility - 1.0) / 2.6, -1, 1.4) + cfg.drawBonus, style: 'ground', plan, targetId: pick.id };
   }
 
   /** An opponent within release range, coming at the carrier. */
