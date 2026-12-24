@@ -1,0 +1,48 @@
+name: Update training results
+
+on:
+  push:
+    branches: [training-results]
+    paths:
+      - 'src/**'
+      - 'training/**'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - '.github/workflows/training-results.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: training-results-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    if: github.ref_name == 'training-results'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Measure paired shots
+        run: |
+          npm exec -- vite build --ssr training/shot-engine.ts --outDir training/.engine
+          node training/shot-check.mjs
+      - name: Commit the README
+        run: |
+          if git diff --quiet -- training/README.md; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- training/README.md
+          git commit -m "Update FIVE SIDE shot experiment results"
+          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
