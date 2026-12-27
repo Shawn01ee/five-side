@@ -78,6 +78,7 @@ export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, m
   out.ball.vy = b.velocity.y;
   out.ball.vz = b.velocity.z;
   out.ball.grounded = b.grounded;
+  out.ball.wet = b.wet;
 
   const ps = out.possession;
   ps.state = possession.state;

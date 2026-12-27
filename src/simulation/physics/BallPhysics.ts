@@ -1,4 +1,5 @@
 import { PhysicsConfig } from '../../config/PhysicsConfig';
+import { DRY_SURFACE, surfaceOf, type RollSurface } from '../../config/WeatherConfig';
 import type { Ball } from '../../domain/entities/Ball';
 import { Vec3, clamp, type ReadonlyVec3 } from '../../domain/math/Vec';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
@@ -55,6 +56,7 @@ export class BallPhysics {
   private readonly w = new Vec3();
   private readonly prev = new Vec3();
   private grounded = true;
+  private surface: RollSurface = DRY_SURFACE;
   private readonly bars: FrameBar[] = [];
   private readonly panels: NetPanel[] = [];
 
@@ -71,6 +73,7 @@ export class BallPhysics {
     this.p.copy(ball.position);
     this.v.copy(ball.velocity);
     this.w.copy(ball.spin);
+    this.surface = surfaceOf(ball);
     this.grounded = ball.grounded && this.p.y <= ball.radius + 1e-3 && this.v.y <= 0.05;
 
     const travel = this.v.length() * dt;
@@ -92,7 +95,7 @@ export class BallPhysics {
       // Rolling: constant resistance plus linear damping, no vertical motion.
       const speed = Math.hypot(v.x, v.z);
       if (speed > 0) {
-        let next = speed - (cfg.rollingDeceleration + cfg.rollingDamping * speed) * h;
+        let next = speed - (this.surface.rollingDeceleration + this.surface.rollingDamping * speed) * h;
         if (next < cfg.stopSpeed) next = 0;
         const s = next / speed;
         v.x *= s;
@@ -128,9 +131,9 @@ export class BallPhysics {
         p.y = r;
         const impact = -v.y;
         if (impact > cfg.settleSpeed) {
-          v.y = impact * cfg.bounceRestitution;
-          v.x *= 1 - cfg.bounceFriction;
-          v.z *= 1 - cfg.bounceFriction;
+          v.y = impact * this.surface.bounceRestitution;
+          v.x *= 1 - this.surface.bounceFriction;
+          v.z *= 1 - this.surface.bounceFriction;
           contacts.push({ type: 'bounce', speed: impact, x: p.x, y: p.y, z: p.z, goalSign: 0 });
         } else {
           v.y = 0;

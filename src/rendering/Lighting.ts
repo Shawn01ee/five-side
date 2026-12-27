@@ -1,6 +1,7 @@
 import { Color, DirectionalLight, HemisphereLight, SpotLight, type Scene } from 'three';
 import { QualityPresets, type QualityPresetId } from '../config/GraphicsConfig';
 import type { PitchGeometry } from '../domain/models/PitchGeometry';
+import type { Weather } from '../config/WeatherConfig';
 
 export type Session = 'day' | 'night';
 
@@ -19,6 +20,12 @@ const LOOKS: Readonly<Record<Session, SessionLook>> = {
   day: { sun: 0xfff0d6, sunIntensity: 2.6, sunPosition: [-22, 34, 26], sky: 0xd6ecff, ground: 0x5d6b3c, fill: 1.25, floods: 0 },
   // Floodlit night: four towers light the pitch, a cool moon and a dark teal sky do the rest.
   night: { sun: 0x9fb4ff, sunIntensity: 0.28, sunPosition: [18, 40, -14], sky: 0x2c4660, ground: 0x0b1416, fill: 0.55, floods: 520 },
+};
+
+/** Under rain clouds: no crisp sun by day, slightly dimmed floodlights through the rain by night. */
+const RAIN_LOOKS: Readonly<Record<Session, SessionLook>> = {
+  day: { sun: 0xf0f2f2, sunIntensity: 1.6, sunPosition: [-14, 30, 28], sky: 0xe6eaec, ground: 0x7a8072, fill: 2.3, floods: 0 },
+  night: { ...LOOKS.night, sunIntensity: 0.2, fill: 0.6, floods: 460 },
 };
 
 /**
@@ -71,9 +78,9 @@ export class Lighting {
     return this.session;
   }
 
-  setSession(session: Session): void {
+  setSession(session: Session, weather: Weather = 'clear'): void {
     this.session = session;
-    const look = LOOKS[session];
+    const look = (weather === 'rain' ? RAIN_LOOKS : LOOKS)[session];
     this.sun.color.set(look.sun);
     this.sun.intensity = look.sunIntensity;
     this.sun.position.set(...look.sunPosition);

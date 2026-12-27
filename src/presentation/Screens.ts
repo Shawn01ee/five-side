@@ -7,6 +7,7 @@ import type { TeamSetup } from '../domain/models/TeamSetup';
 import type { TeamSide } from '../domain/models/Types';
 import { ROLE_NAMES } from '../domain/rules/RosterRules';
 import type { SideStats } from '../application/MatchStats';
+import type { Weather } from '../config/WeatherConfig';
 import { el, hex, readableHex } from './dom';
 import type { TouchSettings } from './TouchSettings';
 import { LineupPicker } from './LineupPicker';
@@ -331,6 +332,7 @@ export interface MatchChoice {
   readonly humanSide: TeamSide;
   readonly halfMinutes: number;
   readonly session: Session;
+  readonly weather: Weather;
   readonly difficulty: DifficultyId;
 }
 
@@ -451,6 +453,7 @@ export class SetupScreen extends Screen {
       level,
       seg('HALF LENGTH', [[2, '2 MIN'], [3, '3 MIN'], [5, '5 MIN']] as const, this.choice.halfMinutes, (v) => this.update({ halfMinutes: v })),
       seg('SESSION', [['night', 'NIGHT'], ['day', 'DAY']] as const, this.choice.session, (v) => this.update({ session: v })),
+      seg('WEATHER', [['clear', 'CLEAR'], ['rain', 'RAIN']] as const, this.choice.weather, (v) => this.update({ weather: v })),
     );
     const acts = el('div', 'su-acts');
     acts.append(

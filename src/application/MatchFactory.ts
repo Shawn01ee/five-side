@@ -1,6 +1,7 @@
 import { DEFAULT_DIFFICULTY, Difficulty, type DifficultyId } from '../config/DifficultyConfig';
 import { GameplayConfig } from '../config/GameplayConfig';
 import { PhysicsConfig } from '../config/PhysicsConfig';
+import { movementFor, type Weather } from '../config/WeatherConfig';
 import { Ball } from '../domain/entities/Ball';
 import { Match, type MatchTiming } from '../domain/entities/Match';
 import { Player } from '../domain/entities/Player';
@@ -60,6 +61,8 @@ export interface MatchOptions {
   readonly halfDurationSeconds?: number;
   /** A match that is level after the second half goes to extra time (two shorter halves). Off for tests and self-play. */
   readonly extraTime?: boolean;
+  /** Rain: a skidding ball and slippery footing, the same for both teams. Default clear. */
+  readonly weather?: Weather;
   /** How sharp the CPU side is (default semi-pro: as tuned). */
   readonly difficulty?: DifficultyId;
   /** The side the difficulty applies to; by default the one the user does not control. */
@@ -154,7 +157,8 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
 
   const playerCount = options.home.players.length + options.away.players.length;
   const possession = new PossessionManager(events, playerCount);
-  const ball = new Ball(PhysicsConfig.ball.radius);
+  const weather = options.weather ?? 'clear';
+  const ball = new Ball(PhysicsConfig.ball.radius, weather === 'rain');
   const world = new SimulationWorld(pitch, ball, teams.home, teams.away, possession, physicsRng, events, {
     cpuSide,
     cpuAccuracy: profile.cpuAccuracy,
@@ -174,7 +178,7 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
     events,
     rules: new FutsalRules(pitch),
     ballPhysics: new BallPhysics(pitch),
-    movement: new MovementSystem(pitch),
+    movement: new MovementSystem(pitch, movementFor(weather)),
     dribbling,
     ballControl: new BallControlSystem(world, dribbling),
     tackling: new TacklingSystem(world, undefined, dribbling),

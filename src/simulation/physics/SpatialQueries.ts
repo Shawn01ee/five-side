@@ -1,4 +1,5 @@
 import { PhysicsConfig } from '../../config/PhysicsConfig';
+import { surfaceOf } from '../../config/WeatherConfig';
 import { Vec2, clamp, pointSegmentDistance, wrapAngle, type ReadonlyVec2 } from '../../domain/math/Vec';
 import type { BallSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import type { TeamSide } from '../../domain/models/Types';
@@ -28,14 +29,14 @@ export const predictBallPosition = (ball: BallSnapshot, t: number, out: Vec2): V
   const dx = ball.vx / hs;
   const dz = ball.vz / hs;
   if (isRolling(ball)) {
-    const d = rollingDistanceAt(hs, t);
+    const d = rollingDistanceAt(hs, t, surfaceOf(ball));
     return out.set(ball.x + dx * d, ball.z + dz * d);
   }
   const land = ballLandingTime(ball);
   const airFactor = 0.92; // drag over a typical flight
   if (t <= land) return out.set(ball.x + ball.vx * t * airFactor, ball.z + ball.vz * t * airFactor);
   const airDist = hs * land * airFactor;
-  const rollDist = rollingDistanceAt(hs * 0.7, t - land);
+  const rollDist = rollingDistanceAt(hs * 0.7, t - land, surfaceOf(ball));
   return out.set(ball.x + dx * (airDist + rollDist), ball.z + dz * (airDist + rollDist));
 };
 

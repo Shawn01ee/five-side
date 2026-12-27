@@ -48,6 +48,8 @@ export interface BallSnapshotState {
   vy: number;
   vz: number;
   grounded: boolean;
+  /** The court is wet: whoever predicts the ball must expect it to run on. */
+  wet?: boolean;
 }
 
 export interface PossessionSnapshotState {

@@ -19,6 +19,7 @@ import {
 import { GraphicsLimits, QualityPresets, RenderModes, type GraphicsSettings } from '../config/GraphicsConfig';
 import type { IRenderPipeline } from './IRenderPipeline';
 import type { Session } from './Lighting';
+import type { Weather } from '../config/WeatherConfig';
 import { buildPaletteData, PALETTE_SIZE } from './shaders/Palette';
 import { PixelQuantizeShader, PixelUpscaleShader } from './shaders/PixelShader';
 
@@ -125,11 +126,12 @@ export class PixelRenderPipeline implements IRenderPipeline {
   }
 
   /** Sky colours (linear) and night details for the post pass. */
-  setSession(session: Session): void {
+  setSession(session: Session, weather: Weather = 'clear'): void {
+    const rain = weather === 'rain';
     const u = this.quantizeMaterial.uniforms;
     u.uNight!.value = session === 'night' ? 1 : 0;
-    (u.uSkyTop!.value as Color).set(session === 'night' ? 0x0a1418 : 0x5c95c9);
-    (u.uSkyBottom!.value as Color).set(session === 'night' ? 0x1b3640 : 0xbfe0f5);
+    (u.uSkyTop!.value as Color).set(session === 'night' ? 0x0a1418 : rain ? 0x66747f : 0x5c95c9);
+    (u.uSkyBottom!.value as Color).set(session === 'night' ? 0x1b3640 : rain ? 0xa3afb6 : 0xbfe0f5);
   }
 
   applySettings(settings: GraphicsSettings): void {

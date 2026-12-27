@@ -6,6 +6,8 @@ export interface IGameAudio {
   play(cue: SoundCue): void;
   /** Crowd hum level, 0–1 (eased internally). */
   setCrowd(tension: number): void;
+  /** Rain on the court and the roof, 0 (dry) to 1. */
+  setRain(level: number): void;
   setVolume(volume: number): void;
   setMuted(muted: boolean): void;
   /** Background music loudness 0–1. Zero fades it out and stops it. */
@@ -30,6 +32,8 @@ export class AudioManager implements IGameAudio {
   private master: GainNode | null = null;
   private crowdGain: GainNode | null = null;
   private crowdFilter: BiquadFilterNode | null = null;
+  private rainGain: GainNode | null = null;
+  private rainLevel = 0;
   private noise: AudioBuffer | null = null;
   private volume = 0.7;
   private _muted = false;
@@ -97,6 +101,12 @@ export class AudioManager implements IGameAudio {
     const now = ctx.currentTime;
     this.crowdGain.gain.setTargetAtTime(0.025 + 0.11 * this.crowdLevel, now, 0.25);
     this.crowdFilter.frequency.setTargetAtTime(650 + 900 * this.crowdLevel, now, 0.3);
+  }
+
+  setRain(level: number): void {
+    if (level === this.rainLevel) return;
+    this.rainLevel = level;
+    if (this.ctx && this.rainGain) this.rainGain.gain.setTargetAtTime(0.05 * level, this.ctx.currentTime, 0.4);
   }
 
   play(cue: SoundCue): void {
@@ -232,6 +242,19 @@ export class AudioManager implements IGameAudio {
     src.connect(this.crowdFilter).connect(this.crowdGain).connect(this.master);
     src.start();
 
+    // Rain bed: the same noise, only its hiss (high-passed), silent until it rains.
+    const drops = ctx.createBufferSource();
+    drops.buffer = buffer;
+    drops.loop = true;
+    drops.playbackRate.value = 0.83; // out of step with the crowd's loop
+    const hiss = ctx.createBiquadFilter();
+    hiss.type = 'highpass';
+    hiss.frequency.value = 2600;
+    this.rainGain = ctx.createGain();
+    this.rainGain.gain.value = 0.05 * this.rainLevel;
+    drops.connect(hiss).connect(this.rainGain).connect(this.master);
+    drops.start();
+
     // Start the selected music level once the first input has unlocked audio.
     this.music = new MusicPlayer(ctx, this.master, buffer);
     this.music.setLevel(this.musicLevel);
@@ -358,6 +381,7 @@ export class SilentAudio implements IGameAudio {
   muted = false;
   play(): void {}
   setCrowd(): void {}
+  setRain(): void {}
   setVolume(): void {}
   setMuted(muted: boolean): void {
     this.muted = muted;

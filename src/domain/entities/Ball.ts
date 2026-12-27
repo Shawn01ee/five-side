@@ -11,7 +11,8 @@ export class Ball {
   private readonly _spin = new Vec3();
   private _grounded = true;
 
-  constructor(readonly radius: number) {
+  /** `wet`: a rain-soaked court under it (it skids on and bounces lower). */
+  constructor(readonly radius: number, readonly wet = false) {
     this._position.y = radius;
   }
 
