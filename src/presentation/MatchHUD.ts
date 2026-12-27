@@ -238,6 +238,8 @@ export class MatchHUD {
       }),
       events.on('HalfTimeReached', () => this.show({ text: 'HALF TIME', big: true, seconds: 3.5, priority: 3 })),
       events.on('SecondHalfStarted', () => this.show({ text: '2ND HALF', seconds: 1.5, priority: 2 })),
+      events.on('ExtraTimeReached', () => this.show({ text: 'EXTRA TIME', sub: tr('동점 · 연장전', 'Level · extra time'), big: true, seconds: 3.5, priority: 3 })),
+      events.on('ExtraTimeStarted', (e) => this.show({ text: e.half === 3 ? 'EXTRA TIME · 1ST' : 'EXTRA TIME · 2ND', seconds: 1.8, priority: 2 })),
       events.on('MatchFinished', () => this.show({ text: 'FULL TIME', big: true, seconds: 3, priority: 4 })),
       events.on('TechniqueUsed', (e) => {
         if (this.humanSide !== null && this.ctx.playerSides[e.playerId] === this.humanSide) {

@@ -372,6 +372,7 @@ export class Game {
         human: { side: choice.humanSide, input: this.deps.input, directionMapper: this.deps.renderer.broadcast },
         seed: (Date.now() & 0xffffff) | 1,
         halfDurationSeconds: choice.halfMinutes * 60,
+        extraTime: true,
         difficulty: choice.difficulty,
       }),
     );
@@ -497,7 +498,7 @@ export class Game {
     this.sounds.reset();
     // Match sounds only while the user is playing (the menu's background match is quiet).
     const audible =
-      <K extends 'BallKicked' | 'BallHitPost' | 'NetImpact' | 'ShotSaved' | 'TackleWon' | 'FoulCalled' | 'CardShown' | 'GoalScored' | 'KickOffTaken' | 'HalfTimeReached' | 'MatchFinished'>(name: K) =>
+      <K extends 'BallKicked' | 'BallHitPost' | 'NetImpact' | 'ShotSaved' | 'TackleWon' | 'FoulCalled' | 'CardShown' | 'GoalScored' | 'KickOffTaken' | 'HalfTimeReached' | 'ExtraTimeReached' | 'MatchFinished'>(name: K) =>
       (payload: GameEventMap[K]): void => {
         if (this.mode !== 'playing' || !this.deps.audio) return;
         for (const cue of cuesForEvent({ name, payload } as Parameters<typeof cuesForEvent>[0])) this.deps.audio.play(cue);
@@ -507,6 +508,9 @@ export class Game {
         this.finishedAt = this.clock;
       }),
       events.on('SecondHalfStarted', () => {
+        this.snapCamera = true;
+      }),
+      events.on('ExtraTimeStarted', () => {
         this.snapCamera = true;
       }),
       // The goal replay shows these again, so it keeps what they looked like.
@@ -526,6 +530,7 @@ export class Game {
       events.on('GoalScored', audible('GoalScored')),
       events.on('KickOffTaken', audible('KickOffTaken')),
       events.on('HalfTimeReached', audible('HalfTimeReached')),
+      events.on('ExtraTimeReached', audible('ExtraTimeReached')),
       events.on('MatchFinished', audible('MatchFinished')),
     ];
   }
@@ -624,6 +629,9 @@ export class Game {
       this.frameMs += (frameSeconds * 1000 - this.frameMs) * 0.05;
     }
     const snapshot = this.runtime.coordinator.snapshot;
+    // From the final whistle on, the minimap would only sit on the result screen.
+    this.hud.root.classList.toggle('ended', this.finishedAt >= 0 || this.mode === 'results');
+    this.hud.root.classList.toggle('results', this.mode === 'results');
     const replay = this.replay;
     if (replay) {
       const p = replay.player;
@@ -659,6 +667,7 @@ export class Game {
       stats: { home: c.stats.home, away: c.stats.away },
       possession: { home: c.stats.possessionShare('home'), away: c.stats.possessionShare('away') },
       ratings: this.matchRatings(),
+      afterExtraTime: c.match.half > 2,
     });
   }
 
@@ -698,7 +707,9 @@ export class Game {
     const minutes = m.displayMinutes;
     const mm = Math.floor(minutes);
     const ss = Math.floor((minutes - mm) * 60);
-    const half = m.phase === 'halfTime' ? 'HALF TIME' : m.phase === 'fullTime' ? 'FULL TIME' : m.half === 1 ? '1ST HALF' : '2ND HALF';
+    const periods = { 1: '1ST HALF', 2: '2ND HALF', 3: tr('연장 전반', 'EXTRA 1ST'), 4: tr('연장 후반', 'EXTRA 2ND') } as const;
+    // The break after the second half is the one before extra time (a halfTime phase there only occurs when it is level).
+    const half = m.phase === 'halfTime' ? (m.half === 2 ? tr('연장 전', 'EXTRA TIME') : 'HALF TIME') : m.phase === 'fullTime' ? 'FULL TIME' : periods[m.half];
     return { half, time: `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` };
   }
 

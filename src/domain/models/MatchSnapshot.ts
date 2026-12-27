@@ -78,7 +78,7 @@ export interface MatchSnapshotState {
   time: number;
   step: number;
   phase: MatchPhase;
-  half: 1 | 2;
+  half: 1 | 2 | 3 | 4;
   clockSeconds: number;
   players: PlayerSnapshotState[];
   ball: BallSnapshotState;

@@ -610,6 +610,18 @@ export class MatchCoordinator {
         this.setupKickOff(match.restart?.side ?? 'away');
         events.publish('SecondHalfStarted', { score });
         break;
+      case 'extraTimeReached':
+        world.possession.loseControl();
+        events.publish('ExtraTimeReached', { score });
+        break;
+      case 'extraHalfStart':
+        this.sys.discipline.newHalf();
+        world.home.switchEnds();
+        world.away.switchEnds();
+        for (const p of world.players) p.refillStamina();
+        this.setupKickOff(match.restart?.side ?? 'home');
+        events.publish('ExtraTimeStarted', { score, half: match.half === 4 ? 4 : 3 });
+        break;
       case 'fullTimeReached':
         world.possession.loseControl();
         events.publish('MatchFinished', { score });

@@ -67,6 +67,10 @@ export interface GameEventMap {
   KickOffTaken: { readonly side: TeamSide };
   HalfTimeReached: { readonly score: ScoreLine };
   SecondHalfStarted: { readonly score: ScoreLine };
+  /** Level after the second half: extra time is next. */
+  ExtraTimeReached: { readonly score: ScoreLine };
+  /** A half of extra time begins (3 = the first, 4 = the second). */
+  ExtraTimeStarted: { readonly score: ScoreLine; readonly half: 3 | 4 };
   MatchFinished: { readonly score: ScoreLine };
   TechniqueUsed: { readonly playerId: number; readonly technique: Technique };
 }

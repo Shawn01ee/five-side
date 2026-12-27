@@ -21,3 +21,29 @@ export const button = (label: string, onClick: () => void, className = 'menu'): 
 };
 
 export const hex = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
+
+/** WCAG relative luminance of an sRGB colour (0 black, 1 white). */
+const relativeLuminance = (r: number, g: number, b: number): number => {
+  const lin = (v: number): number => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+};
+
+/**
+ * A kit colour as text colour on the dark panels (about #0e1b20): a navy or black kit would vanish,
+ * so a dark colour is lightened (mixed with white) until its contrast with the panel is about 3:1,
+ * the least for large bold text. Colours that already read are returned unchanged.
+ */
+export const readableHex = (color: number, minLuminance = 0.125): string => {
+  let r = (color >> 16) & 255;
+  let g = (color >> 8) & 255;
+  let b = color & 255;
+  for (let i = 0; i < 20 && relativeLuminance(r, g, b) < minLuminance; i++) {
+    r += (255 - r) * 0.1;
+    g += (255 - g) * 0.1;
+    b += (255 - b) * 0.1;
+  }
+  return hex((Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b));
+};
