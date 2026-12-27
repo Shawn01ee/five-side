@@ -2,6 +2,7 @@ import { GameplayConfig } from '../../config/GameplayConfig';
 import type { Player } from '../../domain/entities/Player';
 import { Vec3, clamp } from '../../domain/math/Vec';
 import type { SimulationWorld } from '../SimulationWorld';
+import { keeperHoldPoint } from './KeeperHold';
 
 /**
  * Goalkeeper hands. A save only happens when the keeper's reachable volume (standing
@@ -10,6 +11,7 @@ import type { SimulationWorld } from '../SimulationWorld';
  */
 export class GoalkeeperSaveSystem {
   private readonly v = new Vec3();
+  private readonly hold = { x: 0, y: 0, z: 0 };
 
   constructor(
     private readonly world: SimulationWorld,
@@ -71,7 +73,14 @@ export class GoalkeeperSaveSystem {
 
     if (rng.chance(catchChance)) {
       possession.holdByGoalkeeper(gk.id, gk.side, time);
-      ball.holdAt(gk.position.x + Math.cos(gk.facing) * 0.3, 1.05, gk.position.z + Math.sin(gk.facing) * 0.3);
+      // The ball is where it was caught; it travels to his hands over the next moments (see keeperHoldPoint).
+      const caught = this.world.keeperCatch;
+      caught.x = ball.position.x;
+      caught.y = ball.position.y;
+      caught.z = ball.position.z;
+      caught.at = time;
+      keeperHoldPoint(gk, caught, time, this.hold);
+      ball.holdAt(this.hold.x, this.hold.y, this.hold.z);
       if (wasShot) events.publish('ShotSaved', { goalkeeperId: gk.id, caught: true, speed: rel, diving });
       return;
     }

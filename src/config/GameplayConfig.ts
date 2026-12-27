@@ -316,6 +316,21 @@ export const GameplayConfig = {
     weakFootErrorDeg: 14,
     weakFootPaceLoss: 0.2,
     insidePostMargin: 0.28,
+    /**
+     * No angle, no goal. A shot that crosses the goal line at a shallow angle (rad: the aimed
+     * path against the line; 90 degrees is straight on) is less accurate (up to `narrowErrorDeg`
+     * more) and may be a mishit that flies far off line (`narrowMishitMin`..`narrowMishitMax`
+     * degrees). The chance to strike it true is (1 - narrow)^1.5, with narrow 0 from `narrowAngle` up
+     * and 1 at `narrowAngleMin` or below. Measured before this: a shot at the far post from 1 m off
+     * the goal line and 3.5 m to the side (a crossing angle of 0.25 rad) went in 85-100% of the time
+     * and the keeper could not reach it. Not the angle the goal looks from: a first version used
+     * that and cut a normal mid-range shot's goals by two thirds.
+     */
+    narrowAngle: 0.6,
+    narrowAngleMin: 0.12,
+    narrowErrorDeg: 6,
+    narrowMishitMin: 25,
+    narrowMishitMax: 50,
     lowShotHeight: 0.22,
     highShotHeight: 1.5,
     finesseSpeedFactor: 0.93,

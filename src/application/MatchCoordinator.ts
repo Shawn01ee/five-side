@@ -13,6 +13,7 @@ import type { ActionResolver } from '../simulation/actions/ActionResolver';
 import type { BallControlSystem } from '../simulation/actions/BallControlSystem';
 import type { DribblingSystem } from '../simulation/actions/DribblingSystem';
 import type { GoalkeeperSaveSystem } from '../simulation/actions/GoalkeeperSaveSystem';
+import { keeperHoldPoint } from '../simulation/actions/KeeperHold';
 import type { TackleFoul, TacklingSystem } from '../simulation/actions/TacklingSystem';
 import type { TeamTactics } from '../simulation/ai/TeamTactics';
 import type { DisciplineSystem } from '../simulation/DisciplineSystem';
@@ -80,6 +81,7 @@ export class MatchCoordinator {
   private readonly current: MatchSnapshotState;
   private readonly contacts: BallContact[] = [];
   private readonly previousBall = new Vec3();
+  private readonly holdPoint = { x: 0, y: 0, z: 0 };
   private time = 0;
   private steps = 0;
   private lastTeamInPossession: TeamSide | null = null;
@@ -375,7 +377,8 @@ export class MatchCoordinator {
 
     if (possession.state === 'gkHeld' && possession.ownerId !== null) {
       const gk = world.player(possession.ownerId);
-      ball.holdAt(gk.position.x + Math.cos(gk.facing) * 0.3, 1.0, gk.position.z + Math.sin(gk.facing) * 0.3);
+      keeperHoldPoint(gk, world.keeperCatch, time, this.holdPoint);
+      ball.holdAt(this.holdPoint.x, this.holdPoint.y, this.holdPoint.z);
       return;
     }
     if (possession.state === 'dead') return;

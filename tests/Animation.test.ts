@@ -120,6 +120,27 @@ describe('Aerial kick poses', () => {
     expect(high.hips).toBeGreaterThan(chest.hips);
   });
 
+  it('a keeper meets a ball with his hands: arms up for a high one, a crouch for a low one, the arms closing round it at the chest', () => {
+    const pose = (ballForward: number, ballHeight: number): { arms: number; knee: number; hips: number } => {
+      const v = makeView();
+      const s = createMatchSnapshot(1);
+      const p = s.players[0]!;
+      p.isGoalkeeper = true;
+      p.hasBall = true;
+      s.possession.state = 'gkHeld';
+      // The ball is at (ballForward, ballHeight) in front of him: it is rendered where the simulation put it.
+      for (let i = 0; i < 40; i++) v.update(s, s, 1, 0.02, { x: ballForward, y: ballHeight, z: 0 });
+      return { arms: v.rig.shoulders[0].rotation.z, knee: v.rig.knees[0].rotation.z, hips: v.rig.hips.position.y };
+    };
+    const chest = pose(0.3, 1.0);
+    const high = pose(0.5, 2.0);
+    const low = pose(0.5, 0.2);
+    expect(high.arms).toBeGreaterThan(chest.arms + 0.7);
+    expect(low.arms).toBeLessThan(chest.arms);
+    expect(low.knee).toBeLessThan(chest.knee - 0.4);
+    expect(low.hips).toBeLessThan(chest.hips - 0.1);
+  });
+
   it('opens the striking leg sideways on a side volley', () => {
     const v = makeView();
     const s = createMatchSnapshot(1);
