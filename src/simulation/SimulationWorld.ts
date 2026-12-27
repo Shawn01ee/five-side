@@ -5,6 +5,7 @@ import type { IEventPublisher } from '../domain/events/EventBus';
 import type { IRandom } from '../domain/math/SeededRandom';
 import type { PitchGeometry } from '../domain/models/PitchGeometry';
 import type { AttackDirection, PlayerId, TeamSide } from '../domain/models/Types';
+import { emptyCatchPoint, type CatchPoint } from './actions/KeeperHold';
 import type { PossessionManager } from './actions/PossessionManager';
 
 /**
@@ -22,6 +23,8 @@ const NO_HANDICAP: AimHandicap = { cpuSide: null, cpuAccuracy: 1, humanAccuracy:
 
 export class SimulationWorld {
   readonly players: readonly Player[];
+  /** Where the keeper's last catch was made (the held ball eases from there to his hands). */
+  readonly keeperCatch: CatchPoint = emptyCatchPoint();
 
   constructor(
     readonly pitch: PitchGeometry,

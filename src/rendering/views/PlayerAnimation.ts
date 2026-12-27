@@ -271,6 +271,8 @@ export class PlayerAnimation {
         t.swing[0] = t.swing[1] = 1.15;
         t.elbow[0] = t.elbow[1] = 1.2;
         t.raise[0] = t.raise[1] = 0.1;
+        // A ball just caught is still on its way to the chest: the arms follow it in.
+        this.keeperHands(input, true);
         break;
       case 'gkReady':
         t.thigh[0] = t.thigh[1] = 0.38;
@@ -281,6 +283,8 @@ export class PlayerAnimation {
         t.swing[0] = t.swing[1] = 0.55;
         t.elbow[0] = t.elbow[1] = 0.7;
         t.lift = 0.02 * Math.sin(this.time * 3);
+        // A ball coming in: hands go up to meet it.
+        this.keeperHands(input, false);
         break;
       default:
         this.locomotion(input);
@@ -931,6 +935,34 @@ export class PlayerAnimation {
     t.elbow[0] = t.elbow[1] = 0.3;
   }
 
+  /**
+   * A keeper's arms and legs meet a ball that is close: the arms reach to its height and distance,
+   * a low ball is met crouching and folded forward, a high one springing up. `held` is a ball he
+   * has just caught, still on its way to his chest: he follows it in, the arms closing round it.
+   */
+  private keeperHands(input: AnimationInput, held: boolean): void {
+    const t = this.target;
+    const scale = this.rig.dims.hipHeight / STANDING_HIP;
+    const reach = held
+      ? clamp((Math.hypot(input.ballForward - 0.3, input.ballSide, input.ballHeight - 1.0) - 0.1) / 0.5, 0, 1)
+      : clamp(1 - input.ballDistance / 1.8, 0, 1) * (input.ballHeight < 2.6 ? 1 : 0);
+    if (reach <= 0.001) return;
+    const forward = Math.max(0.15, input.ballForward);
+    // Angle of the arms from hanging down, towards the ball (0 = down, 1.57 = level, 3.14 = overhead).
+    const angle = clamp(Math.atan2(forward, -(input.ballHeight - 1.42 * scale)), 0.3, 2.7);
+    t.swing[0] = t.swing[1] = lerp(t.swing[0]!, angle, reach);
+    t.elbow[0] = t.elbow[1] = lerp(t.elbow[0]!, 0.25, reach);
+    t.raise[0] = t.raise[1] = lerp(t.raise[0]!, 0.15, reach);
+    const low = clamp((0.85 - input.ballHeight) / 0.6, 0, 1) * reach;
+    const high = clamp((input.ballHeight - 1.75) / 0.5, 0, 1) * reach;
+    for (const leg of [0, 1] as const) {
+      t.thigh[leg] = lerp(t.thigh[leg]!, 0.6, low);
+      t.knee[leg] = lerp(lerp(t.knee[leg]!, -1.05, low), -0.7, high);
+    }
+    t.lean += 0.4 * low;
+    t.lift += 0.3 * high * scale;
+  }
+
   private dive(input: AnimationInput): void {
     const t = this.target;
     const side = input.actionSide >= 0 ? 1 : -1;
@@ -961,6 +993,14 @@ export class PlayerAnimation {
     t.thigh[trail] = 0.35 * amount;
     t.knee[trail] = -0.5 * amount;
     t.lean = 0.1;
+    // He has the ball: once he is down the arms close round it, and it comes up with him.
+    if (input.holdingBall) {
+      const hug = airborne ? smoothstep(0.7, 1, p) : smoothstep(0, 0.4, p);
+      t.raise[0] = lerp(t.raise[0]!, 0.3, hug);
+      t.raise[1] = lerp(t.raise[1]!, 0.3, hug);
+      t.swing[0] = t.swing[1] = lerp(t.swing[0]!, 1.15, hug);
+      t.elbow[0] = t.elbow[1] = lerp(t.elbow[0]!, 1.2, hug);
+    }
   }
 
   private resetTarget(): void {

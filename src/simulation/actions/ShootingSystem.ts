@@ -86,6 +86,15 @@ export class ShootingSystem {
     let errorDeg = cfg.errorDegBase + (1 - skill) * cfg.errorDegSkill + cfg.orientationErrorDeg * alignmentError * 0.5;
     if (power > cfg.overPowerFrom) errorDeg += ((power - cfg.overPowerFrom) / (1 - cfg.overPowerFrom)) * cfg.overPowerErrorDeg;
     if (this.isPressured(shooter)) errorDeg += cfg.pressureErrorDeg * shooter.attributes.pressureFactor;
+    // From a tight angle the goal is a sliver: a shot is much harder to place inside the posts.
+    const toLine = Math.max(0.1, goalX * goalSign - ball.position.x * goalSign);
+    const crossing = Math.atan2(toLine, Math.abs(targetZ - ball.position.z));
+    const narrow = clamp((cfg.narrowAngle - crossing) / (cfg.narrowAngle - cfg.narrowAngleMin), 0, 1);
+    errorDeg += cfg.narrowErrorDeg * narrow;
+    // The chance to strike it true; otherwise it is scuffed far off line, one way or the other.
+    const trueStrike = Math.pow(1 - narrow, 1.5);
+    const scuffed = narrow > 0 && rng.next() > trueStrike;
+    const scuff = scuffed ? (rng.chance(0.5) ? 1 : -1) * (((cfg.narrowMishitMin + (cfg.narrowMishitMax - cfg.narrowMishitMin) * rng.next()) * Math.PI) / 180) : 0;
     // The weak foot: less accurate and less pace, more so for a poor weak-foot rating.
     const rabona = shooter.action.skillMove === 'rabona';
     if (rabona) errorDeg *= GameplayConfig.skills.rabonaErrorFactor;
@@ -120,13 +129,13 @@ export class ShootingSystem {
       // Speed for a vacuum lob reaching targetY at distance d, slightly boosted for drag.
       const denom = 2 * Math.cos(launch) ** 2 * (d * Math.tan(launch) - (targetY - ball.position.y));
       speed = denom > 0 ? Math.sqrt((9.81 * d * d) / denom) * 1.06 : speed * cfg.chipSpeedFactor;
-      const heading = Math.atan2(targetZ - ball.position.z, goalX - ball.position.x) + errorRad * rng.gaussian() * 0.6;
+      const heading = Math.atan2(targetZ - ball.position.z, goalX - ball.position.x) + errorRad * rng.gaussian() * 0.6 + scuff;
       this.velocity.set(Math.cos(heading) * Math.cos(launch) * speed, Math.sin(launch) * speed, Math.sin(heading) * Math.cos(launch) * speed);
     } else {
       this.target.set(goalX, targetY, targetZ);
       solveStrike(this.from, this.target, speed, sideSpin, this.velocity);
       // Apply yaw and pitch error by rotating the solved velocity.
-      const yawErr = errorRad * rng.gaussian() * 0.6;
+      const yawErr = errorRad * rng.gaussian() * 0.6 + scuff;
       const pitchErr = errorRad * (rng.gaussian() * 0.45 + (power > 0.95 ? 0.3 : 0));
       const h = Math.hypot(this.velocity.x, this.velocity.z);
       const heading = Math.atan2(this.velocity.z, this.velocity.x) + yawErr;

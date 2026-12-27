@@ -5,6 +5,7 @@ import { Vec3, clamp } from '../../domain/math/Vec';
 import type { PlayerCommand } from '../../domain/models/PlayerCommand';
 import type { SimulationWorld } from '../SimulationWorld';
 import type { DribblingSystem } from './DribblingSystem';
+import { keeperHoldPoint } from './KeeperHold';
 
 /**
  * Receptions and physical interceptions of a ball nobody controls (loose, passed or
@@ -16,6 +17,7 @@ import type { DribblingSystem } from './DribblingSystem';
 export class BallControlSystem {
   private readonly v = new Vec3();
   private readonly contenders: Player[] = [];
+  private readonly hold = { x: 0, y: 0, z: 0 };
 
   constructor(
     private readonly world: SimulationWorld,
@@ -177,6 +179,24 @@ export class BallControlSystem {
 
     if (rel > controllable) {
       this.deflect(p, 0.55, time);
+      return;
+    }
+
+    // A keeper in his own area takes a ball an opponent last touched with his hands, not at his
+    // feet like a field player (a teammate's pass he may not handle: futsal back-pass rule).
+    const gkArea = p.isGoalkeeper && possession.lastTouchSide !== null && possession.lastTouchSide !== p.side &&
+      this.world.pitch.isInPenaltyArea(p.position, this.world.ownGoalSign(p.side), 0.4);
+    if (gkArea) {
+      const wasShot = possession.state === 'shot';
+      const caught = this.world.keeperCatch;
+      caught.x = ball.position.x;
+      caught.y = ball.position.y;
+      caught.z = ball.position.z;
+      caught.at = time;
+      possession.holdByGoalkeeper(p.id, p.side, time);
+      keeperHoldPoint(p, caught, time, this.hold);
+      ball.holdAt(this.hold.x, this.hold.y, this.hold.z);
+      if (wasShot) this.world.events.publish('ShotSaved', { goalkeeperId: p.id, caught: true, speed: rel, diving: false });
       return;
     }
 
