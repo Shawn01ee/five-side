@@ -7,7 +7,7 @@ import type { TeamSetup } from '../domain/models/TeamSetup';
 import type { TeamSide } from '../domain/models/Types';
 import { ROLE_NAMES } from '../domain/rules/RosterRules';
 import type { SideStats } from '../application/MatchStats';
-import { el, hex } from './dom';
+import { el, hex, readableHex } from './dom';
 import type { TouchSettings } from './TouchSettings';
 import { LineupPicker } from './LineupPicker';
 import { portraitImg } from './Portrait';
@@ -666,6 +666,8 @@ export interface ResultsData {
   readonly possession: Readonly<Record<TeamSide, number>>;
   /** Every player's match rating, best first within a team. */
   readonly ratings: readonly PlayerRatingRow[];
+  /** The match went to extra time. */
+  readonly afterExtraTime?: boolean;
 }
 
 export interface PlayerRatingRow {
@@ -702,10 +704,13 @@ export class ResultsScreen extends Screen {
   show(data: ResultsData): void {
     const score = el('div', 'res-score');
     const home = el('span', '', data.teams.home.name);
-    home.style.color = hex(data.teams.home.kit.primary);
+    home.style.color = readableHex(data.teams.home.kit.primary);
     const away = el('span', 'r', data.teams.away.name);
-    away.style.color = hex(data.teams.away.kit.primary);
+    away.style.color = readableHex(data.teams.away.kit.primary);
     score.append(home, el('span', 'big', `${data.score.home} - ${data.score.away}`), away);
+    const note = data.afterExtraTime
+      ? el('div', 'res-note', data.score.home === data.score.away ? tr('연장전을 거쳐도 무승부', 'Level after extra time') : tr('연장전 승부', 'Decided in extra time'))
+      : null;
 
     const scorers = el('div', 'res-scorers');
     const homeList = el('div');
@@ -744,7 +749,7 @@ export class ResultsScreen extends Screen {
       }
       ratings.append(col);
     }
-    this.body.replaceChildren(score, scorers, table, ratings);
+    this.body.replaceChildren(...(note ? [score, note] : [score]), scorers, table, ratings);
     this.open();
   }
 }

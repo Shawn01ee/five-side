@@ -58,6 +58,8 @@ export interface MatchOptions {
   readonly human?: HumanControlOptions;
   readonly seed?: number;
   readonly halfDurationSeconds?: number;
+  /** A match that is level after the second half goes to extra time (two shorter halves). Off for tests and self-play. */
+  readonly extraTime?: boolean;
   /** How sharp the CPU side is (default semi-pro: as tuned). */
   readonly difficulty?: DifficultyId;
   /** The side the difficulty applies to; by default the one the user does not control. */
@@ -93,7 +95,12 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
   const events = new EventBus();
   const physicsRng = new SeededRandom(seed);
   const aiRng = new SeededRandom(seed ^ 0x5bd1e995);
-  const timing: MatchTiming = { ...GameplayConfig.match, halfDurationSeconds: options.halfDurationSeconds ?? GameplayConfig.match.halfDurationSeconds };
+  const halfSeconds = options.halfDurationSeconds ?? GameplayConfig.match.halfDurationSeconds;
+  const timing: MatchTiming = {
+    ...GameplayConfig.match,
+    halfDurationSeconds: halfSeconds,
+    extraHalfDurationSeconds: options.extraTime ? Math.round(halfSeconds * GameplayConfig.match.extraHalfFactor) : 0,
+  };
   const match = new Match(timing, 'home');
 
   const shapes: Record<TeamSide, FormationSystem> = {

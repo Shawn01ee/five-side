@@ -64,6 +64,7 @@ export const cuesForEvent = (event: CueEvent): SoundCue[] => {
     case 'KickOffTaken':
       return [{ kind: 'whistle', intensity: 0.75, blasts: [0.3] }];
     case 'HalfTimeReached':
+    case 'ExtraTimeReached':
       return [{ kind: 'whistle', intensity: 1, blasts: [0.55, 0.55] }];
     case 'MatchFinished':
       return [{ kind: 'whistle', intensity: 1, blasts: [0.35, 0.35, 0.9] }];

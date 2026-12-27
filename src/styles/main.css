@@ -1123,11 +1123,17 @@ kbd {
 
 .res-score {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  /* The names may shrink and wrap; the score never does. */
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 14px;
+  gap: clamp(8px, 2vw, 14px);
   margin-bottom: 8px;
-  font: 700 24px/1.1 var(--display);
+  font: 700 clamp(15px, 3.4vw, 24px)/1.15 var(--display);
+}
+
+.res-score > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .res-score .r {
@@ -1135,8 +1141,10 @@ kbd {
 }
 
 .res-score .big {
-  font-size: 34px;
+  font-size: clamp(26px, 6vw, 40px);
   color: var(--ball);
+  text-align: center;
+  white-space: nowrap;
 }
 
 .res-scorers {
@@ -3224,4 +3232,33 @@ details.howto summary {
   .rp-dot {
     animation: none !important;
   }
+}
+
+/* After the final whistle the minimap would sit on the result screen, and on the result screen itself
+   the scoreboard would sit on its title (the result shows the score). */
+.hud.ended .minimap {
+  display: none;
+}
+
+.hud.results .sb {
+  display: none;
+}
+
+/* Narrow screens: the two teams' ratings one above the other, so names are not broken up. */
+@media (max-width: 560px) {
+  .res-rate {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .res-rate .r {
+    text-align: left;
+  }
+}
+
+/* The result line when a match went to extra time. */
+.res-note {
+  margin: -4px 0 10px;
+  text-align: center;
+  color: var(--ball);
+  font: 400 16px var(--hangul);
 }

@@ -7,7 +7,7 @@ export interface GoalRecord {
   readonly scorerId: number | null;
   readonly scorerName: string;
   readonly ownGoal: boolean;
-  readonly half: 1 | 2;
+  readonly half: 1 | 2 | 3 | 4;
   readonly minute: number;
 }
 
@@ -20,7 +20,15 @@ export interface RestartInfo {
   readonly tenMetre?: boolean;
 }
 
-export type MatchTransition = 'goalCelebrationOver' | 'halfTimeReached' | 'secondHalfStart' | 'fullTimeReached';
+export type MatchTransition =
+  | 'goalCelebrationOver'
+  | 'halfTimeReached'
+  | 'secondHalfStart'
+  /** Regulation ended level and the match has extra time: a short break before it. */
+  | 'extraTimeReached'
+  /** An extra-time half begins (the third or fourth half). */
+  | 'extraHalfStart'
+  | 'fullTimeReached';
 
 /** The timing values the match state machine needs (adjustable match length). */
 export interface MatchTiming {
@@ -28,6 +36,9 @@ export interface MatchTiming {
   readonly displayMinutesPerHalf: number;
   readonly goalCelebrationTime: number;
   readonly halfTimeDuration: number;
+  /** Seconds in each extra-time half; 0 or omitted: a level match simply ends level. */
+  readonly extraHalfDurationSeconds?: number;
+  readonly displayMinutesPerExtraHalf?: number;
 }
 
 const CLOCK_RUNNING_PHASES: ReadonlySet<MatchPhase> = new Set(['inPlay', 'kickIn', 'corner', 'goalClearance']);
@@ -39,7 +50,7 @@ const CLOCK_RUNNING_PHASES: ReadonlySet<MatchPhase> = new Set(['inPlay', 'kickIn
 export class Match {
   private _phase: MatchPhase = 'kickOff';
   private _paused = false;
-  private _half: 1 | 2 = 1;
+  private _half: 1 | 2 | 3 | 4 = 1;
   private clock = 0;
   private phaseTime = 0;
   private readonly _score = { home: 0, away: 0 };
@@ -61,8 +72,16 @@ export class Match {
   get paused(): boolean {
     return this._paused;
   }
-  get half(): 1 | 2 {
+  get half(): 1 | 2 | 3 | 4 {
     return this._half;
+  }
+  /** Whether this match goes to extra time when it is level after the second half. */
+  get hasExtraTime(): boolean {
+    return (this.timing.extraHalfDurationSeconds ?? 0) > 0;
+  }
+  /** Seconds in the half being played (an extra-time half is shorter). */
+  get currentHalfDuration(): number {
+    return this._half > 2 ? (this.timing.extraHalfDurationSeconds ?? 0) : this.timing.halfDurationSeconds;
   }
   get clockSeconds(): number {
     return this.clock;
@@ -90,7 +109,10 @@ export class Match {
   /** Displayed match minute, scaled from real seconds (e.g. 3 real minutes → 20 match minutes). */
   get displayMinutes(): number {
     const perHalf = this.timing.displayMinutesPerHalf;
-    return (this._half - 1) * perHalf + (this.clock / this.timing.halfDurationSeconds) * perHalf;
+    if (this._half <= 2) return (this._half - 1) * perHalf + (this.clock / this.timing.halfDurationSeconds) * perHalf;
+    const perExtra = this.timing.displayMinutesPerExtraHalf ?? 5;
+    const extra = this.currentHalfDuration || 1;
+    return 2 * perHalf + (this._half - 3) * perExtra + (this.clock / extra) * perExtra;
   }
 
   get isClockRunning(): boolean {
@@ -151,17 +173,24 @@ export class Match {
     if (this._paused) return null;
     this.phaseTime += dt;
     if (CLOCK_RUNNING_PHASES.has(this._phase)) {
-      this.clock = Math.min(this.timing.halfDurationSeconds, this.clock + dt);
-      if (this.clock >= this.timing.halfDurationSeconds && !waitForPenalty) return this.endHalf();
+      const length = this.currentHalfDuration;
+      this.clock = Math.min(length, this.clock + dt);
+      if (this.clock >= length && !waitForPenalty) return this.endHalf();
     }
     if (this._phase === 'goal' && this.phaseTime >= this.timing.goalCelebrationTime) {
-      return this.clock >= this.timing.halfDurationSeconds ? this.endHalf() : 'goalCelebrationOver';
+      return this.clock >= this.currentHalfDuration ? this.endHalf() : 'goalCelebrationOver';
     }
     if (this._phase === 'halfTime' && this.phaseTime >= this.timing.halfTimeDuration) {
-      this._half = 2;
       this.clock = 0;
-      this.beginKickOff(otherSide(this.firstHalfKickOff));
-      return 'secondHalfStart';
+      if (this._half === 1) {
+        this._half = 2;
+        this.beginKickOff(otherSide(this.firstHalfKickOff));
+        return 'secondHalfStart';
+      }
+      // Extra time: the first half kicks off as the match did, the second as the second half did.
+      this._half = this._half === 2 ? 3 : 4;
+      this.beginKickOff(this._half === 3 ? this.firstHalfKickOff : otherSide(this.firstHalfKickOff));
+      return 'extraHalfStart';
     }
     return null;
   }
@@ -169,9 +198,13 @@ export class Match {
   private endHalf(): MatchTransition {
     this.phaseTime = 0;
     this._restart = null;
-    if (this._half === 1) {
+    if (this._half === 1 || this._half === 3) {
       this._phase = 'halfTime';
       return 'halfTimeReached';
+    }
+    if (this._half === 2 && this.hasExtraTime && this._score.home === this._score.away) {
+      this._phase = 'halfTime';
+      return 'extraTimeReached';
     }
     this._phase = 'fullTime';
     return 'fullTimeReached';

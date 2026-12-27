@@ -505,5 +505,9 @@ export const GameplayConfig = {
     restartExclusionRadius: 5,
     foulRestartExclusionRadius: 5,
     halfTimeDuration: 4.0,
+    /** Extra time (when a match asks for it): two halves, each this share of a normal half. */
+    extraHalfFactor: 0.5,
+    /** The match minutes shown for an extra-time half (a real futsal extra half is 5 minutes). */
+    displayMinutesPerExtraHalf: 5,
   },
 } as const;
