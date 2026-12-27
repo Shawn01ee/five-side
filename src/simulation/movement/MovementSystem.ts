@@ -17,7 +17,7 @@ export interface BallState {
   readonly velocity: ReadonlyVec3;
 }
 
-type MovementTuning = typeof GameplayConfig.movement;
+type MovementTuning = { readonly [K in keyof typeof GameplayConfig.movement]: number };
 type StaminaTuning = typeof GameplayConfig.stamina;
 type SkillTuning = typeof GameplayConfig.skills;
 
@@ -123,6 +123,7 @@ export class MovementSystem {
         let s = 0;
         if (action.phase === 'windup') s = Math.max(player.speed, 4);
         else if (action.phase === 'active') s = action.speed * Math.pow(1 - action.progress, 0.7);
+        s *= this.cfg.slideCarry;
         player.drive(action.dirX * s, action.dirZ * s, dt);
         player.turnToward(headingOf(action.dirX, action.dirZ), turnRate * 3, dt);
         return;

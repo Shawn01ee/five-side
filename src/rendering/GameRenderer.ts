@@ -1,6 +1,7 @@
 import { PCFShadowMap, Scene, Vector3, WebGLRenderer } from 'three';
 import { QualityPresets, RenderModes, type GraphicsSettings, type PitchStyle } from '../config/GraphicsConfig';
 import { PhysicsConfig } from '../config/PhysicsConfig';
+import type { Weather } from '../config/WeatherConfig';
 import type { IEventSubscriber } from '../domain/events/EventBus';
 import type { MatchSnapshot } from '../domain/models/MatchSnapshot';
 import type { PitchGeometry } from '../domain/models/PitchGeometry';
@@ -22,6 +23,7 @@ import { CrowdView } from './world/CrowdView';
 import { EnvironmentView } from './world/EnvironmentView';
 import { GoalView } from './world/GoalView';
 import { PitchView } from './world/PitchView';
+import { RainView } from './world/RainView';
 import { StadiumView } from './world/StadiumView';
 import { TextureFactory } from './world/TextureFactory';
 import { ImpactBurst } from './views/ImpactBurst';
@@ -68,6 +70,7 @@ export class GameRenderer {
   private pitchStyle: PitchStyle;
   private readonly goals: GoalView;
   private readonly stadium: StadiumView;
+  private readonly rain: RainView;
   private readonly environment: EnvironmentView;
   private crowd: CrowdView;
   private readonly players: PlayerView[] = [];
@@ -102,7 +105,8 @@ export class GameRenderer {
     this.stadium = new StadiumView(pitch, this.textures.advertising());
     this.crowd = new CrowdView(this.stadium.seats, QualityPresets[settings.quality].crowdDensity);
     this.ball = new BallView(PhysicsConfig.ball.radius);
-    this.scene.add(this.environment.group, this.pitchView.mesh, this.goals.group, this.stadium.group, this.crowd.group, this.ball.group, this.ring.group, this.passTarget.group, this.landing.group, this.bursts.group);
+    this.rain = new RainView(pitch);
+    this.scene.add(this.environment.group, this.pitchView.mesh, this.goals.group, this.stadium.group, this.crowd.group, this.ball.group, this.ring.group, this.passTarget.group, this.landing.group, this.bursts.group, this.rain.group);
     this.buildPlayers(teams);
 
     this.broadcast = new BroadcastCamera();
@@ -127,12 +131,14 @@ export class GameRenderer {
     this.view = view;
   }
 
-  /** Day or floodlit night: lights, sky, lamps and post-process sky. */
-  setSession(session: Session): void {
-    this.lighting.setSession(session);
-    this.environment.setSession(session);
+  /** Day or floodlit night, dry or raining: lights, sky, lamps, turf, rain and post-process sky. */
+  setSession(session: Session, weather: Weather = 'clear'): void {
+    this.lighting.setSession(session, weather);
+    this.environment.setSession(session, weather);
     this.stadium.setSession(session);
-    this.pixel.setSession(session);
+    this.pixel.setSession(session, weather);
+    this.pitchView.wet = weather === 'rain';
+    this.rain.raining = weather === 'rain';
   }
 
   /** Rebuilds the players after the rosters were edited (kits, faces, numbers). */
@@ -227,6 +233,7 @@ export class GameRenderer {
     }
     this.goals.update(dt);
     this.crowd.update(dt);
+    this.rain.update(dt, this.pipeline.internalHeight);
 
     const controlled = curr.controlledPlayerId !== null ? this.players[curr.controlledPlayerId] : undefined;
     const scorer = curr.phase === 'goal' ? curr.players.find((p) => p.action === 'celebrate') : undefined;
@@ -309,6 +316,7 @@ export class GameRenderer {
     this.passTarget.dispose();
     this.landing.dispose();
     this.bursts.dispose();
+    this.rain.dispose();
     this.crowd.dispose();
     this.goals.dispose();
     this.stadium.dispose();

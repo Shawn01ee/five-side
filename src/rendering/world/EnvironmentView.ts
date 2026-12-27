@@ -1,5 +1,6 @@
 import { Color, Fog, Group, Mesh, MeshLambertMaterial, PlaneGeometry, type Scene, type Texture } from 'three';
 import type { Session } from '../Lighting';
+import type { Weather } from '../../config/WeatherConfig';
 import { hash2 } from '../../domain/math/SeededRandom';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import { GeometryBatch } from './GeometryBatch';
@@ -55,12 +56,13 @@ export class EnvironmentView {
     this.disposables.push(mesh.geometry, material);
   }
 
-  setSession(session: Session): void {
+  setSession(session: Session, weather: Weather = 'clear'): void {
     const night = session === 'night';
-    this.scene.background = new Color(night ? 0x0e1b20 : 0x8ec3e8);
-    this.fog.color.set(night ? 0x0b1619 : 0xbfe0f5);
-    this.fog.near = night ? 55 : 70;
-    this.fog.far = night ? 130 : 150;
+    const rain = weather === 'rain';
+    this.scene.background = new Color(night ? 0x0e1b20 : rain ? 0x8b99a2 : 0x8ec3e8);
+    this.fog.color.set(night ? 0x0b1619 : rain ? 0xa3afb6 : 0xbfe0f5);
+    this.fog.near = (night ? 55 : 70) - (rain ? 15 : 0);
+    this.fog.far = (night ? 130 : 150) - (rain ? 30 : 0);
   }
 
   dispose(): void {

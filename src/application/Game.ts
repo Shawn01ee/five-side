@@ -90,7 +90,7 @@ export class Game {
   private readonly debug: DebugOverlay;
   private readonly settingsPanels: SettingsPanel[] = [];
   private teams: Rosters;
-  private choice: MatchChoice = { humanSide: 'home', halfMinutes: 3, session: 'night', difficulty: DEFAULT_DIFFICULTY };
+  private choice: MatchChoice = { humanSide: 'home', halfMinutes: 3, session: 'night', weather: 'clear', difficulty: DEFAULT_DIFFICULTY };
   private runtime: MatchRuntime;
   private previous: MatchSnapshotState;
   private mode: Mode = 'title';
@@ -373,10 +373,11 @@ export class Game {
         seed: (Date.now() & 0xffffff) | 1,
         halfDurationSeconds: choice.halfMinutes * 60,
         extraTime: true,
+        weather: choice.weather,
         difficulty: choice.difficulty,
       }),
     );
-    this.deps.renderer.setSession(choice.session);
+    this.deps.renderer.setSession(choice.session, choice.weather);
     for (const s of [this.title, this.menu, this.setup, this.editor, this.settingsScreen, this.howto, this.prologue]) s.close();
     this.results.close();
     this.pauseMenu.close();
@@ -413,6 +414,7 @@ export class Game {
 
   private toMenu(): void {
     this.replaceRuntime(this.createAttractMatch());
+    this.deps.renderer.setSession(this.choice.session); // the match behind the menu is played dry
     this.pauseMenu.close();
     this.results.close();
     this.hud.visible = false;
@@ -773,6 +775,7 @@ export class Game {
   private updateAudio(snapshot: MatchSnapshot): void {
     const audio = this.deps.audio;
     if (!audio) return;
+    audio.setRain(!snapshot.ball.wet ? 0 : this.mode === 'paused' ? 0.3 : 1);
     if (this.mode !== 'playing') {
       audio.setCrowd(this.mode === 'paused' ? 0.02 : this.mode === 'replay' ? 0.4 : 0.1);
       return;

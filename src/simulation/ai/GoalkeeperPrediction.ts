@@ -1,4 +1,5 @@
 import { PhysicsConfig } from '../../config/PhysicsConfig';
+import { surfaceOf } from '../../config/WeatherConfig';
 import type { BallSnapshot } from '../../domain/models/MatchSnapshot';
 
 export interface PlaneCrossing {
@@ -17,6 +18,7 @@ const DT = 1 / 120;
  */
 export const predictPlaneCrossing = (ball: BallSnapshot, planeX: number, horizon = 2): PlaneCrossing | null => {
   const cfg = PhysicsConfig.ball;
+  const surface = surfaceOf(ball);
   const r = cfg.radius;
   if (Math.abs(ball.vx) < 0.3 || (planeX - ball.x) * ball.vx <= 0) return null;
   let x = ball.x;
@@ -33,7 +35,7 @@ export const predictPlaneCrossing = (ball: BallSnapshot, planeX: number, horizon
     if (grounded) {
       const speed = Math.hypot(vx, vz);
       if (speed < cfg.stopSpeed) return null;
-      const next = Math.max(0, speed - (cfg.rollingDeceleration + cfg.rollingDamping * speed) * DT);
+      const next = Math.max(0, speed - (surface.rollingDeceleration + surface.rollingDamping * speed) * DT);
       vx *= next / speed;
       vz *= next / speed;
       x += vx * DT;
@@ -51,9 +53,9 @@ export const predictPlaneCrossing = (ball: BallSnapshot, planeX: number, horizon
         y = r;
         const impact = -vy;
         if (impact > cfg.settleSpeed) {
-          vy = impact * cfg.bounceRestitution;
-          vx *= 1 - cfg.bounceFriction;
-          vz *= 1 - cfg.bounceFriction;
+          vy = impact * surface.bounceRestitution;
+          vx *= 1 - surface.bounceFriction;
+          vz *= 1 - surface.bounceFriction;
         } else {
           vy = 0;
           grounded = true;

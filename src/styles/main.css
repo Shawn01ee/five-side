@@ -3024,6 +3024,13 @@ details.howto summary {
   .su-opts {
     margin-top: 10px;
     padding: 10px 14px;
+    /* Difficulty (with its note) beside the short options in two rows, so KICK OFF stays on screen. */
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.7fr);
+    gap: 8px 18px;
+  }
+  .su-opts .opt-wide {
+    grid-column: 1;
+    grid-row: span 2;
   }
 }
 

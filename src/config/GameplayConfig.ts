@@ -47,6 +47,8 @@ export const GameplayConfig = {
     turnSpeedLoss: 0.6,
     /** Speed multiplier while winding up or following through a kick. */
     kickMoveFactor: 0.45,
+    /** × how fast a sliding tackle travels (above 1 on a wet court). */
+    slideCarry: 1,
   },
 
   stamina: {

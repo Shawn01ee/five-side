@@ -1,4 +1,5 @@
 import { PhysicsConfig } from '../../config/PhysicsConfig';
+import { DRY_SURFACE, type RollSurface } from '../../config/WeatherConfig';
 import { Vec3, clamp, type ReadonlyVec3 } from '../../domain/math/Vec';
 
 /**
@@ -16,13 +17,19 @@ const K = PhysicsConfig.ball.rollingDamping;
 const CK = C / K;
 
 /** Time for a rolling ball starting at v0 to stop. */
-export const rollingStopTime = (v0: number): number => (v0 <= 0 ? 0 : Math.log((v0 + CK) / CK) / K);
+export const rollingStopTime = (v0: number, on: RollSurface = DRY_SURFACE): number => {
+  if (v0 <= 0) return 0;
+  const ck = on.rollingDeceleration / on.rollingDamping;
+  return Math.log((v0 + ck) / ck) / on.rollingDamping;
+};
 
 /** Distance rolled after time t (clamped at the stopping point). */
-export const rollingDistanceAt = (v0: number, t: number): number => {
+export const rollingDistanceAt = (v0: number, t: number, on: RollSurface = DRY_SURFACE): number => {
   if (v0 <= 0) return 0;
-  const tt = Math.min(t, rollingStopTime(v0));
-  return ((v0 + CK) * (1 - Math.exp(-K * tt))) / K - CK * tt;
+  const k = on.rollingDamping;
+  const ck = on.rollingDeceleration / k;
+  const tt = Math.min(t, rollingStopTime(v0, on));
+  return ((v0 + ck) * (1 - Math.exp(-k * tt))) / k - ck * tt;
 };
 
 export const rollingSpeedAt = (v0: number, t: number): number => Math.max(0, (v0 + CK) * Math.exp(-K * t) - CK);
