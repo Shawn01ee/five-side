@@ -121,7 +121,7 @@ export abstract class Screen {
   }
 }
 
-const header = (title: string, onBack: () => void): HTMLElement => {
+export const header = (title: string, onBack: () => void): HTMLElement => {
   const h = el('header', 's-head');
   const back = el('button', 's-back', '◀ BACK');
   back.type = 'button';
@@ -131,14 +131,14 @@ const header = (title: string, onBack: () => void): HTMLElement => {
   return h;
 };
 
-const btn = (label: string, onClick: () => void, cls = 'btn'): HTMLButtonElement => {
+export const btn = (label: string, onClick: () => void, cls = 'btn'): HTMLButtonElement => {
   const b = el('button', cls, label);
   b.type = 'button';
   b.addEventListener('click', onClick);
   return b;
 };
 
-const kit = (team: TeamSetup): HTMLElement => {
+export const kit = (team: TeamSetup): HTMLElement => {
   const k = el('span', 'kit');
   for (const c of [team.kit.primary, team.kit.secondary, team.kit.shorts]) {
     const i = el('i');
@@ -187,18 +187,22 @@ export class TitleScreen extends Screen {
 // Main menu
 // ---------------------------------------------------------------------------
 
-export type MenuItemId = 'play' | 'teams' | 'settings' | 'howto';
+export type MenuItemId = 'play' | 'career' | 'teams' | 'profile' | 'settings' | 'howto';
 
 export interface MainMenuContext {
   readonly teams: () => Readonly<Record<TeamSide, TeamSetup>>;
   readonly settingsSummary: () => ReadonlyArray<readonly [string, string]>;
+  readonly careerSummary: () => ReadonlyArray<readonly [string, string]>;
+  readonly profileSummary: () => ReadonlyArray<readonly [string, string]>;
   readonly choose: (id: MenuItemId) => void;
   readonly back: () => void;
 }
 
 const MENU_ITEMS: ReadonlyArray<readonly [MenuItemId, string, string]> = [
   ['play', 'QUICK MATCH', tr('친구들과 CPU를 상대로 한 판. 전후반, 하프타임, 결과까지.', 'One match with friends against the CPU. Two halves, half-time, and the result.')],
+  ['career', 'CAREER', tr('동네 팀으로 시작해 클럽을 하나씩 꺾고 선수를 영입합니다.', 'Beat the clubs one by one and sign their players.')],
   ['teams', 'EDIT TEAMS', tr('친구 이름, 등번호, 포지션, 외모와 능력치를 넣고 저장합니다.', 'Enter your friends\' names, numbers, positions, looks and stats, then save.')],
+  ['profile', 'PROFILE', tr('내 전적과 여섯 가지 경기력 그래프, 강점과 보완할 점.', 'Your record, a chart of how you play, and what to work on.')],
   ['settings', 'SETTINGS', tr('픽셀 렌더링, 카메라, 그래픽 품질.', 'Pixel rendering, camera, graphics quality.')],
   ['howto', 'HOW TO PLAY', tr('드리블, 패스, 슛, 스킬 무브, 수비 조작.', 'Dribbling, passing, shooting, skill moves, defending.')],
 ];
@@ -307,10 +311,10 @@ export class MainMenu extends Screen {
         ul.append(li);
         side.append(faces, ul);
       }
-    } else if (id === 'settings') {
-      side.append(el('h3', '', 'CURRENT'));
+    } else if (id === 'settings' || id === 'career' || id === 'profile') {
+      side.append(el('h3', '', id === 'settings' ? 'CURRENT' : id === 'career' ? 'CAREER' : 'PROFILE'));
       const ul = el('ul');
-      for (const [k, v] of this.ctx.settingsSummary()) {
+      for (const [k, v] of id === 'settings' ? this.ctx.settingsSummary() : id === 'career' ? this.ctx.careerSummary() : this.ctx.profileSummary()) {
         const li = el('li');
         li.append(el('b', '', k), v);
         ul.append(li);
@@ -671,6 +675,13 @@ export interface ResultsData {
   readonly ratings: readonly PlayerRatingRow[];
   /** The match went to extra time. */
   readonly afterExtraTime?: boolean;
+  /** A career match: what it meant, and where the two buttons lead instead of the menu and a rematch. */
+  readonly career?: { readonly note: string; readonly back: ResultsAction; readonly next: ResultsAction };
+}
+
+export interface ResultsAction {
+  readonly label: string;
+  readonly run: () => void;
 }
 
 export interface PlayerRatingRow {
@@ -687,24 +698,30 @@ export interface PlayerRatingRow {
 
 export class ResultsScreen extends Screen {
   private readonly body = el('div', 'res');
+  private readonly acts = el('div', 'ov-acts');
+  private back: ResultsAction;
+  private next: ResultsAction;
 
   constructor(parent: HTMLElement, private readonly callbacks: { readonly onRematch: () => void; readonly onMenu: () => void }) {
     super(parent, 'overlay');
     const box = el('div', 'ov-box panel');
-    const acts = el('div', 'ov-acts');
-    acts.append(btn('MAIN MENU', callbacks.onMenu), btn('REMATCH ▶', callbacks.onRematch, 'btn go'));
-    box.append(el('h2', '', 'FULL TIME'), this.body, acts);
+    this.back = { label: 'MAIN MENU', run: callbacks.onMenu };
+    this.next = { label: 'REMATCH ▶', run: callbacks.onRematch };
+    box.append(el('h2', '', 'FULL TIME'), this.body, this.acts);
     this.root.append(box);
   }
 
   override key(code: string): boolean {
-    if (code === 'Enter' || code === 'Space') this.callbacks.onRematch();
-    else if (code === 'Escape') this.callbacks.onMenu();
+    if (code === 'Enter' || code === 'Space') this.next.run();
+    else if (code === 'Escape') this.back.run();
     else return false;
     return true;
   }
 
   show(data: ResultsData): void {
+    this.back = data.career?.back ?? { label: 'MAIN MENU', run: this.callbacks.onMenu };
+    this.next = data.career?.next ?? { label: 'REMATCH ▶', run: this.callbacks.onRematch };
+    this.acts.replaceChildren(btn(this.back.label, this.back.run), btn(this.next.label, this.next.run, 'btn go'));
     const score = el('div', 'res-score');
     const home = el('span', '', data.teams.home.name);
     home.style.color = readableHex(data.teams.home.kit.primary);
@@ -752,7 +769,8 @@ export class ResultsScreen extends Screen {
       }
       ratings.append(col);
     }
-    this.body.replaceChildren(...(note ? [score, note] : [score]), scorers, table, ratings);
+    const career = data.career ? [el('div', 'res-career', data.career.note)] : [];
+    this.body.replaceChildren(score, ...(note ? [note] : []), ...career, scorers, table, ratings);
     this.open();
   }
 }

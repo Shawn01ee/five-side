@@ -80,11 +80,14 @@ export const checkTeam = (team: TeamSetup, label: string): RosterIssue[] => {
 
 export const checkTeams = (home: TeamSetup, away: TeamSetup): RosterIssue[] => {
   const issues = [...checkTeam(home, tr('홈', 'Home')), ...checkTeam(away, tr('원정', 'Away'))];
-  if (colourDistance(home.kit.primary, away.kit.primary) < 70) {
+  if (kitsClash(home, away)) {
     issues.push({ level: 'warning', message: tr('두 팀 유니폼 색이 비슷해서 경기 중 구분하기 어렵습니다.', 'The two kits look alike, so the teams are hard to tell apart in play.') });
   }
   return issues;
 };
+
+/** Shirts too alike to tell the teams apart in play. */
+export const kitsClash = (a: TeamSetup, b: TeamSetup): boolean => colourDistance(a.kit.primary, b.kit.primary) < 70;
 
 const colourDistance = (a: number, b: number): number => {
   const dr = ((a >> 16) & 255) - ((b >> 16) & 255);

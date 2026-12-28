@@ -14,6 +14,28 @@ const placeOf = (role: PlayerRole): Place => (role === 'ALA_L' || role === 'ALA_
 const OUTFIELD: ReadonlyArray<keyof AttributeValues> = ['pac', 'sho', 'pas', 'dri', 'def'];
 const KEEPER: ReadonlyArray<keyof AttributeValues> = ['ref', 'han', 'pos', 'pas'];
 
+/** A club player as a card: face, club, style, and his ratings coloured against the player he would replace. */
+export const playerCard = (choice: PoolPlayer, leaving: PlayerSetup, note: string | null, onPick: () => void): HTMLButtonElement => {
+  const { club, player } = choice;
+  const card = button('', onPick, 'pp-card');
+  const who = el('div', 'pp-who');
+  const clubLine = el('span', 'pp-from');
+  const dot = el('i');
+  dot.style.background = hex(club.kit.primary);
+  clubLine.append(dot, club.name);
+  const style = player.playStyle && player.playStyle !== 'custom' ? PLAY_STYLE_NAMES[player.playStyle] : '';
+  who.append(el('b', '', player.name), clubLine, el('span', 'pp-role', note ?? `${RoleLabels[player.role]} · ${style}`));
+  const stats = el('div', 'pp-stats');
+  for (const key of leaving.role === 'GK' ? KEEPER : OUTFIELD) {
+    const diff = player.attributes[key] - leaving.attributes[key];
+    const stat = el('span', diff > 0 ? 'up' : diff < 0 ? 'down' : '');
+    stat.append(el('small', '', key.toUpperCase()), el('b', '', String(player.attributes[key])));
+    stats.append(stat);
+  }
+  card.append(portraitImg(club, player), who, stats);
+  return card;
+};
+
 export interface PickRequest {
   readonly team: readonly PlayerSetup[];
   /** Whose place is being filled. */
@@ -104,29 +126,12 @@ export class PlayerPicker {
   }
 
   private card(choice: PoolPlayer, request: PickRequest): HTMLElement {
-    const { club, player } = choice;
-    const leaving = request.team[request.index]!;
-    const mine = request.team.some((p) => isSamePlayer(p, player));
-    const card = button('', () => {
+    const mine = request.team.some((p) => isSamePlayer(p, choice.player));
+    const card = playerCard(choice, request.team[request.index]!, mine ? tr('이미 우리 팀', 'Already in your team') : null, () => {
       this.close();
       request.onPick(choice);
-    }, 'pp-card');
+    });
     card.disabled = mine;
-    const who = el('div', 'pp-who');
-    const clubLine = el('span', 'pp-from');
-    const dot = el('i');
-    dot.style.background = hex(club.kit.primary);
-    clubLine.append(dot, club.name);
-    const style = player.playStyle && player.playStyle !== 'custom' ? PLAY_STYLE_NAMES[player.playStyle] : '';
-    who.append(el('b', '', player.name), clubLine, el('span', 'pp-role', mine ? tr('이미 우리 팀', 'Already in your team') : `${RoleLabels[player.role]} · ${style}`));
-    const stats = el('div', 'pp-stats');
-    for (const key of leaving.role === 'GK' ? KEEPER : OUTFIELD) {
-      const diff = player.attributes[key] - leaving.attributes[key];
-      const stat = el('span', diff > 0 ? 'up' : diff < 0 ? 'down' : '');
-      stat.append(el('small', '', key.toUpperCase()), el('b', '', String(player.attributes[key])));
-      stats.append(stat);
-    }
-    card.append(portraitImg(club, player), who, stats);
     return card;
   }
 }

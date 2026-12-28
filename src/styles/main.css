@@ -935,7 +935,7 @@ kbd {
 
 .colors {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
 }
 
@@ -969,7 +969,7 @@ kbd {
 
 .pl-row {
   display: grid;
-  grid-template-columns: 48px 68px minmax(0, 1.2fr) minmax(0, 1fr) 122px 132px 34px;
+  grid-template-columns: 48px 68px minmax(0, 1.2fr) minmax(0, 1fr) 138px 142px 34px;
   gap: 8px;
   align-items: end;
   padding: 8px;
@@ -1539,7 +1539,9 @@ details.howto summary {
   position: absolute;
   top: 16px;
   left: 16px;
-  width: 300px;
+  /* As wide as the names need; a very long one is shortened, the score never squeezed. */
+  width: max-content;
+  min-width: 300px;
 }
 
 .sb-h {
@@ -1591,6 +1593,11 @@ details.howto summary {
 }
 
 .sb .nm small {
+  display: inline-block;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
   font: 400 15px var(--hangul);
   color: var(--mute);
   margin-left: 8px;
@@ -1626,6 +1633,7 @@ details.howto summary {
 
 .sb .pt span {
   display: block;
+  min-width: 32px;
   text-align: center;
   font: 400 24px/26px var(--data);
   background: var(--chalk);
@@ -2622,6 +2630,7 @@ details.howto summary {
 }
 
 .touch-device .sb .pt span {
+  min-width: 18px;
   font: 700 12px/16px var(--touch-font);
   box-shadow: none;
 }
@@ -2871,6 +2880,11 @@ details.howto summary {
     grid-column: 1 / -1;
   }
 
+  .touch-device .colors label {
+    font: 500 11px/1.2 var(--touch-font);
+    letter-spacing: 0;
+  }
+
   .touch-device .field {
     min-width: 0;
     gap: 3px;
@@ -2910,7 +2924,7 @@ details.howto summary {
   }
 }
 
-@media (max-width: 660px) {
+@media (max-width: 760px) {
   .touch-device .ed-team {
     grid-template-columns: 1fr 95px;
   }
@@ -3586,4 +3600,618 @@ details.howto summary {
   text-align: center;
   color: var(--ball);
   font: 400 16px var(--hangul);
+}
+
+/* ── main menu: six entries fit a 640 px window ───────────────── */
+
+@media (max-height: 800px) and (min-width: 861px) {
+  .m-logo {
+    margin-bottom: 14px;
+  }
+  .m-list button {
+    padding: 7px 14px;
+  }
+  .m-list button b {
+    font-size: 20px;
+  }
+  .m-list button small {
+    margin-top: 3px;
+    font-size: 14px;
+    line-height: 1.25;
+  }
+  #menu {
+    padding-top: 14px;
+    padding-bottom: 44px;
+  }
+}
+
+/* ── career ────────────────────────────────────────────────────── */
+
+.ca-screen {
+  padding: 16px 20px;
+}
+
+.ca-squad {
+  padding: 14px 16px;
+}
+
+.ca-foot .su-acts {
+  flex: 1;
+}
+
+.ca-intro {
+  margin: 0 0 14px;
+  max-width: 720px;
+  font: 400 16px/1.45 var(--hangul);
+  word-break: keep-all;
+}
+
+.ca-warn {
+  margin: 0 0 10px;
+  font: 400 15px/1.4 var(--hangul);
+  color: var(--ball);
+}
+
+.ca-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+
+.ca-option {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+
+.ca-option h3,
+.ca-ladder h3 {
+  margin: 0;
+  font: 700 15px/1.25 var(--display);
+  color: var(--sky);
+  overflow-wrap: anywhere;
+}
+
+.ca-option p {
+  flex: 1;
+  margin: 0;
+  font: 400 15px/1.4 var(--hangul);
+  word-break: keep-all;
+}
+
+.ca-screen .ms-faces {
+  max-width: 420px;
+  margin: 0;
+}
+
+.ca-screen .ms-faces span {
+  display: block;
+  margin-top: 3px;
+  font: 400 13px/1.15 var(--hangul);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.ca-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 330px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.ca-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.ca-ladder,
+.ca-foe {
+  padding: 14px 16px;
+}
+
+.ca-ladder ol {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ca-ladder li {
+  display: grid;
+  grid-template-columns: 18px 12px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 8px;
+  background: #09101388;
+  border: 2px solid var(--deep);
+}
+
+.ca-ladder li i {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--mute);
+}
+
+.ca-ladder li b {
+  font: 400 15px/1.2 var(--hangul);
+  overflow-wrap: anywhere;
+}
+
+.ca-ladder li small {
+  font: 400 13px var(--hangul);
+  color: var(--mute);
+}
+
+.ca-ladder .ca-mark {
+  font: 700 13px var(--display);
+  text-align: center;
+  color: var(--mute);
+}
+
+.ca-ladder .now {
+  border-color: var(--ball);
+}
+
+.ca-ladder .now .ca-mark {
+  color: var(--ball);
+}
+
+.ca-ladder .done .ca-mark {
+  color: var(--lime);
+}
+
+.ca-ladder .locked b {
+  color: var(--mute);
+}
+
+.ca-record,
+.ca-terms {
+  margin: 0;
+  font: 400 15px/1.3 var(--hangul);
+  color: var(--mute);
+}
+
+.ca-terms {
+  margin-top: 10px;
+  color: var(--ball);
+}
+
+.ca-screen .su-heading {
+  padding-bottom: 10px;
+}
+
+.ca-screen .ca-acts {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ca-signings {
+  overflow: visible;
+}
+
+.ca-champion {
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+}
+
+.ca-champion h2 {
+  margin: 0;
+  font: 700 clamp(22px, 4vw, 38px)/1.1 var(--display);
+  color: var(--ball);
+}
+
+.ca-champion p {
+  margin: 0;
+  font: 400 17px/1.4 var(--hangul);
+}
+
+.res-career {
+  margin: 6px 0 10px;
+  font: 700 16px/1.35 var(--hangul);
+  text-align: center;
+  color: var(--ball);
+  word-break: keep-all;
+}
+
+@media (max-width: 540px) {
+  .ca-foot .go {
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 800px) {
+  .ca-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* The next opponent and KICK OFF matter more than the whole list. */
+  .ca-grid .ca-main {
+    order: -1;
+  }
+}
+
+/* ── profile ───────────────────────────────────────────────────── */
+
+.pr-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.pr-tiles > div {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px;
+}
+
+.pr-tiles span {
+  font: 400 14px/1.2 var(--hangul);
+  color: var(--mute);
+}
+
+.pr-tiles b {
+  align-self: end;
+  font: 700 21px/1.1 var(--hangul);
+}
+
+.pr-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  margin-bottom: 14px;
+}
+
+.pr-chart,
+.pr-words,
+.pr-matches,
+.pr-empty {
+  min-width: 0;
+  padding: 14px 16px;
+}
+
+.pr-screen h3 {
+  margin: 0 0 8px;
+  font: 700 15px var(--display);
+  color: var(--sky);
+}
+
+.pr-empty h2 {
+  margin: 0 0 10px;
+  font: 700 22px/1.2 var(--hangul);
+}
+
+.pr-empty p {
+  margin: 0;
+  font: 400 16px/1.45 var(--hangul);
+  word-break: keep-all;
+}
+
+.radar {
+  /* Validated on the panel colour: lightness, chroma, colour-blind separation, contrast. */
+  --all: #2fa58a;
+  --form: #c98a1b;
+  display: grid;
+  grid-template-columns: auto minmax(0, 300px) auto;
+  grid-template-areas:
+    'top top top'
+    'lu chart ru'
+    'ld chart rd'
+    'bottom bottom bottom';
+  justify-content: center;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 4px 0 14px;
+}
+
+.radar svg {
+  grid-area: chart;
+  display: block;
+  width: 100%;
+}
+
+.radar-label {
+  display: grid;
+  gap: 3px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.radar-label.top {
+  grid-area: top;
+}
+
+.radar-label.right-up {
+  grid-area: ru;
+  text-align: left;
+}
+
+.radar-label.right-down {
+  grid-area: rd;
+  text-align: left;
+}
+
+.radar-label.bottom {
+  grid-area: bottom;
+}
+
+.radar-label.left-down {
+  grid-area: ld;
+  text-align: right;
+}
+
+.radar-label.left-up {
+  grid-area: lu;
+  text-align: right;
+}
+
+.radar-label span {
+  font: 400 15px/1.15 var(--hangul);
+}
+
+.radar-label b {
+  font: 700 19px/1 var(--hangul);
+}
+
+.radar-label small {
+  font: 400 13px/1.2 var(--hangul);
+  color: var(--mute);
+}
+
+.radar .ring,
+.radar .spoke {
+  fill: none;
+  stroke: var(--deep);
+  stroke-width: 1;
+}
+
+.radar .mid {
+  stroke: var(--mute);
+}
+
+.radar .shape {
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.radar .shape.all {
+  fill: #2fa58a4d;
+  stroke: var(--all);
+}
+
+.radar .shape.form {
+  fill: none;
+  stroke: var(--form);
+  stroke-dasharray: 6 4;
+}
+
+.radar .dot {
+  fill: var(--all);
+  stroke: var(--navy);
+  stroke-width: 2;
+}
+
+.radar .dot.few {
+  fill: var(--navy);
+  stroke: var(--all);
+}
+
+.radar .hit {
+  fill: transparent;
+}
+
+.pr-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font: 400 14px var(--hangul);
+}
+
+.pr-legend span::before {
+  content: '';
+  display: inline-block;
+  width: 18px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-top: 3px solid #2fa58a;
+}
+
+.pr-legend .form::before {
+  border-top: 3px dashed #c98a1b;
+}
+
+.pr-legend .mid::before {
+  border-top: 1px solid var(--mute);
+}
+
+.pr-caption {
+  min-height: 40px;
+  margin: 8px 0 0;
+  font: 400 14px/1.4 var(--hangul);
+  color: var(--mute);
+  word-break: keep-all;
+}
+
+.pr-insight {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px dashed var(--deep);
+}
+
+.pr-insight i {
+  font: 400 15px/1.3 var(--hangul);
+  color: var(--mute);
+}
+
+.pr-insight.good i {
+  color: var(--lime);
+}
+
+.pr-insight.work i {
+  color: var(--coral);
+}
+
+.pr-insight:is(.rise, .fall) i {
+  color: var(--ball);
+}
+
+.pr-insight b {
+  font: 700 16px/1.3 var(--hangul);
+}
+
+.pr-insight p {
+  margin: 3px 0 0;
+  font: 400 15px/1.4 var(--hangul);
+  word-break: keep-all;
+}
+
+.pr-table {
+  width: 100%;
+  margin-top: 12px;
+  border-collapse: collapse;
+  font: 400 14px/1.3 var(--hangul);
+}
+
+.pr-table :is(th, td) {
+  padding: 4px 3px;
+  text-align: right;
+  font-weight: 400;
+}
+
+.pr-table :is(th, td):first-child {
+  text-align: left;
+}
+
+.pr-table th {
+  color: var(--mute);
+  border-bottom: 1px solid var(--deep);
+}
+
+.pr-table .on {
+  background: var(--deep);
+}
+
+.pr-matches ol {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pr-matches li {
+  display: grid;
+  grid-template-columns: 26px 56px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 5px 0;
+  border-bottom: 1px dashed var(--deep);
+  font: 400 15px/1.25 var(--hangul);
+}
+
+.pr-matches small {
+  font: 400 13px var(--hangul);
+  color: var(--mute);
+}
+
+.pr-foe {
+  overflow-wrap: anywhere;
+}
+
+.pr-result {
+  padding: 3px 0;
+  text-align: center;
+  font: 700 13px/1 var(--hangul);
+  background: var(--deep);
+}
+
+.pr-result.w {
+  color: var(--lime);
+}
+
+.pr-result.l {
+  color: var(--coral);
+}
+
+@media (max-width: 800px) {
+  .pr-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 400px) {
+  /* A label beside its control leaves too little room for the words in the control. */
+  .settings.settings,
+  .touch-settings .settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+  }
+  .settings.settings > label:not(:first-child) {
+    margin-top: 6px;
+  }
+}
+
+@media (max-width: 480px) {
+  /* The labels go above and below the drawing, which then gets the full width. */
+  .radar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      'lu top ru'
+      'chart chart chart'
+      'ld bottom rd';
+    gap: 10px 6px;
+  }
+  .radar svg {
+    width: min(100%, 230px);
+    justify-self: center;
+  }
+  .radar-label {
+    white-space: normal;
+  }
+  .radar-label:is(.left-up, .left-down) {
+    text-align: left;
+  }
+  .radar-label:is(.right-up, .right-down) {
+    text-align: right;
+  }
+  .pr-tiles {
+    grid-template-columns: 1fr 1fr;
+  }
+  .pr-matches li {
+    grid-template-columns: 26px 50px minmax(0, 1fr);
+  }
+  .pr-matches small {
+    grid-column: 3;
+  }
+  .pr-table {
+    font-size: 13px;
+  }
+  .pr-table :is(th, td) {
+    padding-inline: 1px;
+  }
+}
+
+/* ── pause: nothing half hidden behind the panel ───────────────── */
+
+.hud.paused .minimap {
+  visibility: hidden;
+}
+
+@media (max-width: 1200px), (max-height: 620px) {
+  .hud.paused .sb {
+    visibility: hidden;
+  }
+}
+
+/* A lesson card sits at the top; the score of a lesson says nothing, so it makes way for the card. */
+@media (max-width: 1400px) {
+  :root:not(.touch-device):has(.tut:not(.hidden, .covered)) .sb {
+    visibility: hidden;
+  }
 }

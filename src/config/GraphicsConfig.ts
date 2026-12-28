@@ -41,7 +41,7 @@ export const RenderModes: Record<RenderModeId, { label: string; style: PixelStyl
 
 /** The look choice on the settings screen: a render mode with the camera that suits it. */
 export const ScreenStyles = {
-  broadcast: { label: tr('픽셀 중계 (기본)', 'Pixel broadcast (default)'), renderMode: 'pixel', camera: 'classic' },
+  broadcast: { label: tr('픽셀 중계 (기본)', 'Pixel (default)'), renderMode: 'pixel', camera: 'classic' },
   wideClassic: { label: tr('와이드 클래식', 'Wide Classic'), renderMode: 'classic', camera: 'high' },
 } as const satisfies Record<string, { label: string; renderMode: RenderModeId; camera: string }>;
 export type ScreenStyleId = keyof typeof ScreenStyles;
