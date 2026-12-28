@@ -4,6 +4,7 @@ import { createMatch, type MatchRuntime } from '../src/application/MatchFactory'
 import { DEFAULT_DIFFICULTY, DIFFICULTY_ORDER, Difficulty, isDifficultyId, type DifficultyId } from '../src/config/DifficultyConfig';
 import type { Player } from '../src/domain/entities/Player';
 import { AIController } from '../src/simulation/controllers/AIController';
+import { GoalkeeperAIController } from '../src/simulation/controllers/GoalkeeperAIController';
 import { classicMapper, ScriptedInput, runSteps } from './support/TestHarness';
 
 const human = (difficulty?: DifficultyId): MatchRuntime =>
@@ -55,13 +56,35 @@ describe('Difficulty', () => {
     expect(play(human('semiPro'))).toBe(play(human()));
   });
 
-  it('only the CPU side reads the game slower on beginner (and faster on pro); the user’s teammates are unchanged', () => {
+  it('the CPU side reads the game slower on beginner and faster on pro; the user’s teammates never read it slower than the CPU', () => {
     const base = human('semiPro');
     const easy = human('beginner');
     const hard = human('pro');
     expect(delay(outfield(easy, 'away'))).toBeCloseTo(delay(outfield(base, 'away')) * Difficulty.beginner.cpuReaction, 6);
     expect(delay(outfield(hard, 'away'))).toBeCloseTo(delay(outfield(base, 'away')) * Difficulty.pro.cpuReaction, 6);
     expect(delay(outfield(easy, 'home'))).toBeCloseTo(delay(outfield(base, 'home')), 6);
+    expect(delay(outfield(hard, 'home'))).toBeCloseTo(delay(outfield(base, 'home')) * Difficulty.pro.mateReaction, 6);
+    for (const id of DIFFICULTY_ORDER) expect(Difficulty[id].mateReaction).toBeLessThanOrEqual(Difficulty[id].cpuReaction);
+  });
+
+  it('on pro both keepers read a shot equally soon; on beginner the user’s is sooner', () => {
+    // The same keeper on both sides, so only the difficulty can tell them apart.
+    const reaction = (id: DifficultyId, side: 'home' | 'away'): number => {
+      const rt = createMatch({
+        home: DefaultHomeTeam,
+        away: DefaultHomeTeam,
+        human: { side: 'home', input: new ScriptedInput(), directionMapper: classicMapper },
+        seed: 5,
+        difficulty: id,
+      });
+      const c = rt.world.team(side).getPlayers().find((p) => p.isGoalkeeper)!.controller;
+      if (!(c instanceof GoalkeeperAIController)) throw new Error('not a keeper AI');
+      return c.shotReaction;
+    };
+    expect(reaction('pro', 'home')).toBeCloseTo(reaction('pro', 'away'), 6);
+    expect(reaction('pro', 'home')).toBeCloseTo(reaction('semiPro', 'home') * 0.6, 6);
+    expect(reaction('semiPro', 'home')).toBeCloseTo(reaction('semiPro', 'away'), 6);
+    expect(reaction('beginner', 'home')).toBeLessThan(reaction('beginner', 'away'));
   });
 
   it('aim error: the CPU side is looser on beginner, the user’s own player tighter, his AI teammates as tuned', () => {
