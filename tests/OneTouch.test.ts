@@ -65,7 +65,7 @@ const passToB = (s: Scene): void => {
 
 describe('One-touch pre-input', () => {
   it('the cursor follows the pass, and S pressed while it is on its way plays it first time, without a controlling touch', () => {
-    const s = scene(-2, 8);
+    const s = scene(-6, 9);
     const c = s.m.runtime.coordinator;
     passToB(s);
     expect(c.snapshot.controlledPlayerId).toBe(s.b.id);

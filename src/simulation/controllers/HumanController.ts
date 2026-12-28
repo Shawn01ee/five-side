@@ -6,7 +6,7 @@ import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSna
 import { PlayerCommand, type ActionIntent, type PassStyle, type ShotStyle, type SkillMove } from '../../domain/models/PlayerCommand';
 import type { PlayerId } from '../../domain/models/Types';
 import { evaluatePassOptions } from '../actions/PassingSystem';
-import { arrive } from '../movement/SteeringBehaviour';
+import { meetPass, runToMeet } from '../ai/ReceiveRun';
 import { findInterception } from '../physics/SpatialQueries';
 
 /** How long an early button press is remembered (pressing pass just before the ball arrives). */
@@ -298,8 +298,7 @@ export class HumanController implements IPlayerController {
       // receiver away from the pass).
       if (incoming) {
         if (steering) cmd.touchDir.copy(cmd.move);
-        const meet = findInterception(self, s.ball, 6.6);
-        arrive(self.x, self.z, meet.x, meet.z, cmd, { urgent: true, stopRadius: 0.1 });
+        runToMeet(self, meetPass(s, self, s.ball), cmd);
         cmd.setFaceTarget(s.ball.x, s.ball.z);
       }
     } else {
@@ -366,7 +365,8 @@ export class HumanController implements IPlayerController {
     const plan = evaluatePassOptions({
       snapshot: s,
       passer: self,
-      aim: aim ?? this.facingAim.set(Math.cos(self.facing), Math.sin(self.facing)),
+      // At a restart with no arrow held, the open man, not whoever stands where the taker happens to look.
+      aim: aim ?? (s.phase === 'inPlay' ? this.facingAim.set(Math.cos(self.facing), Math.sin(self.facing)) : null),
       style: 'ground',
       attackDirection: s.attackDirection[self.side],
       halfLength: this.pitch.halfLength,
@@ -376,10 +376,11 @@ export class HumanController implements IPlayerController {
     this.previewId = plan?.receiverId ?? null;
     const mate = this.previewId !== null ? s.players[this.previewId] : undefined;
     if (mate) {
-      const dir = aim ?? this.facingAim;
+      // Picked for being open, not for a direction: he is the one, wherever he stands.
+      const dir = aim ?? (s.phase === 'inPlay' ? this.facingAim : null);
       const dx = mate.x - self.x;
       const dz = mate.z - self.z;
-      this.previewAlign = (dx * dir.x + dz * dir.z) / (Math.hypot(dx, dz) || 1);
+      this.previewAlign = dir ? (dx * dir.x + dz * dir.z) / (Math.hypot(dx, dz) || 1) : 1;
     }
   }
 

@@ -59,6 +59,8 @@ export interface PossessionSnapshotState {
   lastTouchId: number | null;
   lastTouchSide: TeamSide | null;
   intendedReceiverId: number | null;
+  /** The space a through ball was played into, for the receiver to run on to (null for a pass to feet). */
+  passInto: { readonly x: number; readonly z: number } | null;
   /** Team that currently has the ball (including passes in flight). */
   teamInPossession: TeamSide | null;
   /** How the owner has the ball (null when nobody controls it). */
@@ -160,6 +162,7 @@ export const createMatchSnapshot = (playerCount: number): MatchSnapshotState => 
     lastTouchId: null,
     lastTouchSide: null,
     intendedReceiverId: null,
+    passInto: null,
     teamInPossession: null,
     phase: null,
   },

@@ -21,6 +21,7 @@ export class PossessionManager {
   private _releaserId: PlayerId | null = null;
   private _releaserSide: TeamSide | null = null;
   private _intendedReceiverId: PlayerId | null = null;
+  private _passInto: { readonly x: number; readonly z: number } | null = null;
   private immunityUntil = 0;
   private readonly ignoreUntil: Float64Array;
 
@@ -49,6 +50,10 @@ export class PossessionManager {
   }
   get intendedReceiverId(): PlayerId | null {
     return this._intendedReceiverId;
+  }
+  /** The space the pass in flight was played into, while it has a receiver. */
+  get passInto(): { readonly x: number; readonly z: number } | null {
+    return this._state === 'pass' && this._intendedReceiverId !== null ? this._passInto : null;
   }
   get releaserId(): PlayerId | null {
     return this._releaserId;
@@ -111,7 +116,7 @@ export class PossessionManager {
   }
 
   /** The owner (or a kicker) sends the ball away. */
-  release(kind: ReleaseKind, id: PlayerId, side: TeamSide, time: number, receiverId: PlayerId | null = null): void {
+  release(kind: ReleaseKind, id: PlayerId, side: TeamSide, time: number, receiverId: PlayerId | null = null, into: { readonly x: number; readonly z: number } | null = null): void {
     this._state = kind === 'pass' ? 'pass' : kind === 'shot' ? 'shot' : 'free';
     this._ownerId = null;
     this._ownerSide = null;
@@ -120,6 +125,7 @@ export class PossessionManager {
     this._releaserId = id;
     this._releaserSide = side;
     this._intendedReceiverId = kind === 'pass' ? receiverId : null;
+    this._passInto = into;
     this.ignorePlayer(id, time + this.config.kickerIgnoreTime);
     this.announce();
   }

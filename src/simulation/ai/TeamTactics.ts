@@ -8,6 +8,7 @@ import { findInterception, nearestOpponentDistance, passLaneRisk } from '../phys
 import type { FormationSystem, MutablePoint, ShapeMode } from './FormationSystem';
 import { SpaceControl } from './SpaceControl';
 import { AttackPatterns, type PatternPass } from './AttackPatterns';
+import { SetPieces } from './SetPieces';
 
 export type AssignmentKind =
   | 'hold'
@@ -80,14 +81,19 @@ export class TeamTactics implements ITacticalBoard {
   private readonly supportSpots = new Map<PlayerId, MutablePoint>();
   /** When each supporter next looks for a new spot (off-ball movement). */
   private readonly nextShift = new Map<PlayerId, number>();
+  /** Until when a supporter bursts away to the new spot he has just picked. */
+  private readonly burstUntil = new Map<PlayerId, number>();
   private isolating = false;
   /** Who each defender marked last update (marking hysteresis). */
   private readonly markOf = new Map<PlayerId, PlayerId>();
+  /** Where the markers at a restart take each man to be: they follow a sudden break late. */
+  private readonly believed = new Map<PlayerId, MutablePoint>();
   private readonly idle: MutableAssignment = { kind: 'hold', x: 0, z: 0, urgent: false, targetId: null };
   private readonly point: MutablePoint = { x: 0, z: 0 };
   /** Who controls which part of the pitch, refreshed with each tactics update. */
   readonly space: SpaceControl;
   private readonly patterns: AttackPatterns;
+  private readonly setPieces: SetPieces;
   private nextUpdate = 0;
   private presserId: PlayerId | null = null;
   private runnerId: PlayerId | null = null;
@@ -119,6 +125,7 @@ export class TeamTactics implements ITacticalBoard {
   ) {
     this.space = new SpaceControl(pitch);
     this.patterns = new AttackPatterns(side, pitch, this.space);
+    this.setPieces = new SetPieces(pitch);
   }
 
   assignment(playerId: PlayerId): TacticalAssignment {
@@ -164,6 +171,7 @@ export class TeamTactics implements ITacticalBoard {
     this.supportSpots.clear();
     this.markOf.clear();
     this.patterns.reset();
+    this.setPieces.reset();
     this.nextUpdate = 0;
     this.presserId = null;
     this.runnerId = null;
@@ -190,6 +198,7 @@ export class TeamTactics implements ITacticalBoard {
     this.space.update(snapshot);
     this.trackPossession(snapshot, possessionSide, time);
     this.lastPossessionSide = possessionSide;
+    if (snapshot.phase === 'inPlay') this.believed.clear();
     this.lastPhase = snapshot.phase;
     // A requested run survives the transition from our pass to our teammate's control.
     if (transition && !(this.runnerId !== null && time < this.runUntil && possessionSide === this.side)) this.runnerId = null;
@@ -215,7 +224,7 @@ export class TeamTactics implements ITacticalBoard {
       case 'goalClearance':
       case 'freeKick':
       case 'penalty':
-        this.restart(snapshot, mine, dir);
+        this.restart(snapshot, mine, theirs, dir, time);
         break;
       default:
         // Goal celebrations and breaks: stroll back to kick-off shape.
@@ -322,6 +331,9 @@ export class TeamTactics implements ITacticalBoard {
       } else if (p.id === receiverId) {
         const meet = findInterception(p, s.ball, REACH_SPEED);
         this.write(p.id, 'receive', meet.x, meet.z, true, null);
+      } else if (this.setPieces.finishing(p.id, time) && !carrier) {
+        const run = this.setPieces.finishing(p.id, time)!;
+        this.write(p.id, 'run', run.x, run.z, true, null);
       } else if (patternRun && !p.isHumanControlled && !(running && this.runnerRequested)) {
         this.write(p.id, 'run', patternRun.x, patternRun.z, true, null);
       } else if (running) {
@@ -336,7 +348,8 @@ export class TeamTactics implements ITacticalBoard {
         let u = spot.x * dir;
         let v = spot.z * dir;
         let kind: AssignmentKind = 'support';
-        let urgent = false;
+        // He shows for the ball by breaking away from his marker, not by strolling over.
+        let urgent = time < (this.burstUntil.get(p.id) ?? 0);
         if (p.role === 'PIV' && style.pivotTarget && phase === 'finalThird') {
           // In the final third the pivot pins their last line, a step in front of the deepest
           // defender, but no deeper than the edge of the area (back to goal, a wall to play off).
@@ -524,6 +537,7 @@ export class TeamTactics implements ITacticalBoard {
       if (best > -Infinity) {
         spot.x = bestX;
         spot.z = bestZ;
+        this.burstUntil.set(p.id, time + move.burst);
       }
       return spot;
     }
@@ -736,10 +750,18 @@ export class TeamTactics implements ITacticalBoard {
   // Restarts
   // ---------------------------------------------------------------------------
 
-  private restart(s: MatchSnapshot, mine: PlayerSnapshot[], dir: AttackDirection): void {
+  private restart(s: MatchSnapshot, mine: PlayerSnapshot[], theirs: PlayerSnapshot[], dir: AttackDirection, time: number): void {
     const r = s.restart;
     const ours = r.side === this.side;
     const kickOff = s.phase === 'kickOff';
+    // Penalties and ten-metre kicks have their own places (everybody behind the ball).
+    const routine = !kickOff && s.phase !== 'penalty' && !r.tenMetre;
+    if (routine && ours) this.setPieces.waiting(s, mine, dir, time);
+    // Man for man only in our own half; a restart in theirs (a goal clearance too) meets the formation's block.
+    if (routine && !ours && r.spotX * dir < 0) {
+      this.markRestart(s, mine, theirs, dir);
+      return;
+    }
     const foulRestart = r.type === 'freeKick' || r.type === 'penalty';
     const exclusion = kickOff ? this.pitch.centreCircleRadius + 0.4
       : (foulRestart ? this.restartCfg.foulRestartExclusionRadius : this.restartCfg.restartExclusionRadius) + 0.6;
@@ -747,6 +769,11 @@ export class TeamTactics implements ITacticalBoard {
       if (p.isGoalkeeper) continue;
       if (p.id === r.takerId) {
         this.write(p.id, 'take', p.x, p.z, false, null);
+        continue;
+      }
+      const job = routine ? this.setPieces.target(p.id, time) : null;
+      if (job) {
+        this.write(p.id, 'run', job.x, job.z, true, null);
         continue;
       }
       const mode: ShapeMode = kickOff ? 'kickOff' : ours ? 'attack' : 'defend';
@@ -767,6 +794,63 @@ export class TeamTactics implements ITacticalBoard {
       const c = this.pitch.clampToPlayable(x, z, -0.6);
       this.write(p.id, 'hold', c.x, c.z, !kickOff, null);
     }
+  }
+
+  /**
+   * Defending their restart: one man each, goal-side and leaning toward the ball, the most dangerous
+   * attacker first. Whoever is left (the user's player, if he is among them) guards the way from the
+   * ball to the goal.
+   */
+  private markRestart(s: MatchSnapshot, mine: PlayerSnapshot[], theirs: PlayerSnapshot[], dir: AttackDirection): void {
+    const r = s.restart;
+    const goalX = -dir * this.pitch.halfLength;
+    const keep = this.restartCfg.restartExclusionRadius + 0.3;
+    const free = mine.filter((p) => !p.isGoalkeeper).sort((a, b) => Number(a.isHumanControlled) - Number(b.isHumanControlled));
+    const men = theirs
+      .filter((o) => !o.isGoalkeeper && o.id !== r.takerId)
+      .sort((a, b) => Math.hypot(a.x - goalX, a.z) - Math.hypot(b.x - goalX, b.z));
+    const clear = (x: number, z: number): { x: number; z: number } => {
+      const d = Math.hypot(x - r.spotX, z - r.spotZ);
+      const k = d < keep ? keep / Math.max(d, 0.1) : 1;
+      return this.pitch.clampToPlayable(r.spotX + (x - r.spotX) * k, r.spotZ + (z - r.spotZ) * k, -0.4);
+    };
+    for (const man of men) {
+      const seen = this.believed.get(man.id) ?? { x: man.x, z: man.z };
+      seen.x += (man.x - seen.x) * this.cfg.restartRead;
+      seen.z += (man.z - seen.z) * this.cfg.restartRead;
+      this.believed.set(man.id, seen);
+      const o = { id: man.id, x: seen.x, z: seen.z };
+      const able = free.filter((p) => !p.isHumanControlled);
+      if (able.length === 0 || (men.length > 3 && free.length === 1)) break;
+      let pick = able[0]!;
+      let cost = Infinity;
+      for (const p of able) {
+        const c = Math.hypot(p.x - o.x, p.z - o.z) - (this.markOf.get(p.id) === o.id ? 2 : 0);
+        if (c < cost) {
+          cost = c;
+          pick = p;
+        }
+      }
+      free.splice(free.indexOf(pick), 1);
+      this.markOf.set(pick.id, o.id);
+      const gx = goalX - o.x;
+      const gz = -o.z;
+      const g = Math.hypot(gx, gz) || 1;
+      const bx = r.spotX - o.x;
+      const bz = r.spotZ - o.z;
+      const b = Math.hypot(bx, bz) || 1;
+      // Close and goal-side near goal; further out he keeps a gap, ready for the ball over the top.
+      const gap = g < 9 ? 1.1 : 2.3;
+      const c = clear(o.x + (gx / g) * gap + (bx / b) * 0.2, o.z + (gz / g) * gap + (bz / b) * 0.2);
+      this.write(pick.id, 'mark', c.x, c.z, Math.hypot(c.x - pick.x, c.z - pick.z) > 1.5, o.id);
+    }
+    free.forEach((p, i) => {
+      const gx = goalX - r.spotX;
+      const gz = -r.spotZ;
+      const g = Math.hypot(gx, gz) || 1;
+      const c = clear(r.spotX + (gx / g) * (keep + 0.2 + i * 2.5), r.spotZ + (gz / g) * (keep + 0.2 + i * 2.5));
+      this.write(p.id, 'cover', c.x, c.z, true, null);
+    });
   }
 
   private write(id: PlayerId, kind: AssignmentKind, x: number, z: number, urgent: boolean, targetId: PlayerId | null): void {

@@ -87,6 +87,7 @@ export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, m
   ps.lastTouchId = possession.lastTouchId;
   ps.lastTouchSide = possession.lastTouchSide;
   ps.intendedReceiverId = possession.intendedReceiverId;
+  ps.passInto = possession.passInto;
   ps.teamInPossession = possession.teamInPossession;
   ps.phase = ps.ownerId !== null && extras.control ? extras.control.controlPhase(ps.ownerId, extras.time) : null;
 

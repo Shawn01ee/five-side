@@ -9,7 +9,8 @@ import { PlayerCommand, type ShotStyle, type SkillMove } from '../../domain/mode
 import { otherSide, type AttackDirection, type PlayerId } from '../../domain/models/Types';
 import { arrive } from '../movement/SteeringBehaviour';
 import { evaluatePassOptions } from '../actions/PassingSystem';
-import { findInterception, nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
+import { nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
+import { meetPass, runToMeet } from '../ai/ReceiveRun';
 import { perceivedView } from '../ai/Perception';
 import type { ITacticalBoard } from '../ai/TeamTactics';
 import { carrierPressure, evaluateDribble, evaluatePasses, evaluateShot, type PassOption } from '../ai/UtilityAI';
@@ -103,8 +104,7 @@ export class AIController implements IPlayerController {
         break;
       case 'chase':
       case 'receive': {
-        const meet = findInterception(self, seen.ball, 6.6);
-        this.moveTo(self, meet.x, meet.z, true, cmd, 0.1);
+        runToMeet(self, meetPass(seen, self, seen.ball), cmd);
         cmd.setFaceTarget(seen.ball.x, seen.ball.z);
         // A loose ball in front of goal is worth a first-time strike.
         this.tryFirstTimeShot(seen, self, cmd);
