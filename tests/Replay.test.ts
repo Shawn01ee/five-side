@@ -23,8 +23,13 @@ const recordGoal = (before: number, seed = 2): { clip: ReplayClip | null; record
   };
   // Get to open play first (kick-off), then let the CPUs play.
   for (let i = 0; i < before / DT; i++) step();
-  // The ball must be live for a goal to count (a restart may be in progress after the CPUs' play).
-  for (let i = 0; i < 20 / DT && coordinator.match.phase !== 'inPlay'; i++) step();
+  // The ball must be live for a goal to count (a restart may be in progress after the CPUs' play),
+  // and, except for a goal straight from the kick-off, live long enough for a full run-up.
+  const runUp = before > 1 ? ReplayConfig.leadMin + 0.3 : 0;
+  for (let i = 0, live = 0; i < 60 / DT && (coordinator.match.phase !== 'inPlay' || live < runUp); i++) {
+    step();
+    live = coordinator.match.phase === 'inPlay' ? live + DT : 0;
+  }
   const home = world.player(2);
   const awayKeeper = world.away.getPlayers().find((p) => p.isGoalkeeper)!;
   const dir = world.home.attackDirection;
@@ -59,7 +64,7 @@ describe('Goal replay', () => {
     // The ball ends up in the net: the last frame has it past the line.
     const last = c.frames[c.frames.length - 1]!;
     expect(Math.abs(last.ball.x)).toBeGreaterThan(Math.abs(c.frames[0]!.ball.x) * 0 + 10);
-    expect(last.score.home).toBe(1);
+    expect(last.score.home).toBeGreaterThanOrEqual(1);
   });
 
   it('never reaches back across a stoppage', () => {

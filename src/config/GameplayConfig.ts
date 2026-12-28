@@ -442,6 +442,8 @@ export const GameplayConfig = {
     shiftEvery: 1.6,
     minShift: 2.6,
     idleFactor: 0.5,
+    /** Seconds he runs flat out when he sets off for a new spot. */
+    burst: 0.9,
   },
 
   ai: {
@@ -492,6 +494,8 @@ export const GameplayConfig = {
      * between the man and the ball (denying the pass) instead of goal-side of him. 0 = off. 0.6 beat 0 in self-play together with weakTuck (see DEVELOPMENT.md).
      */
     denyLane: 0.6,
+    /** Marking at restarts: how much of a man's change of position is taken in at each tactics update (1 = at once). */
+    restartRead: 0.25,
     /** Weak side: a marker whose man is more than 7 m (lateral) from the ball tucks this share of the excess toward the ball. 0 = off. */
     weakTuck: 0.8,
   },

@@ -7,7 +7,7 @@ import type { PassStyle } from '../../domain/models/PlayerCommand';
 import type { AerialKind, AttackDirection, PlayerId } from '../../domain/models/Types';
 import { firstTimeErrorFactor } from '../../domain/rules/FirstTime';
 import { usesWeakFoot, weakFootPenalty } from '../../domain/rules/Footedness';
-import { nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
+import { findInterception, nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
 import { groundSpeedForDistance, solveLofted } from '../physics/TrajectorySolver';
 import type { SimulationWorld } from '../SimulationWorld';
 
@@ -236,9 +236,29 @@ export class PassingSystem {
       this.spin.set(0, 0, 0);
     }
     ball.kick(this.velocity, this.spin);
-    possession.release('pass', passer.id, passer.side, time, plan.receiverId);
+    // Played into space for nobody in particular: it is for whoever can get there first.
+    if (plan.receiverId === null) plan = { ...plan, receiverId: this.nearestToBall(passer, snapshot) };
+    const intoSpace = style === 'through' || style === 'loftedThrough';
+    possession.release('pass', passer.id, passer.side, time, plan.receiverId, intoSpace ? { x: plan.targetX, z: plan.targetZ } : null);
     events.publish('BallKicked', { playerId: passer.id, kind: lofted ? 'lofted' : 'pass', speed: this.velocity.length() });
     return plan;
+  }
+
+  /** The outfield teammate who can reach the ball just struck first. */
+  private nearestToBall(passer: Player, snapshot: MatchSnapshot): PlayerId | null {
+    const { position: p, velocity: v, wet } = this.world.ball;
+    const ball = { x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, grounded: v.y === 0, wet };
+    let best: PlayerId | null = null;
+    let soonest = Infinity;
+    for (const m of snapshot.players) {
+      if (m.side !== passer.side || m.id === passer.id || m.isGoalkeeper || m.sentOff) continue;
+      const t = findInterception(m, ball, 6.6).time;
+      if (t < soonest) {
+        soonest = t;
+        best = m.id;
+      }
+    }
+    return best;
   }
 
   private isPressured(p: Player): boolean {
