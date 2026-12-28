@@ -27,7 +27,8 @@ const FOLLOW_THROUGH = 0.9;
  */
 const jobsFor = (type: RestartType, u: number, v: number, L: number, W: number): readonly Job[] => {
   const s = v < 0 ? -1 : 1;
-  const farPost: Job = [[L - 6.5, -s * 4.5], [L - 1.9, -s * 1.7], [L - 5.5, -s * 4]];
+  // Away from his marker, who stands goal-side: out beyond the far post, not on to the keeper's toes.
+  const farPost: Job = [[L - 6.5, -s * 2], [L - 3.2, -s * 4.3], [L - 6, -s * 1.8]];
   if (type === 'corner') {
     return [
       [[L - 2.6, s * (W - 2)], [L - 3.1, s * (W - 1.2)], [L - 1.9, s * (W - 2.6)]], // short, by the ball

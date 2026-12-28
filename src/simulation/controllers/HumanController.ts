@@ -7,7 +7,7 @@ import { PlayerCommand, type ActionIntent, type PassStyle, type ShotStyle, type 
 import type { PlayerId } from '../../domain/models/Types';
 import { evaluatePassOptions } from '../actions/PassingSystem';
 import { meetPass, runToMeet } from '../ai/ReceiveRun';
-import { findInterception } from '../physics/SpatialQueries';
+import { findInterception, passLaneRisk } from '../physics/SpatialQueries';
 
 /** How long an early button press is remembered (pressing pass just before the ball arrives). */
 const BUFFER_TIME = 0.35;
@@ -199,7 +199,10 @@ export class HumanController implements IPlayerController {
             this.previewId = h.previewId;
             this.previewAlign = h.previewAlign;
           }
-          if (h.key === 'shortPass') intent = this.pass(h.modifier ? 'driven' : 'ground', pressAim, h.teammate, h.rabona, power);
+          if (h.key === 'shortPass') {
+            intent = this.pass(h.modifier ? 'driven' : 'ground', pressAim, h.teammate, h.rabona, power);
+            if (!h.modifier && intent.kind === 'pass' && this.overTheWall(s, self)) intent = { ...intent, style: 'lofted' };
+          }
           else if (h.key === 'throughPass') intent = this.pass(h.teammate ? 'loftedThrough' : 'through', pressAim, false, h.rabona, power);
           else intent = this.pass('lofted', pressAim, false, h.rabona, power);
           this.passHold = null;
@@ -382,6 +385,19 @@ export class HumanController implements IPlayerController {
       const dz = mate.z - self.z;
       this.previewAlign = dir ? (dx * dir.x + dz * dir.z) / (Math.hypot(dx, dz) || 1) : 1;
     }
+  }
+
+  /**
+   * A restart to a teammate with an opponent standing in the way: along the ground it would only
+   * hit him, so the same key lifts it over.
+   */
+  private overTheWall(s: MatchSnapshot, self: PlayerSnapshot): boolean {
+    const mate = this.previewId !== null ? s.players[this.previewId] : undefined;
+    if (!mate || s.phase === 'inPlay' || s.phase === 'kickOff') return false;
+    const { liftDistance, liftRisk } = GameplayConfig.passing;
+    if (Math.hypot(mate.x - self.x, mate.z - self.z) < liftDistance) return false;
+    const opponents = s.players.filter((o) => o.side !== self.side && !o.sentOff);
+    return passLaneRisk(self, mate, 11, opponents, false) > liftRisk;
   }
 
   /** Short passes go to exactly the highlighted teammate (what you see is what you get). */

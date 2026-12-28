@@ -81,6 +81,48 @@ describe('Set pieces', () => {
     }
   });
 
+  it('a short pass to the far post is lifted over the defender in the way, and reaches the runner', () => {
+    for (const z of [10, -10]) {
+      const { rt, c, input, run, mates } = restart('corner', 20, z);
+      const far = [...mates()].sort((a, b) => (z > 0 ? a.z - b.z : b.z - a.z))[0]!;
+      const kinds: string[] = [];
+      let taken: number | null = null;
+      c.events.on('BallKicked', (e) => kinds.push(e.kind));
+      input.hold(z > 0 ? 'up' : 'down', 'shortPass');
+      run(0.05);
+      input.release('shortPass');
+      run(0.05);
+      input.release('up', 'down');
+      run(2.2, () => {
+        const { state, ownerId } = c.snapshot.possession;
+        if (kinds.length > 0 && c.snapshot.phase === 'inPlay' && state === 'controlled') taken ??= ownerId;
+      });
+      expect(kinds[0]).toBe('lofted');
+      expect(taken).toBe(far.id);
+      expect(rt.world.player(far.id).side).toBe('home');
+    }
+  });
+
+  it('the keeper sets himself for where a cross comes down, not for the ball on its way', () => {
+    const { c, input, run } = restart('corner', 20, 10);
+    let landing: number | null = null;
+    let keeperZ = 0;
+    input.hold('up', 'loftedPass');
+    run(0.05);
+    input.release('loftedPass');
+    run(0.05);
+    input.release('up');
+    run(1.1, () => {
+      if (!c.snapshot.landing.active) return;
+      landing = c.snapshot.landing.z;
+      keeperZ = c.snapshot.players.find((p) => p.side === 'away' && p.isGoalkeeper)!.z;
+    });
+    // The corner is on the +z side and the ball comes down beyond the middle: he must not be drawn to the near post.
+    expect(landing).not.toBeNull();
+    expect(landing!).toBeLessThan(1);
+    expect(keeperZ).toBeLessThan(0.4);
+  });
+
   it('away from their goal one man stays behind the ball', () => {
     for (const u of [-8, 2]) {
       const { run, mates, dir } = restart('kickIn', u, 10);

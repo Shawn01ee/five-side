@@ -40,6 +40,7 @@ export class GoalkeeperAIController implements IPlayerController {
   private readonly cmd = new PlayerCommand();
   private readonly cfg: KeeperTuning;
   private shotSeenAt = -1;
+  private crossSeenAt = -1;
   private reaction = 0.2;
   private holdingSince = -1;
   private readySince = -1;
@@ -217,8 +218,13 @@ export class GoalkeeperAIController implements IPlayerController {
   /** Angle-narrowing position on the line between goal centre and ball. */
   private position(s: MatchSnapshot, self: PlayerSnapshot, goalX: number, goalSign: 1 | -1, cmd: PlayerCommand): void {
     const pitch = this.params.pitch;
-    const bx = s.phase === 'inPlay' ? s.ball.x : 0;
-    const bz = s.phase === 'inPlay' ? s.ball.z : 0;
+    // Their cross in the air: he sets himself for where it comes down, not for where it is now.
+    const inFlight = s.phase === 'inPlay' && s.landing.active && s.possession.state === 'pass' && s.possession.lastTouchSide !== self.side;
+    if (!inFlight) this.crossSeenAt = -1;
+    else if (this.crossSeenAt < 0) this.crossSeenAt = s.time;
+    const cross = inFlight && s.time - this.crossSeenAt >= this.shotReaction + this.cfg.crossRead;
+    const bx = s.phase !== 'inPlay' ? 0 : cross ? s.landing.x : s.ball.x;
+    const bz = s.phase !== 'inPlay' ? 0 : cross ? s.landing.z : s.ball.z;
     const dx = bx - goalX;
     const dz = bz;
     const d = Math.hypot(dx, dz);
@@ -277,6 +283,7 @@ export class GoalkeeperAIController implements IPlayerController {
 
   private resetState(): void {
     this.shotSeenAt = -1;
+    this.crossSeenAt = -1;
     this.holdingSince = -1;
     this.readySince = -1;
     this.lastFeintSeen = -1;
