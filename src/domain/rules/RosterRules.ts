@@ -38,6 +38,24 @@ export const assignRole = (players: readonly RoleSlot[], player: RoleSlot, role:
   player.role = role;
 };
 
+/** The same club player: by where he came from, or by name when either was never picked from a club. */
+export const isSamePlayer = (a: PlayerSetup, b: PlayerSetup): boolean =>
+  a.origin !== undefined && b.origin !== undefined ? a.origin === b.origin : a.name === b.name;
+
+/**
+ * The player who takes the place at `index`. He plays that position, whatever his own, so the
+ * line-up stays valid, and keeps his shirt number unless a teammate wears it: then he gets the
+ * number that was just freed.
+ */
+export const signPlayer = (players: readonly PlayerSetup[], index: number, signing: PlayerSetup): PlayerSetup => {
+  const leaving = players[index]!;
+  const taken = new Set(players.filter((_, i) => i !== index).map((p) => p.shirtNumber));
+  let shirtNumber = signing.shirtNumber;
+  if (taken.has(shirtNumber)) shirtNumber = leaving.shirtNumber;
+  while (taken.has(shirtNumber)) shirtNumber = (shirtNumber % 99) + 1;
+  return { ...signing, attributes: { ...signing.attributes }, role: leaving.role, shirtNumber };
+};
+
 export interface RosterIssue {
   readonly level: 'error' | 'warning';
   readonly message: string;
@@ -146,6 +164,7 @@ const repairPlayer = (raw: unknown, fallback: PlayerSetup): PlayerSetup => {
     preferredFoot: r.preferredFoot === 'left' || r.preferredFoot === 'right' ? r.preferredFoot : fallback.preferredFoot,
     attributes: repairAttributes(r.attributes, fallback.attributes, style),
     ...(style ? { playStyle: style } : {}),
+    ...(typeof r.origin === 'string' && /^[A-Z]{3}-\d{1,2}$/.test(r.origin) ? { origin: r.origin } : {}),
   };
 };
 

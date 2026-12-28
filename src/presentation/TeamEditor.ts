@@ -2,6 +2,7 @@ import { FormationList, formationById } from '../domain/models/Formation';
 import type { AttributePresetId, AttributeValues } from '../domain/models/PlayerAttributes';
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
 import type { PlayerRole, TeamSide } from '../domain/models/Types';
+import { isRetiredTeam } from '../domain/rules/RetiredTeams';
 import {
   ATTRIBUTE_KEYS,
   OUTFIELD_ATTRIBUTE_KEYS,
@@ -12,11 +13,13 @@ import {
   presetAttributes,
   ROLE_NAMES,
   ROLES,
+  signPlayer,
   type RosterIssue,
 } from '../domain/rules/RosterRules';
 import type { Rosters } from '../infrastructure/LocalRosterRepository';
 import { HAIR_COLORS, HAIR_STYLE_NAMES, SKIN_TONES } from '../rendering/views/PlayerLooks';
 import { el, hex } from './dom';
+import { PlayerPicker } from './PlayerPicker';
 import { portrait } from './Portrait';
 import { Screen } from './Screens';
 import { tr } from '../i18n/Language';
@@ -76,7 +79,8 @@ const ATTR_HINTS: Readonly<Record<(typeof ATTRIBUTE_KEYS)[number], string>> = {
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 /**
- * Team editor: friends' names, numbers, positions, looks and ratings for both sides.
+ * Team editor: friends' names, numbers, positions, looks and ratings for both sides, or
+ * players picked from the clubs.
  * Edits a draft; nothing reaches the game until it validates and is saved.
  */
 export class TeamEditor extends Screen {
@@ -88,16 +92,20 @@ export class TeamEditor extends Screen {
   private readonly tabs = el('div', 'ed-tabs');
   private readonly body = el('div', 's-body');
   private readonly message = el('div', 'ed-msg');
+  private readonly head = el('header', 's-head');
+  private readonly picker = new PlayerPicker();
 
   constructor(parent: HTMLElement, private readonly ctx: TeamEditorContext) {
-    super(parent, 'fe');
-    const head = el('header', 's-head');
+    super(parent, 'fe ed-screen');
+    this.message.setAttribute('role', 'status');
     const back = el('button', 's-back', '◀ BACK');
     back.type = 'button';
     back.append(el('kbd', '', 'ESC'));
     back.addEventListener('click', () => this.leave());
-    head.append(back, el('h1', '', 'EDIT TEAMS'), this.tabs);
-    this.root.append(el('div', 'fe-shade'), head, this.body);
+    this.head.append(back, el('h1', '', 'EDIT TEAMS'), this.tabs);
+    this.root.append(el('div', 'fe-shade'), this.head, this.body);
+    // Beside the screen, not in it: the screen scrolls, the picker covers what is on show.
+    parent.append(this.picker.root);
   }
 
   override open(): void {
@@ -112,6 +120,10 @@ export class TeamEditor extends Screen {
 
   override key(code: string): boolean {
     if (code !== 'Escape') return false;
+    if (this.picker.isOpen) {
+      this.picker.close();
+      return true;
+    }
     const active = document.activeElement;
     if (active instanceof HTMLInputElement || active instanceof HTMLSelectElement) {
       active.blur();
@@ -161,7 +173,43 @@ export class TeamEditor extends Screen {
     grid.append(this.teamPanel(team), this.playersPanel(team));
     const acts = el('div', 'su-acts');
     acts.append(this.button(tr('기본값으로', 'Defaults'), () => this.resetSide(), 'btn warn'), this.button('SAVE', () => this.save(), 'btn go'));
-    this.body.replaceChildren(grid, this.message, acts);
+    const foot = el('footer', 'ed-foot');
+    foot.append(this.message, acts);
+    this.body.replaceChildren(...(isRetiredTeam(team as unknown as TeamSetup) ? [this.retiredNotice(team)] : []), grid, foot);
+  }
+
+  /** A dissolved example team the user had edited: kept, and theirs to replace. */
+  private retiredNotice(team: DraftTeam): HTMLElement {
+    const n = el('div', 'ed-old panel');
+    n.append(
+      el('span', '', tr(`해체된 예전 기본 팀(${team.name})입니다. 직접 고친 내용이 있어 그대로 두었습니다.`, `${team.name} is an old default team that has been dissolved. You had edited it, so it was kept.`)),
+      this.button(tr('새 기본 팀으로', 'Use the new team'), () => this.resetSide(), 'btn'),
+    );
+    return n;
+  }
+
+  /** Fill one place with a club player, chosen in the picker. */
+  private pick(team: DraftTeam, index: number): void {
+    const focusRow = (): void => this.body.querySelector<HTMLButtonElement>(`.pl-pick[data-player="${index}"]`)?.focus({ preventScroll: true });
+    this.head.inert = this.body.inert = true;
+    this.picker.open({
+      team: team.players as unknown as readonly PlayerSetup[],
+      index,
+      onClose: () => {
+        this.head.inert = this.body.inert = false;
+        focusRow();
+      },
+      onPick: ({ player }) => {
+        const leaving = team.players[index]!.name;
+        const signed = signPlayer(team.players as unknown as readonly PlayerSetup[], index, player);
+        team.players[index] = clone(signed) as unknown as DraftPlayer;
+        this.touch();
+        this.render();
+        focusRow();
+        const number = signed.shirtNumber === player.shirtNumber ? '' : tr(` ${player.shirtNumber}번은 이미 있어 ${signed.shirtNumber}번을 답니다.`, ` Number ${player.shirtNumber} is taken: new number ${signed.shirtNumber}.`);
+        this.say('warn', tr(`${leaving} 대신 ${player.name}.${number} SAVE를 눌러야 적용됩니다.`, `${player.name} in for ${leaving}.${number} Press SAVE to apply it.`));
+      },
+    });
   }
 
   private teamPanel(team: DraftTeam): HTMLElement {
@@ -222,15 +270,21 @@ export class TeamEditor extends Screen {
   private playerRow(team: DraftTeam, player: DraftPlayer, index: number): HTMLElement {
     const row = el('div', `pl-row${this.openRow === index ? ' open' : ''}`);
     const face = el('img', 'face');
+    face.alt = '';
     face.dataset.player = String(index);
     face.src = portrait(team, player);
+    const pick = this.button('', () => this.pick(team, index), 'pl-pick');
+    pick.dataset.player = String(index);
+    pick.setAttribute('aria-label', tr(`${player.name} 대신 다른 선수 고르기`, `Pick another player for ${player.name}`));
+    pick.append(face, el('span', '', tr('교체', 'PICK')));
     const number = this.number(tr('번호', 'Number'), player.shirtNumber, 1, 99, (v) => {
       player.shirtNumber = v;
     });
     const name = this.text(tr('이름', 'Name'), player.name, 20, (v) => {
       player.name = v;
+      delete player.origin; // renamed: a friend now, not the club player
     });
-    const nick = this.text(tr('별명 (표시 이름)', 'Nickname (shown name)'), player.nickname, 12, (v) => {
+    const nick = this.text(tr('표시 이름', 'Shown name'), player.nickname, 12, (v) => {
       player.nickname = v;
     });
     const role = this.select(
@@ -250,14 +304,19 @@ export class TeamEditor extends Screen {
         this.render();
       },
     );
-    const more = el('button', 'pl-more', this.openRow === index ? '−' : '+');
-    more.type = 'button';
-    more.title = tr('외모·능력치', 'Looks · stats');
-    more.addEventListener('click', () => {
+    const more = this.button('', () => {
       this.openRow = this.openRow === index ? -1 : index;
       this.render();
-    });
-    row.append(face, number, name, nick, role, style, more);
+    }, 'pl-more');
+    more.title = tr('외모·능력치', 'Looks · stats');
+    more.setAttribute('aria-expanded', String(this.openRow === index));
+    more.append(el('span', '', more.title), el('b', '', this.openRow === index ? '−' : '+'));
+    number.classList.add('f-num');
+    name.classList.add('f-name');
+    nick.classList.add('f-nick');
+    role.classList.add('f-role');
+    style.classList.add('f-style');
+    row.append(pick, number, name, nick, role, style, more);
     if (this.openRow === index) row.append(this.detail(team, player));
     return row;
   }

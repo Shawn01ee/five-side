@@ -17,6 +17,8 @@ export interface PlayerSetup {
   readonly attributes: AttributeValues;
   /** The preset the ratings came from, or 'custom' once edited by hand. */
   readonly playStyle?: AttributePresetId | 'custom';
+  /** Which club player this is ('THS-7'), when picked from a club. Gone once renamed: then it is someone else. */
+  readonly origin?: string;
 }
 
 /** Plain data describing a team. Entities are built from this; the data never holds behaviour. */

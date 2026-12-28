@@ -159,7 +159,7 @@ export class Game {
     this.editor = new TeamEditor(ui, {
       load: () => this.teams,
       save: (rosters) => this.saveTeams(rosters),
-      defaults: () => this.deps.rosters.reset(),
+      defaults: () => this.deps.rosters.defaults,
       onBack: () => this.go('menu'),
     });
     this.settingsScreen = new SettingsScreen(ui, screenSettings, () => this.go('menu'));
@@ -302,7 +302,7 @@ export class Game {
     const t = e.target;
     // Let the browser focus and activate individual formation and lineup controls.
     const activatingButton = t instanceof HTMLButtonElement && (e.code === 'Enter' || e.code === 'Space');
-    if (this.mode === 'setup' && (e.code === 'Tab' || activatingButton)) {
+    if ((this.mode === 'setup' || this.mode === 'teams') && (e.code === 'Tab' || activatingButton)) {
       e.stopPropagation();
       return;
     }

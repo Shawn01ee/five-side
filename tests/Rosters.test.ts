@@ -15,9 +15,6 @@ class MemoryStore implements KeyValueStore {
   setItem(key: string, value: string): void {
     this.data.set(key, value);
   }
-  removeItem(key: string): void {
-    this.data.delete(key);
-  }
 }
 
 const renamed = (team: TeamSetup, names: readonly string[]): TeamSetup => ({
@@ -77,14 +74,10 @@ describe('Roster storage', () => {
       setItem: () => {
         throw new Error('quota');
       },
-      removeItem: () => {
-        throw new Error('denied');
-      },
     };
     const repo = new LocalRosterRepository(broken, defaults);
     expect(repo.load().rosters).toBe(defaults);
     expect(repo.save(defaults)).toBe(false);
-    expect(repo.reset()).toBe(defaults);
     expect(new LocalRosterRepository(null, defaults).save(defaults)).toBe(false);
   });
 });
