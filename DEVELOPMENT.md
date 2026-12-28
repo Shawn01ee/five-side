@@ -265,13 +265,32 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
   - 확인: 공 높이 1.3 / 1.65 / 2.0 m에서 이전과 새 동작을 같은 장면으로 찍어 비교했고(브라우저), `Animation.test.ts`에 높이별로 머리가 공에서 0.3 m 안에 오는지 보는 테스트를 넣었습니다(이전 동작에서는 가슴 높이 공에서 0.55 m 떨어져 실패).
   - 하지 않은 것: 헤딩 범위 자체(1.2~2.15 m)와 공이 나가는 속도·방향은 그대로입니다. 직접 해 본 느낌은 확인하지 못했습니다.
 
+### 커리어 (2026-12-28, `Career`, `CareerScreen`)
+- 동네 FC(새로 지은 선수 다섯 명) 또는 저장한 홈 팀으로 시작해 클럽 8곳(`LADDER`)을 차례로 만납니다. 난이도는 입문 2, 아마추어 2, 세미프로 2, 프로 2이고 낮밤과 비는 단계마다 정해져 있습니다. 내 팀이 클럽 그대로이면 그 클럽은 뺍니다.
+- 이겨야만 다음 클럽이 열립니다. 연장까지 비기면 다시 합니다. 이기면 꺾은 클럽에서 한 명을 영입하고, 같은 포지션의 우리 선수가 떠납니다(`sign`, `signPlayer`). 유니폼 색이 비슷하면 상대가 다른 색을 입습니다(`nextMatch`).
+- 결과는 종료 휘슬(`MatchFinished`)에서 바로 저장하므로 결과 화면 전에 창을 닫아도 남습니다. 도중에 나간 경기는 세지 않습니다. 저장은 `five-side.career`(버전 1)이고, 읽을 때 맞지 않으면 커리어가 없는 것으로 봅니다. 커리어 경기는 퀵 매치의 난이도와 설정을 바꾸지 않습니다.
+- 시작 팀 조정(측정, 양 팀 모두 CPU, 우리 쪽 승률): 처음 능력치로는 첫 상대에게 24전 0승이어서 15씩 올렸습니다. 매번 영입할 때 단계별 48경기 승수는 25, 30, 11, 13, 15, 29, 16, 19입니다. 처음 능력치에서 영입을 하지 않으면 8단계 192경기에서 3승이었습니다. 사람이 조작할 때의 난이도는 재지 않았습니다.
+- 클럽끼리는 같은 난이도에서 거의 같은 실력입니다(224경기, 바르샐러드만 조금 약함). 그래서 순서가 아니라 난이도와 시작 팀이 어려움을 만듭니다.
+- 아직 없는 것: 영입 예산, 후보 선수, 선수 성장, 시즌과 순위표.
+
+### 프로필 (2026-12-28, `PlayTally`, `Profile`, `ProfileScreen`, `RadarChart`)
+- `PlayTally`는 **내가 조작한 선수의 플레이만** 셉니다. 패스가 나가는 순간 커서가 받는 선수로 넘어가므로, 스텝이 시작될 때 누구를 조작했는지로 가립니다. 팀 전체를 세면 `MatchStats`와 같은 숫자가 나오는지 테스트로 확인합니다.
+- 여섯 축: 골 결정력(골÷슛), 슛 정확도(유효슛÷슛), 찬스 만들기(받은 동료가 바로 슛한 패스÷패스), 패스 성공률, 볼 지키기(태클에 뺏기지 않은 비율), 태클 성공률.
+- 50점은 CPU 평균입니다(클럽 8팀, 세미프로, 224경기에서 필드 선수 합계: 31%, 43%, 6.5%, 58%, 94%, 22%). 0점과 100점의 폭(`span`)은 손으로 정한 값입니다. 시도가 적으면 평균 쪽으로 당기고(`prior`), 기준 횟수(`enough`)보다 적으면 점수 대신 "기록 적음"으로 표시하고 분석하지 않습니다.
+- 분석(`analyse`)은 평균에서 6점 넘게 떨어진 가장 강한 축과 약한 축, 그리고 최근 5경기를 그 전 경기들과 비교해 8점 넘게 바뀐 축을 말합니다. 끝까지 한 퀵 매치와 커리어 경기가 들어가고, 튜토리얼은 빠집니다. 저장은 `five-side.profile`(버전 1, 합계와 최근 20경기)이고 브라우저 밖으로 보내지 않습니다.
+
+### 화면 겹침 정리 (2026-12-28)
+- 타이틀부터 결과까지 모든 화면을 7가지 크기(1280×720, 960×640, 620×700, 844×390, 667×375, 390×844, 320×568)와 두 언어로 열어 글자끼리 겹침, 잘림, 가로 넘침, 버튼과 선택 상자 넘침을 검사했습니다(590장, 0건). 검사 도구는 저장소에 없습니다.
+- 고친 것: PC 스코어보드의 점수가 긴 팀 이름에 밀려 상자 밖으로 나가던 것(폭이 내용에 맞게 늘고, 아주 긴 이름은 줄임표), 작은 창에서 튜토리얼 카드가 스코어보드를 덮던 것, 일시정지 창 뒤로 스코어보드와 미니맵이 반쯤 보이던 것, 가로 폰의 팀 편집에서 유니폼 색 이름이 포메이션을 덮던 것, 작은 폰의 설정 선택 상자.
+- 경기력 그래프의 이름과 점수는 SVG 글자가 아니라 그림 둘레의 그리드 칸이라, 화면이 작아져도 글자 크기가 그대로이고 그림이나 서로와 겹치지 않습니다.
+
 ### 선수 고르기 (2026-12-27, `PlayerPool`, `PlayerPicker`, `RetiredTeams`)
 - 팀 편집에서 선수 얼굴의 "교체"를 누르면 클럽 8팀의 선수 40명이 그 자리의 포지션으로 걸러져 나옵니다. 포지션과 팀으로 다시 거를 수 있고, 카드의 능력치는 나가는 선수보다 높으면 초록, 낮으면 빨강입니다. 고른 선수는 `signPlayer`가 그 자리의 포지션을 맡기고, 등번호가 겹치면 나가는 선수의 번호를 줍니다. SAVE를 눌러야 저장됩니다.
 - 고른 선수에는 `PlayerSetup.origin`('THS-7')이 남아 언어를 바꿔도 같은 선수로 알아봅니다. 이름을 고치면 지워집니다(그때부터는 친구). 저장 버전은 1 그대로이고, `origin`이 없는 예전 저장도 그대로 읽습니다.
 - 저장된 한판 FC와 Harbour Blue는 `LocalRosterRepository.load`가 새 기본 팀으로 바꿉니다. 이름, 번호, 외모, 유니폼, 포메이션, 플레이 스타일 중 하나라도 고친 팀은 그대로 두고, 편집 화면에서 바꿀지 묻습니다. 읽을 때는 저장소에 쓰지 않습니다.
 - 고친 버그: "기본값으로"를 누르면 SAVE 전에 저장된 두 팀이 모두 지워졌습니다(`reset()` 삭제, `defaults`로 대체).
 - 편집 화면의 선수 줄은 창이 아니라 패널 폭에 맞춰 바뀝니다(컨테이너 쿼리). 전에는 1280px 창에서도 오른쪽이 74px 잘렸습니다.
-- 아직 없는 것: 영입 예산, 후보 선수, 두 팀보다 많은 저장, 커리어 모드.
+- 아직 없는 것: 영입 예산, 후보 선수, 두 팀보다 많은 저장.
 
 ### 비 날씨 (2026-12-27, `WeatherConfig`, `RainView`)
 - 준비 화면의 WEATHER에서 CLEAR(기본)와 RAIN을 고릅니다. 양 팀에 똑같이 적용되고, 맑은 날의 물리는 그대로입니다. 메뉴 배경 경기와 튜토리얼은 항상 맑습니다.
@@ -579,6 +598,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 - [x] 상세 경기장, 인스턴스 관중(팀 색 반영)
 - [x] 팀 에디터(이름·별명·등번호·포지션·플레이 스타일·외모·능력치), `LocalRosterRepository`(버전·검증·필드별 복구)
 - [x] 클럽 선수 고르기(`PlayerPicker`)
+- [x] 커리어(클럽 8곳, 영입)와 프로필(경기력 그래프, 분석)
 - [x] Pixel Tennis Open 느낌의 풋살 전용 디자인(Silkscreen·VT323·Galmuri11, 타이틀·메뉴·세팅·에디터·HUD)
 - [x] 밤 세션(투광등, 별·달 하늘) / 낮 세션, 메뉴 뒤 등각 투영 디오라마
 - [ ] 오디오
@@ -602,7 +622,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 언어: `src/i18n/Language.ts`의 `tr('한글', 'English')`가 문구를 고릅니다. 선택은 localStorage `five-side.language`에 저장하고, 바꾸면 페이지를 다시 읽습니다. 새 문구는 `tr`로 감싸 두 언어를 함께 넣습니다.
 
-`npm run test` — **52개 파일, 346개 테스트 통과(1개는 자기 대결용으로 건너뜀)**.
+`npm run test` — **54개 파일, 363개 테스트 통과(1개는 자기 대결용으로 건너뜀)**.
 
 | 파일 | 다루는 내용 |
 |---|---|
@@ -639,6 +659,8 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 | Locomotion | 방향별 속도(앞 1, 옆·뒤 감소, 각도에 따라 줄기만 함, 좌우 대칭), 속도에 따른 회전 속도(전력 질주 360°/s 미만), 느릴 땐 보고 싶은 곳·빠를 땐 달리는 방향, CPU 경기에서 빠르게 달릴 때 옆·뒤 방향 2% 미만, 골 직후 5% 미만 |
 | OneTouch | 패스가 차지면 커서가 받을 선수로, 공이 오기 한참 전(0.35초 넘게) 누른 S가 컨트롤 없이 원터치 패스로 나감, 원터치 패스 뒤 커서가 다음 동료로, 골 앞에서 미리 누른 D가 논스톱 슛, 가로채기 뒤엔 선입력이 사라져 다음 공에 나가지 않음, 끝내 오지 않는 공은 시간 초과, 빠른 공·낮은 퍼스트 터치일수록 큰 오차 |
 | Rosters | 저장/불러오기, 손상 JSON·버전 불일치 복구, 필드별 수리, 저장소 예외, 포지션·등번호·이름 검증, 유니폼 경고 |
+| Career | 클럽 순서와 난이도, 이길 때만 진행, 영입 조건, 우승, 유니폼 색 겹침, 저장과 손상된 저장 |
+| Profile | 내 플레이만 세기, 팀 통계와 일치, 축 점수, 분석 문장과 기록 부족, 최근 추세, 저장과 손상된 저장 |
 | PlayerPool | 클럽 선수 40명의 저장·복원, 자리와 등번호 배정, 같은 선수 판정, 예전 기본 팀 교체와 고친 팀 보존 |
 
 ### 브라우저 검증 (Chrome 헤드리스, DevTools 프로토콜로 실제 키 입력)
@@ -668,7 +690,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 | 위치 | 주요 클래스 |
 |---|---|
-| `src/application` | `Game`, `GameLoop`, `MatchCoordinator`, `MatchFactory`, `MatchStats`, `CompositionRoot`, `DefaultRosters`, `ClubRosters`, `PlayerPool`, `Tutorial`(프롤로그 레슨) |
+| `src/application` | `Game`, `GameLoop`, `MatchCoordinator`, `MatchFactory`, `MatchStats`, `CompositionRoot`, `DefaultRosters`, `ClubRosters`, `PlayerPool`, `Career`, `Profile`, `PlayTally`, `Tutorial`(프롤로그 레슨) |
 | `src/domain` | 엔티티(`Player`, `Ball`, `Team`, `Match`), `RosterRules`, `RetiredTeams`, `Footedness`(약발 판정), `PitchGeometry`, `TeamSetup`, 이벤트 |
 | `src/simulation/actions` | `DribblingSystem`(터치 드리블), `BallControlSystem`, `PassingSystem`, `ShootingSystem`, `TacklingSystem`, `GoalkeeperSaveSystem`, `ActionResolver`, `PossessionManager` |
 | `src/simulation/controllers` | `HumanController`(골키퍼 손 배급 포함), `AIController`, `GoalkeeperAIController`, `PlayerSwitcher` |
@@ -676,7 +698,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 | `src/simulation/ai` | `TeamTactics`(팀 단계 상태 기계·역할 행동·마킹), `SpaceControl`(영향 지도), `FormationSystem`, `UtilityAI`, `GoalkeeperPrediction`, `Perception`(인지 지연) |
 | `src/rendering` | `GameRenderer`, `PixelRenderPipeline`, `BroadcastCamera`, `DioramaCamera`, `Lighting`, `views/`(`PlayerAnimation`의 터치·발바닥 포즈, `ControlRing`) |
 | `src/audio` | `AudioManager`(효과음·크라우드), `Music`(배경음악 악보·시퀀서·합성), `SoundCues` |
-| `src/presentation` | `TutorialHUD`, `Screens`(프롤로그 이야기 포함, 타이틀·메뉴·세팅·설정·도움말·일시정지·결과), `TeamEditor`, `PlayerPicker`, `MatchHUD`, `Minimap`, `Portrait` |
-| `src/infrastructure` | `InputManager`, `LocalRosterRepository` |
+| `src/presentation` | `TutorialHUD`, `Screens`(프롤로그 이야기 포함, 타이틀·메뉴·세팅·설정·도움말·일시정지·결과), `TeamEditor`, `PlayerPicker`, `CareerScreen`, `ProfileScreen`, `RadarChart`, `MatchHUD`, `Minimap`, `Portrait` |
+| `src/infrastructure` | `InputManager`, `LocalRosterRepository`, `JsonSlot` |
 | `src/tools/motion-lab` | 모션 시트 캡처 도구(개발 서버 전용) |
 | `src/config` | 물리·게임플레이·카메라·그래픽 튜닝 값 |
