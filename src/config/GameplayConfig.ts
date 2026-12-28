@@ -272,6 +272,9 @@ export const GameplayConfig = {
     /** Extra error at weak foot 1 (none at 99); see Footedness. */
     weakFootErrorDeg: 9,
     loftedLaunchDeg: 30,
+    /** At a restart a short pass this long, through a lane this risky, is lifted over the man in the way. */
+    liftDistance: 7,
+    liftRisk: 0.6,
     throughLeadDistance: 3.5,
     /** Utility weights (normalised inputs 0–1). */
     weights: {
@@ -405,6 +408,8 @@ export const GameplayConfig = {
     /** The keeper sets himself this far from the carrier, at most this far off his line. */
     closeDownStandOff: 3.0,
     closeDownMaxOut: 3.0,
+    /** A cross is harder to read than a shot: this much longer (s) before he moves for where it comes down. */
+    crossRead: 0.1,
     /** Extra reaction time when a shot comes while the keeper is still moving (s at 4 m/s). */
     unsetReactionPenalty: 0.12,
     /** A loose touch this close is smothered at the carrier's feet (checked this often). */
