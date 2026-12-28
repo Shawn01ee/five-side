@@ -265,6 +265,14 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
   - 확인: 공 높이 1.3 / 1.65 / 2.0 m에서 이전과 새 동작을 같은 장면으로 찍어 비교했고(브라우저), `Animation.test.ts`에 높이별로 머리가 공에서 0.3 m 안에 오는지 보는 테스트를 넣었습니다(이전 동작에서는 가슴 높이 공에서 0.55 m 떨어져 실패).
   - 하지 않은 것: 헤딩 범위 자체(1.2~2.15 m)와 공이 나가는 속도·방향은 그대로입니다. 직접 해 본 느낌은 확인하지 못했습니다.
 
+### 선수 고르기 (2026-12-27, `PlayerPool`, `PlayerPicker`, `RetiredTeams`)
+- 팀 편집에서 선수 얼굴의 "교체"를 누르면 클럽 8팀의 선수 40명이 그 자리의 포지션으로 걸러져 나옵니다. 포지션과 팀으로 다시 거를 수 있고, 카드의 능력치는 나가는 선수보다 높으면 초록, 낮으면 빨강입니다. 고른 선수는 `signPlayer`가 그 자리의 포지션을 맡기고, 등번호가 겹치면 나가는 선수의 번호를 줍니다. SAVE를 눌러야 저장됩니다.
+- 고른 선수에는 `PlayerSetup.origin`('THS-7')이 남아 언어를 바꿔도 같은 선수로 알아봅니다. 이름을 고치면 지워집니다(그때부터는 친구). 저장 버전은 1 그대로이고, `origin`이 없는 예전 저장도 그대로 읽습니다.
+- 저장된 한판 FC와 Harbour Blue는 `LocalRosterRepository.load`가 새 기본 팀으로 바꿉니다. 이름, 번호, 외모, 유니폼, 포메이션, 플레이 스타일 중 하나라도 고친 팀은 그대로 두고, 편집 화면에서 바꿀지 묻습니다. 읽을 때는 저장소에 쓰지 않습니다.
+- 고친 버그: "기본값으로"를 누르면 SAVE 전에 저장된 두 팀이 모두 지워졌습니다(`reset()` 삭제, `defaults`로 대체).
+- 편집 화면의 선수 줄은 창이 아니라 패널 폭에 맞춰 바뀝니다(컨테이너 쿼리). 전에는 1280px 창에서도 오른쪽이 74px 잘렸습니다.
+- 아직 없는 것: 영입 예산, 후보 선수, 두 팀보다 많은 저장, 커리어 모드.
+
 ### 비 날씨 (2026-12-27, `WeatherConfig`, `RainView`)
 - 준비 화면의 WEATHER에서 CLEAR(기본)와 RAIN을 고릅니다. 양 팀에 똑같이 적용되고, 맑은 날의 물리는 그대로입니다. 메뉴 배경 경기와 튜토리얼은 항상 맑습니다.
 - **공**(`WET_SURFACE`): 구름 감속 0.9 → 0.55, 감쇠 0.34 → 0.22, 바운드 0.56 → 0.42, 바운드 때 잃는 속도 20% → 8%. 패스는 마른 코트처럼 차므로 더 세게 도착합니다.
@@ -567,6 +575,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 ### Milestone 3 — Visual Quality and Personalization
 - [x] 상세 경기장, 인스턴스 관중(팀 색 반영)
 - [x] 팀 에디터(이름·별명·등번호·포지션·플레이 스타일·외모·능력치), `LocalRosterRepository`(버전·검증·필드별 복구)
+- [x] 클럽 선수 고르기(`PlayerPicker`)
 - [x] Pixel Tennis Open 느낌의 풋살 전용 디자인(Silkscreen·VT323·Galmuri11, 타이틀·메뉴·세팅·에디터·HUD)
 - [x] 밤 세션(투광등, 별·달 하늘) / 낮 세션, 메뉴 뒤 등각 투영 디오라마
 - [ ] 오디오
@@ -590,7 +599,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 언어: `src/i18n/Language.ts`의 `tr('한글', 'English')`가 문구를 고릅니다. 선택은 localStorage `five-side.language`에 저장하고, 바꾸면 페이지를 다시 읽습니다. 새 문구는 `tr`로 감싸 두 언어를 함께 넣습니다.
 
-`npm run test` — **51개 파일, 336개 테스트 통과(1개는 자기 대결용으로 건너뜀)**.
+`npm run test` — **52개 파일, 345개 테스트 통과(1개는 자기 대결용으로 건너뜀)**.
 
 | 파일 | 다루는 내용 |
 |---|---|
@@ -627,6 +636,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 | Locomotion | 방향별 속도(앞 1, 옆·뒤 감소, 각도에 따라 줄기만 함, 좌우 대칭), 속도에 따른 회전 속도(전력 질주 360°/s 미만), 느릴 땐 보고 싶은 곳·빠를 땐 달리는 방향, CPU 경기에서 빠르게 달릴 때 옆·뒤 방향 2% 미만, 골 직후 5% 미만 |
 | OneTouch | 패스가 차지면 커서가 받을 선수로, 공이 오기 한참 전(0.35초 넘게) 누른 S가 컨트롤 없이 원터치 패스로 나감, 원터치 패스 뒤 커서가 다음 동료로, 골 앞에서 미리 누른 D가 논스톱 슛, 가로채기 뒤엔 선입력이 사라져 다음 공에 나가지 않음, 끝내 오지 않는 공은 시간 초과, 빠른 공·낮은 퍼스트 터치일수록 큰 오차 |
 | Rosters | 저장/불러오기, 손상 JSON·버전 불일치 복구, 필드별 수리, 저장소 예외, 포지션·등번호·이름 검증, 유니폼 경고 |
+| PlayerPool | 클럽 선수 40명의 저장·복원, 자리와 등번호 배정, 같은 선수 판정, 예전 기본 팀 교체와 고친 팀 보존 |
 
 ### 브라우저 검증 (Chrome 헤드리스, DevTools 프로토콜로 실제 키 입력)
 - 타이틀(밤 디오라마) → 메뉴 → 팀 에디터에서 이름 입력·저장(LocalStorage) → 퀵 매치 → 경기 HUD에 친구 이름 표시
@@ -655,15 +665,15 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 | 위치 | 주요 클래스 |
 |---|---|
-| `src/application` | `Game`, `GameLoop`, `MatchCoordinator`, `MatchFactory`, `MatchStats`, `CompositionRoot`, `DefaultRosters`, `Tutorial`(프롤로그 레슨) |
-| `src/domain` | 엔티티(`Player`, `Ball`, `Team`, `Match`), `RosterRules`, `Footedness`(약발 판정), `PitchGeometry`, `TeamSetup`, 이벤트 |
+| `src/application` | `Game`, `GameLoop`, `MatchCoordinator`, `MatchFactory`, `MatchStats`, `CompositionRoot`, `DefaultRosters`, `ClubRosters`, `PlayerPool`, `Tutorial`(프롤로그 레슨) |
+| `src/domain` | 엔티티(`Player`, `Ball`, `Team`, `Match`), `RosterRules`, `RetiredTeams`, `Footedness`(약발 판정), `PitchGeometry`, `TeamSetup`, 이벤트 |
 | `src/simulation/actions` | `DribblingSystem`(터치 드리블), `BallControlSystem`, `PassingSystem`, `ShootingSystem`, `TacklingSystem`, `GoalkeeperSaveSystem`, `ActionResolver`, `PossessionManager` |
 | `src/simulation/controllers` | `HumanController`(골키퍼 손 배급 포함), `AIController`, `GoalkeeperAIController`, `PlayerSwitcher` |
 | `src/simulation` | `SystemScheduler`(스텝 파이프라인), `SnapshotWriter` |
 | `src/simulation/ai` | `TeamTactics`(팀 단계 상태 기계·역할 행동·마킹), `SpaceControl`(영향 지도), `FormationSystem`, `UtilityAI`, `GoalkeeperPrediction`, `Perception`(인지 지연) |
 | `src/rendering` | `GameRenderer`, `PixelRenderPipeline`, `BroadcastCamera`, `DioramaCamera`, `Lighting`, `views/`(`PlayerAnimation`의 터치·발바닥 포즈, `ControlRing`) |
 | `src/audio` | `AudioManager`(효과음·크라우드), `Music`(배경음악 악보·시퀀서·합성), `SoundCues` |
-| `src/presentation` | `TutorialHUD`, `Screens`(프롤로그 이야기 포함, 타이틀·메뉴·세팅·설정·도움말·일시정지·결과), `TeamEditor`, `MatchHUD`, `Minimap`, `Portrait` |
+| `src/presentation` | `TutorialHUD`, `Screens`(프롤로그 이야기 포함, 타이틀·메뉴·세팅·설정·도움말·일시정지·결과), `TeamEditor`, `PlayerPicker`, `MatchHUD`, `Minimap`, `Portrait` |
 | `src/infrastructure` | `InputManager`, `LocalRosterRepository` |
 | `src/tools/motion-lab` | 모션 시트 캡처 도구(개발 서버 전용) |
 | `src/config` | 물리·게임플레이·카메라·그래픽 튜닝 값 |

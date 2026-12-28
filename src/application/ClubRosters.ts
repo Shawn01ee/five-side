@@ -58,7 +58,7 @@ export const SpursParody: TeamSetup = {
   players: [
     player(tr('요리쓰', 'Yorris'), tr('요리쓰', 'Yorris'), 1, 'GK', 'goalkeeper', { height: 1.88, skin: 0, hair: 0, hairColor: 1, edge: { ref: 96, han: 92, pos: 94 } }),
     player(tr('베르통헨', 'Vertonghan'), tr('베르통헨', 'Vertonghan'), 5, 'FIX', 'defender', { height: 1.89, skin: 0, hair: 2, hairColor: 2, edge: { def: 97, pas: 95, pac: 86 } }),
-    player(tr('손흥밍', 'Son Heung-ming'), tr('손흥밍', 'Son Heung-ming'), 7, 'ALA_L', 'speedster', { height: 1.83, skin: 1, hair: 0, hairColor: 0, edge: { pac: 98, sho: 96, wkf: 95, dri: 94 } }),
+    player(tr('손흥밍', 'Son Heung-ming'), tr('손흥밍', 'Son'), 7, 'ALA_L', 'speedster', { height: 1.83, skin: 1, hair: 0, hairColor: 0, edge: { pac: 98, sho: 96, wkf: 95, dri: 94 } }),
     player(tr('에릭쓴', 'Eriksun'), tr('에릭쓴', 'Eriksun'), 23, 'ALA_R', 'playmaker', { height: 1.8, skin: 0, hair: 4, hairColor: 4, edge: { pas: 99, sho: 94, cmp: 96, pac: 84 } }),
     player(tr('해리 케잉', 'Harry Kaine'), tr('케잉', 'Kaine'), 10, 'PIV', 'finisher', { height: 1.88, skin: 0, hair: 0, hairColor: 2, edge: { sho: 99, pas: 95, pac: 82, ftc: 97 } }),
   ],

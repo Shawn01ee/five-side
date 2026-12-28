@@ -1,5 +1,6 @@
 import type { TeamSetup } from '../domain/models/TeamSetup';
 import type { TeamSide } from '../domain/models/Types';
+import { isUntouchedRetiredTeam } from '../domain/rules/RetiredTeams';
 import { repairTeam } from '../domain/rules/RosterRules';
 
 export type Rosters = Readonly<Record<TeamSide, TeamSetup>>;
@@ -12,16 +13,16 @@ export interface RosterLoad {
 
 /** Persistence for the friends' teams; the game only depends on this. */
 export interface IRosterRepository {
+  /** The teams a new player starts with. Reading them leaves what is stored alone. */
+  readonly defaults: Rosters;
   load(): RosterLoad;
   save(rosters: Rosters): boolean;
-  reset(): Rosters;
 }
 
 /** The subset of the Web Storage API we use (injected, so tests can pass a fake). */
 export interface KeyValueStore {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
-  removeItem(key: string): void;
 }
 
 const KEY = 'five-side.rosters';
@@ -34,7 +35,7 @@ const VERSION = 1;
 export class LocalRosterRepository implements IRosterRepository {
   constructor(
     private readonly store: KeyValueStore | null,
-    private readonly defaults: Rosters,
+    readonly defaults: Rosters,
   ) {}
 
   load(): RosterLoad {
@@ -57,7 +58,9 @@ export class LocalRosterRepository implements IRosterRepository {
     const teams = (data as { teams?: Record<string, unknown> }).teams ?? {};
     const home = repairTeam(teams.home, this.defaults.home);
     const away = repairTeam(teams.away, this.defaults.away);
-    return { rosters: { home: home.team, away: away.team }, recovered: home.repaired || away.repaired };
+    // A dissolved example team nobody edited gives way to today's default team.
+    const current = (side: TeamSide, team: TeamSetup): TeamSetup => (isUntouchedRetiredTeam(team) ? this.defaults[side] : team);
+    return { rosters: { home: current('home', home.team), away: current('away', away.team) }, recovered: home.repaired || away.repaired };
   }
 
   save(rosters: Rosters): boolean {
@@ -67,15 +70,6 @@ export class LocalRosterRepository implements IRosterRepository {
     } catch {
       return false; // quota exceeded or storage disabled
     }
-  }
-
-  reset(): Rosters {
-    try {
-      this.store?.removeItem(KEY);
-    } catch {
-      // nothing stored
-    }
-    return this.defaults;
   }
 }
 

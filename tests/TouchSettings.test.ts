@@ -4,7 +4,7 @@ import { TouchSettings } from '../src/presentation/TouchSettings';
 function restored(read: () => string | null) {
   const styles = new Map<string, string>();
   const ui = { style: { setProperty: (key: string, v: string) => styles.set(key, v) } };
-  new TouchSettings(ui as unknown as HTMLElement, { getItem: read, setItem() {}, removeItem() {} });
+  new TouchSettings(ui as unknown as HTMLElement, { getItem: read, setItem() {} });
   return [styles.get('--pad-scale'), styles.get('--pad-opacity')];
 }
 
