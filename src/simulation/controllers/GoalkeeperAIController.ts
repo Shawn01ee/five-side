@@ -50,6 +50,11 @@ export class GoalkeeperAIController implements IPlayerController {
     this.cfg = params.tuning ?? GameplayConfig.goalkeeper;
   }
 
+  /** Seconds this keeper needs to read a shot when set (before the small random part). */
+  get shotReaction(): number {
+    return lerp(this.cfg.reactionDelayMax, this.cfg.reactionDelayMin, this.params.attributes.reflexes01);
+  }
+
   onAttach(): void {
     this.resetState();
   }
@@ -114,7 +119,7 @@ export class GoalkeeperAIController implements IPlayerController {
       this.shotSeenAt = time;
       // A keeper caught moving (not set) reacts later.
       const unset = clamp(self.speed / 4, 0, 1) * this.cfg.unsetReactionPenalty;
-      this.reaction = lerp(this.cfg.reactionDelayMax, this.cfg.reactionDelayMin, this.params.attributes.reflexes01) + unset + this.params.rng.next() * 0.04;
+      this.reaction = this.shotReaction + unset + this.params.rng.next() * 0.04;
     }
     if (time - this.shotSeenAt < this.reaction) return true; // still reading the shot
 

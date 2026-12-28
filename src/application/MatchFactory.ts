@@ -112,23 +112,30 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
   };
   const profile = Difficulty[options.difficulty ?? DEFAULT_DIFFICULTY];
   const cpuSide: TeamSide | null = options.difficultySide ?? (options.human ? otherSide(options.human.side) : null);
+  /** How soon a side's outfield players read the play and its keeper reads a shot. */
+  const reading = (scale: number): Required<CpuTuning> => ({
+    ai: {
+      ...GameplayConfig.ai,
+      perceptionDelayMax: GameplayConfig.ai.perceptionDelayMax * scale,
+      perceptionDelayMin: GameplayConfig.ai.perceptionDelayMin * scale,
+    },
+    keeper: {
+      ...GameplayConfig.goalkeeper,
+      reactionDelayMax: GameplayConfig.goalkeeper.reactionDelayMax * scale,
+      reactionDelayMin: GameplayConfig.goalkeeper.reactionDelayMin * scale,
+    },
+  });
+  const cpu = reading(profile.cpuReaction);
   const ai: AiTuning = {
-    ...GameplayConfig.ai,
-    perceptionDelayMax: GameplayConfig.ai.perceptionDelayMax * profile.cpuReaction,
-    perceptionDelayMin: GameplayConfig.ai.perceptionDelayMin * profile.cpuReaction,
+    ...cpu.ai,
     decisionInterval: GameplayConfig.ai.decisionInterval * profile.cpuThinking,
     tackleCooldown: GameplayConfig.ai.tackleCooldown * profile.cpuTackleCooldown,
     tackleChance: profile.cpuTackle,
     feintBite: profile.cpuFeintBite,
     trickRate: profile.cpuTricks,
   };
-  const keeper: KeeperTuning = {
-    ...GameplayConfig.goalkeeper,
-    reactionDelayMax: GameplayConfig.goalkeeper.reactionDelayMax * profile.cpuReaction,
-    reactionDelayMin: GameplayConfig.goalkeeper.reactionDelayMin * profile.cpuReaction,
-  };
   const tuningFor = (side: TeamSide): CpuTuning => {
-    const base: CpuTuning = side === cpuSide ? { ai, keeper } : {};
+    const base: CpuTuning = cpuSide === null ? {} : side === cpuSide ? { ai, keeper: cpu.keeper } : reading(profile.mateReaction);
     // A candidate tactics override (self-play) reaches the carrier's decisions as well.
     const o = options.tactics?.[side]?.ai;
     return o ? { ...base, ai: { ...(base.ai ?? GameplayConfig.ai), ...o } } : base;
