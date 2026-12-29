@@ -113,8 +113,11 @@ export class ActionResolver {
           dirX = intent.aim ? intent.aim.x : Math.cos(player.facing);
           dirZ = intent.aim ? intent.aim.z : Math.sin(player.facing);
           const lofted = intent.style === 'lofted' || intent.style === 'loftedThrough';
-          kickKind = possession.state === 'gkHeld' ? 'throw' : aerial === 'header' ? 'header' : lofted ? 'lofted' : 'pass';
-          if (player.startKick(intent, kickKind, dirX, dirZ, windup, aerial ? air.followThrough : p.followThrough, rabona)) {
+          const inHands = owns && possession.state === 'gkHeld';
+          // Out of the hands: rolled out along the ground, or dropped on to the foot and kicked long.
+          kickKind = inHands && !lofted ? 'throw' : aerial === 'header' ? 'header' : lofted ? 'lofted' : 'pass';
+          const gk = this.tuning.goalkeeper;
+          if (player.startKick(intent, kickKind, dirX, dirZ, inHands ? gk.releaseWindup : windup, aerial ? air.followThrough : inHands ? gk.releaseFollowThrough : p.followThrough, rabona)) {
             const events = this.world.events;
             if (rabona) events.publish('TechniqueUsed', { playerId: player.id, technique: 'rabona' });
             else if (intent.andRun) events.publish('TechniqueUsed', { playerId: player.id, technique: 'passAndRun' });

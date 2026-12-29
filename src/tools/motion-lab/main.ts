@@ -142,7 +142,8 @@ for (const scenario of scenarios) {
         ball.update(frames[i - 1]!, frames[i]!, 1);
         const s = frames[i]!.players[rec.subjectId]!;
         target.set(s.x, 0.8, s.z);
-        camera.position.set(s.x + 0.3, 1.45, s.z + 4.4);
+        if (scenario.front) camera.position.set(s.x + 5.2, 1.45, s.z);
+        else camera.position.set(s.x + 0.3, 1.45, s.z + 4.4);
         camera.lookAt(target);
         sun.position.set(s.x - 3, 8, s.z + 4);
         sun.target.position.set(s.x, 0, s.z);

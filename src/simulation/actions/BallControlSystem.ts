@@ -89,6 +89,10 @@ export class BallControlSystem {
       this.deflect(p, 0.5, time);
       return;
     }
+    if (this.mayHandle(p)) {
+      this.takeInHands(p, rel, time);
+      return;
+    }
     let dirX = Math.cos(p.facing);
     let dirZ = Math.sin(p.facing);
     const wish = cmd && cmd.touchDir.length() > 0.1 ? cmd.touchDir : cmd?.move;
@@ -161,6 +165,31 @@ export class BallControlSystem {
     return this.world.rng.next() * (wa + wb) < wa ? a : b;
   }
 
+  /**
+   * A keeper in his own area takes a ball an opponent last touched with his hands, not on his
+   * chest or at his feet like a field player (a teammate's pass he may not handle: futsal
+   * back-pass rule).
+   */
+  private mayHandle(p: Player): boolean {
+    const { possession, pitch } = this.world;
+    return p.isGoalkeeper && possession.lastTouchSide !== null && possession.lastTouchSide !== p.side &&
+      pitch.isInPenaltyArea(p.position, this.world.ownGoalSign(p.side), 0.4);
+  }
+
+  private takeInHands(p: Player, speed: number, time: number): void {
+    const { ball, possession } = this.world;
+    const wasShot = possession.state === 'shot';
+    const caught = this.world.keeperCatch;
+    caught.x = ball.position.x;
+    caught.y = ball.position.y;
+    caught.z = ball.position.z;
+    caught.at = time;
+    possession.holdByGoalkeeper(p.id, p.side, time);
+    keeperHoldPoint(p, caught, time, this.hold);
+    ball.holdAt(this.hold.x, this.hold.y, this.hold.z);
+    if (wasShot) this.world.events.publish('ShotSaved', { goalkeeperId: p.id, caught: true, speed, diving: false });
+  }
+
   private receive(p: Player, cmd: PlayerCommand | undefined, time: number): void {
     const { ball, possession, rng } = this.world;
     const rvx = ball.velocity.x - p.velocity.x;
@@ -182,21 +211,8 @@ export class BallControlSystem {
       return;
     }
 
-    // A keeper in his own area takes a ball an opponent last touched with his hands, not at his
-    // feet like a field player (a teammate's pass he may not handle: futsal back-pass rule).
-    const gkArea = p.isGoalkeeper && possession.lastTouchSide !== null && possession.lastTouchSide !== p.side &&
-      this.world.pitch.isInPenaltyArea(p.position, this.world.ownGoalSign(p.side), 0.4);
-    if (gkArea) {
-      const wasShot = possession.state === 'shot';
-      const caught = this.world.keeperCatch;
-      caught.x = ball.position.x;
-      caught.y = ball.position.y;
-      caught.z = ball.position.z;
-      caught.at = time;
-      possession.holdByGoalkeeper(p.id, p.side, time);
-      keeperHoldPoint(p, caught, time, this.hold);
-      ball.holdAt(this.hold.x, this.hold.y, this.hold.z);
-      if (wasShot) this.world.events.publish('ShotSaved', { goalkeeperId: p.id, caught: true, speed: rel, diving: false });
+    if (this.mayHandle(p)) {
+      this.takeInHands(p, rel, time);
       return;
     }
 
