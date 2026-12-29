@@ -78,14 +78,15 @@ describe('Off-ball runs by play style', () => {
     expect(of('finisher', 'diagonal', 'checkSpin')).toBeGreaterThan(2 * of('playmaker', 'diagonal', 'checkSpin'));
   });
 
-  it('and in his usual position no style does one thing only', () => {
-    const usual = [['speedster', 'ALA_L'], ['playmaker', 'ALA_L'], ['dribbler', 'ALA_L'], ['finisher', 'PIV']] as const;
-    for (const [id, role] of usual) {
-      const seen = runsOf(id, role);
-      expect(seen.size, id).toBeGreaterThanOrEqual(3);
-      expect(Math.max(...seen.values()) / [...seen.values()].reduce((a, b) => a + b, 0), id).toBeLessThan(0.8);
-    }
-  });
+  // One test each: every one of them plays several matches.
+  it.each([['speedster', 'ALA_L'], ['playmaker', 'ALA_L'], ['dribbler', 'ALA_L'], ['finisher', 'PIV']] as const)(
+    'and in his usual position the %s (%s) does not do one thing only',
+    (id, role) => {
+      const seen = role === 'PIV' ? runs.get(id)! : runsOf(id, role);
+      expect(seen.size).toBeGreaterThanOrEqual(3);
+      expect(Math.max(...seen.values()) / [...seen.values()].reduce((a, b) => a + b, 0)).toBeLessThan(0.8);
+    },
+  );
 
   it('two at most are away at once, never the man on the ball, and somebody fills in for the fixo', () => {
     let covered = 0;
@@ -122,6 +123,7 @@ describe('Off-ball runs by play style', () => {
           if (going && s.possession.ownerId !== null && t.patternPass(s.possession.ownerId)?.receiverId === p.id) offered++;
         }
       });
+      if (went > 5 && offered > 0) break; // seen enough
     }
     expect(went).toBeGreaterThan(5);
     expect(offered).toBeGreaterThan(0);
