@@ -53,6 +53,8 @@ export const solveLeg = (forward: number, below: number, thigh: number, shin: nu
 
 /** Ball radius used to place the sole on top of the ball. */
 const BALL_RADIUS = 0.11;
+/** Each hand this far from the middle of a held ball. */
+const HAND_APART = 0.1;
 
 export type AnimationState =
   | 'idle'
@@ -93,6 +95,8 @@ interface Pose {
   ankle: [number, number];
   swing: [number, number];
   raise: [number, number];
+  /** An arm held out in front, turned outward at the shoulder (rad, negative = across the body). */
+  reach: [number, number];
   elbow: [number, number];
   head: number;
 }
@@ -117,12 +121,13 @@ const zeroPose = (): Pose => ({
   ankle: [0, 0],
   swing: [0, 0],
   raise: [0, 0],
+  reach: [0, 0],
   elbow: [0, 0],
   head: 0,
 });
 
 /** Pose channels, in a fixed order, for inertialization. */
-const CHANNELS = 26;
+const CHANNELS = 28;
 
 const packPose = (p: Pose, out: Float64Array): void => {
   out[0] = p.lean;
@@ -143,6 +148,7 @@ const packPose = (p: Pose, out: Float64Array): void => {
     out[19 + i] = p.legOut[i]!;
     out[22 + i] = p.spread[i]!;
     out[24 + i] = p.toe[i]!;
+    out[26 + i] = p.reach[i]!;
   }
 };
 
@@ -165,6 +171,7 @@ const unpackPose = (a: Float64Array, p: Pose): void => {
     p.legOut[i] = a[19 + i]!;
     p.spread[i] = a[22 + i]!;
     p.toe[i] = a[24 + i]!;
+    p.reach[i] = a[26 + i]!;
   }
 };
 
@@ -244,10 +251,8 @@ export class PlayerAnimation {
         sharpness = 18;
         break;
       case 'stumble':
-        this.locomotion(input);
-        t.lean = 0.55 + 0.2 * Math.sin(this.time * 18);
-        t.raise[0] = t.raise[1] = 0.7;
-        t.knee[0] = t.knee[1] = -0.5;
+        this.stumble(input);
+        sharpness = 24;
         break;
       case 'celebrate':
         this.celebrate(input);
@@ -268,10 +273,7 @@ export class PlayerAnimation {
         break;
       case 'gkHold':
         this.locomotion(input);
-        t.swing[0] = t.swing[1] = 1.15;
-        t.elbow[0] = t.elbow[1] = 1.2;
-        t.raise[0] = t.raise[1] = 0.1;
-        // A ball just caught is still on its way to the chest: the arms follow it in.
+        // Both hands on the ball, wherever it is: a ball just caught is still on its way to the chest.
         this.keeperHands(input, true);
         break;
       case 'gkReady':
@@ -740,13 +742,7 @@ export class PlayerAnimation {
       return;
     }
     if (kick === 'throw') {
-      // Goalkeeper distribution: arms back overhead, then sweep forward.
-      const p = input.progress;
-      const back = input.phase === 'windup' ? smoothstep(0, 1, p) : 1 - smoothstep(0, 1, p);
-      t.swing[0] = t.swing[1] = input.phase === 'windup' ? -2.4 * back + 0.5 : 1.6 * (1 - p);
-      t.elbow[0] = t.elbow[1] = 0.4;
-      t.lean = input.phase === 'windup' ? -0.15 * back : 0.3 * (1 - p);
-      t.knee[0] = t.knee[1] = -0.2;
+      this.rollOut(input);
       return;
     }
     if (kick === 'header') {
@@ -830,6 +826,12 @@ export class PlayerAnimation {
       t.swing[k] = 0.4 * f;
     }
     t.elbow[0] = t.elbow[1] = 0.4;
+    // A keeper's long kick starts in his hands: they let the ball drop on to the swinging foot.
+    if (input.holdingBall && input.phase === 'windup') {
+      const holding = 1 - smoothstep(0.35, 0.65, input.progress);
+      this.handTo(0, input.ballForward, input.ballHeight, input.ballSide - HAND_APART, holding);
+      this.handTo(1, input.ballForward, input.ballHeight, input.ballSide + HAND_APART, holding);
+    }
   }
 
   private overheadKick(input: AnimationInput): void {
@@ -901,66 +903,196 @@ export class PlayerAnimation {
     }
   }
 
+  /** A block tackle: down on a bent standing leg, side-on, the other foot put in at the ball. */
   private tackle(input: AnimationInput): void {
     const t = this.target;
     const k = this.kickingLeg;
     const sup = k === 1 ? 0 : 1;
+    const right = k === 1 ? 1 : -1;
     const p = input.progress;
-    const reach = input.phase === 'windup' ? 0.3 * p : input.phase === 'active' ? 1 : 1 - smoothstep(0, 1, p);
-    t.thigh[k] = 1.05 * reach;
-    t.knee[k] = -0.12 - 0.3 * (1 - reach);
-    t.thigh[sup] = -0.25 * reach;
-    t.knee[sup] = -0.65 * reach - 0.15;
-    t.lean = 0.15 + 0.25 * reach;
-    t.raise[0] = t.raise[1] = 0.5 * reach;
-    t.swing[sup] = 0.4 * reach;
-    t.elbow[0] = t.elbow[1] = 0.4;
+    const reach = input.phase === 'windup' ? 0.45 * smoothstep(0, 1, p) : input.phase === 'active' ? 0.45 + 0.55 * smoothstep(0, 0.3, p) : 1 - smoothstep(0.1, 1, p);
+    t.thigh[sup] = 0.5 * reach;
+    t.knee[sup] = -0.15 - 1.05 * reach;
+    t.ankle[sup] = 0.45 * reach;
+    // The foot goes to the ball when it is in front of him and within a stride, else straight ahead.
+    let thigh = 0.98;
+    let knee = -0.2;
+    if (input.ballDistance < 1.35 && input.ballForward > 0.25 && input.ballHeight < 0.5) {
+      const hip = Math.min(this.footDrop(t), this.rig.dims.hipHeight);
+      const d = this.rig.dims;
+      solveLeg(clamp(input.ballForward - 0.12, 0.35, 0.85), Math.max(0.05, hip - (0.03 + d.foot)), d.thigh, d.shin, this.ik);
+      thigh = this.ik[0];
+      knee = this.ik[1];
+      t.legOut[k] = clamp(Math.atan2(input.ballSide * right, input.ballForward), -0.3, 0.5) * reach;
+    }
+    t.thigh[k] = thigh * reach;
+    t.knee[k] = lerp(-0.4, knee, reach);
+    t.ankle[k] = -(t.thigh[k]! + t.knee[k]!) * 0.7;
+    t.lean = 0.12 + 0.2 * reach;
+    t.twist = -0.45 * right * reach;
+    t.head = 0.1 * reach;
+    t.raise[0] = t.raise[1] = 0.15 + 0.65 * reach;
+    t.swing[sup] = 0.5 * reach;
+    t.swing[k] = -0.45 * reach;
+    t.elbow[0] = t.elbow[1] = 0.55;
   }
 
+  /**
+   * A slide: down on the hip and the thigh of the tucked leg, the other leg out along the turf at
+   * the ball, a hand behind him. He sinks back as he loses pace, then comes up over the tucked leg.
+   */
   private slide(input: AnimationInput): void {
     const t = this.target;
     const k = this.kickingLeg;
     const sup = k === 1 ? 0 : 1;
+    const right = k === 1 ? 1 : -1;
     const p = input.progress;
-    const down = input.phase === 'windup' ? smoothstep(0, 1, p) : input.phase === 'active' ? 1 : 1 - smoothstep(0.3, 1, p);
-    t.height = STANDING_HIP - 0.68 * down;
-    t.heightWeight = 1;
-    t.lean = -1.05 * down;
-    t.thigh[k] = 1.45 * down;
-    t.knee[k] = -0.05;
-    t.thigh[sup] = 0.75 * down;
-    t.knee[sup] = -1.5 * down;
-    t.swing[0] = t.swing[1] = -0.7 * down;
-    t.raise[0] = t.raise[1] = 0.6 * down;
-    t.elbow[0] = t.elbow[1] = 0.3;
+    const going = input.phase === 'active' ? p : input.phase === 'recover' ? 1 : 0;
+    const down = input.phase === 'windup' ? 0.75 * smoothstep(0, 1, p) : input.phase === 'active' ? 0.75 + 0.25 * smoothstep(0, 0.25, p) : 1 - smoothstep(0.3, 1, p);
+    const up = input.phase === 'recover' ? Math.sin(smoothstep(0.3, 1, p) * Math.PI) : 0;
+    t.height = lerp(STANDING_HIP, 0.17, down);
+    t.heightWeight = input.phase === 'recover' ? down : 1;
+    // Upright as he goes in, leaning back on his hand as he slows down.
+    t.lean = lerp(-0.45, -0.85, smoothstep(0, 0.8, going)) * down + 0.5 * up;
+    t.head = 0.4 * down;
+    t.roll = 0.22 * right * -1 * down;
+    // The tackling leg lies along the ground, a little bent once the ball is gone.
+    t.thigh[k] = lerp(0, 1.5, down) + 0.4 * up;
+    t.knee[k] = -(0.04 + 0.22 * smoothstep(0.5, 1, going)) * down - 1.0 * up;
+    t.ankle[k] = 0.15 * down;
+    // The other is folded under him: thigh forward and out, shin back along the turf.
+    t.thigh[sup] = 1.25 * down + 0.5 * up;
+    t.knee[sup] = -2.25 * down - 1.0 * up;
+    t.legOut[sup] = 0.35 * down;
+    t.ankle[sup] = -0.4 * down;
+    // One hand back on the turf, the other arm up for balance.
+    t.swing[sup] = -0.75 * down;
+    t.raise[sup] = 0.35 * down;
+    t.elbow[sup] = 0.12;
+    t.swing[k] = 0.5 * down;
+    t.raise[k] = 0.95 * down;
+    t.elbow[k] = 0.5;
+  }
+
+  /** Knocked off balance: pitched forward and sideways, three short steps to save himself, arms flying. */
+  private stumble(input: AnimationInput): void {
+    const t = this.target;
+    const p = input.progress;
+    const side = input.actionSide >= 0 ? 1 : -1;
+    const off = 1 - smoothstep(0.45, 1, p);
+    const step = p * Math.PI * 3;
+    t.lean = 0.2 + 0.55 * off * smoothstep(0, 0.2, p);
+    t.roll = 0.22 * side * off * Math.cos(step * 0.5);
+    t.head = -0.25 * off;
+    for (const leg of [0, 1] as const) {
+      const a = step + (leg === this.kickingLeg ? 0 : Math.PI);
+      const lifted = Math.max(0, Math.sin(a));
+      t.thigh[leg] = (0.75 * lifted - 0.25 * Math.max(0, -Math.sin(a))) * off + 0.05;
+      t.knee[leg] = -(0.35 + 0.95 * lifted) * off - 0.12;
+      t.ankle[leg] = 0.2 * off;
+      // The arms go out and round, against the legs.
+      t.swing[leg] = (-0.9 * Math.sin(a) + 0.2) * off;
+      t.raise[leg] = (0.85 + 0.3 * Math.cos(a)) * off + 0.08;
+      t.elbow[leg] = 0.45;
+    }
+  }
+
+  /** Where the shoulders are for the pose being built: height above the ground, and metres ahead of the hips. */
+  private shoulderOf(t: Pose): { height: number; ahead: number } {
+    const scale = this.rig.dims.hipHeight / STANDING_HIP;
+    const waist = t.lean * 0.45;
+    const hip = lerp(Math.min(this.footDrop(t), this.rig.dims.hipHeight), t.height * scale, t.heightWeight) + t.lift;
+    return {
+      height: hip + scale * (0.09 + 0.2 * Math.cos(waist) + 0.2 * Math.cos(t.lean)),
+      ahead: scale * (0.2 * Math.sin(waist) + 0.2 * Math.sin(t.lean)),
+    };
   }
 
   /**
-   * A keeper's arms and legs meet a ball that is close: the arms reach to its height and distance,
-   * a low ball is met crouching and folded forward, a high one springing up. `held` is a ball he
-   * has just caught, still on its way to his chest: he follows it in, the arms closing round it.
+   * Arm IK: hand `i` to a point `forward` metres ahead of the hips, `height` up and `side` to the
+   * right of the body's middle, mixed in by `weight`. Out of reach, the arm points straight at it.
+   */
+  private handTo(i: 0 | 1, forward: number, height: number, side: number, weight = 1): void {
+    if (weight <= 0) return;
+    const t = this.target;
+    const scale = this.rig.dims.hipHeight / STANDING_HIP;
+    const shoulder = this.shoulderOf(t);
+    const below = shoulder.height - height;
+    const ahead = forward - shoulder.ahead;
+    // The arm is the leg's mirror image: its elbow bends the other way.
+    solveLeg(-ahead, below, 0.29 * scale, 0.31 * scale, this.ik);
+    t.swing[i] = lerp(t.swing[i]!, -this.ik[0] + t.lean, weight);
+    t.elbow[i] = lerp(t.elbow[i]!, -this.ik[1], weight);
+    // Sideways: turning the shoulder moves a hand held out in front, raising it one that hangs or is
+    // held up. Shared by how far the hand is each way in the chest's own frame.
+    const across = (i === 0 ? -1 : 1) * side - 0.245 * scale;
+    const out = ahead * Math.cos(t.lean) + below * Math.sin(t.lean);
+    const down = below * Math.cos(t.lean) - ahead * Math.sin(t.lean);
+    const span = Math.max(0.06, out * out + down * down);
+    t.reach[i] = lerp(t.reach[i]!, clamp((across * out) / span, -0.9, 0.9), weight);
+    t.raise[i] = lerp(t.raise[i]!, clamp((across * down) / span, -0.9, 0.9), weight);
+  }
+
+  /**
+   * A keeper's hands and legs meet a ball that is close: a low one is met right down on his
+   * haunches with the hands behind it, a high one springing up. `held` is a ball he has caught:
+   * the hands stay on it while it comes in to his chest.
    */
   private keeperHands(input: AnimationInput, held: boolean): void {
     const t = this.target;
     const scale = this.rig.dims.hipHeight / STANDING_HIP;
-    const reach = held
-      ? clamp((Math.hypot(input.ballForward - 0.3, input.ballSide, input.ballHeight - 1.0) - 0.1) / 0.5, 0, 1)
-      : clamp(1 - input.ballDistance / 1.8, 0, 1) * (input.ballHeight < 2.6 ? 1 : 0);
+    const reach = held ? 1 : smoothstep(0, 1, clamp((2.4 - input.ballDistance) / 1.5, 0, 1)) * (input.ballHeight < 2.7 ? 1 : 0);
     if (reach <= 0.001) return;
-    const forward = Math.max(0.15, input.ballForward);
-    // Angle of the arms from hanging down, towards the ball (0 = down, 1.57 = level, 3.14 = overhead).
-    const angle = clamp(Math.atan2(forward, -(input.ballHeight - 1.42 * scale)), 0.3, 2.7);
-    t.swing[0] = t.swing[1] = lerp(t.swing[0]!, angle, reach);
-    t.elbow[0] = t.elbow[1] = lerp(t.elbow[0]!, 0.25, reach);
-    t.raise[0] = t.raise[1] = lerp(t.raise[0]!, 0.15, reach);
-    const low = clamp((0.85 - input.ballHeight) / 0.6, 0, 1) * reach;
+    const low = smoothstep(0, 1, clamp((0.95 - input.ballHeight) / 0.6, 0, 1)) * reach;
     const high = clamp((input.ballHeight - 1.75) / 0.5, 0, 1) * reach;
-    for (const leg of [0, 1] as const) {
-      t.thigh[leg] = lerp(t.thigh[leg]!, 0.6, low);
-      t.knee[leg] = lerp(lerp(t.knee[leg]!, -1.05, low), -0.7, high);
-    }
-    t.lean += 0.4 * low;
+    // Down on his haunches: one knee nearly to the turf, the other foot planted.
+    t.thigh[0] = lerp(t.thigh[0]!, 1.25, low);
+    t.knee[0] = lerp(lerp(t.knee[0]!, -1.9, low), -0.7, high);
+    t.ankle[0] = lerp(t.ankle[0]!, 0.65, low);
+    t.thigh[1] = lerp(t.thigh[1]!, 0.75, low);
+    t.knee[1] = lerp(lerp(t.knee[1]!, -2.05, low), -0.7, high);
+    t.ankle[1] = lerp(t.ankle[1]!, 0.5, low);
+    t.lean += 1.12 * low;
+    t.head -= 0.5 * low;
     t.lift += 0.3 * high * scale;
+    // A hand on each side of the ball (or held out where it will arrive).
+    const forward = clamp(input.ballForward, 0.12, 0.62);
+    const height = clamp(input.ballHeight, 0.1, 2.4);
+    const side = clamp(input.ballSide, -0.5, 0.5);
+    this.handTo(0, forward, height, side - HAND_APART, reach);
+    this.handTo(1, forward, height, side + HAND_APART, reach);
+  }
+
+  /** Rolled out: he steps into it, the arm swings back beside the hip and forward to the ground. */
+  private rollOut(input: AnimationInput): void {
+    const t = this.target;
+    const k = this.kickingLeg;
+    const step = k === 1 ? 0 : 1;
+    const windup = input.phase === 'windup';
+    const p = input.progress;
+    const down = windup ? smoothstep(0.15, 0.9, p) : 1 - smoothstep(0.35, 1, p);
+    // The foot opposite the throwing arm goes forward and takes the weight; the other trails.
+    t.thigh[step] = 0.95 * down;
+    t.knee[step] = -1.25 * down - 0.05;
+    t.ankle[step] = 0.3 * down;
+    t.thigh[k] = -0.35 * down;
+    t.knee[k] = -1.0 * down - 0.05;
+    t.lean = 0.95 * down;
+    t.head = -0.45 * down;
+    t.raise[step] = 0.5 * down + 0.05;
+    t.swing[step] = -0.3 * down;
+    t.elbow[step] = 0.35;
+    if (windup) {
+      const both = 1 - smoothstep(0.1, 0.35, p);
+      this.handTo(k, input.ballForward, input.ballHeight, input.ballSide);
+      if (both > 0) this.handTo(step, input.ballForward, input.ballHeight, input.ballSide - (k === 1 ? HAND_APART : -HAND_APART), both);
+    } else {
+      // The arm follows through toward where the ball has gone, then drops.
+      const f = 1 - smoothstep(0.3, 1, p);
+      t.swing[k] = (1.25 + 0.5 * smoothstep(0, 0.4, p)) * f + t.lean * 0.5;
+      t.elbow[k] = 0.15 + 0.2 * (1 - f);
+      t.raise[k] = 0.05;
+    }
   }
 
   private dive(input: AnimationInput): void {
@@ -986,20 +1118,39 @@ export class PlayerAnimation {
     // Arms stretch toward the ball, over the head on the diving side.
     const lead = side === 1 ? 1 : 0;
     const trail = 1 - lead;
-    t.raise[lead] = 2.9 * amount;
-    t.raise[trail] = 2.4 * amount;
-    t.swing[0] = t.swing[1] = 0.3 * amount;
+    // Past straight overhead, so the two hands come together behind the ball.
+    t.raise[lead] = 3.3 * amount;
+    t.raise[trail] = 3.4 * amount;
+    t.swing[0] = t.swing[1] = 0.12 * amount;
+    t.elbow[0] = t.elbow[1] = 0.12 * amount;
     t.thigh[lead] = 0.1;
     t.thigh[trail] = 0.35 * amount;
     t.knee[trail] = -0.5 * amount;
     t.lean = 0.1;
+    if (getUp > 0 && getUp < 1) {
+      // Up by way of one knee and a hand on the turf, not like a plank being raised.
+      const kneel = Math.sin(getUp * Math.PI);
+      t.thigh[lead] = 0.1 + 0.5 * kneel;
+      t.knee[lead] = -1.9 * kneel;
+      t.thigh[trail] = 0.35 * amount + 1.2 * kneel;
+      t.knee[trail] = -0.5 * amount - 1.5 * kneel;
+      t.lean += 0.55 * kneel;
+      t.height -= 0.18 * kneel;
+      // The lower hand pushes off the turf, the upper one comes down in front of him.
+      const down = 1 - smoothstep(0, 0.3, getUp);
+      t.raise[lead] = 3.3 * amount * down + 0.75 * kneel * (1 - down);
+      t.raise[trail] = 3.4 * amount * down + 0.15 * kneel;
+      t.swing[lead] = 0.35 * kneel;
+      t.swing[trail] = 0.9 * kneel;
+      t.elbow[trail] = 0.6 * kneel;
+    }
     // He has the ball: once he is down the arms close round it, and it comes up with him.
     if (input.holdingBall) {
       const hug = airborne ? smoothstep(0.7, 1, p) : smoothstep(0, 0.4, p);
-      t.raise[0] = lerp(t.raise[0]!, 0.3, hug);
-      t.raise[1] = lerp(t.raise[1]!, 0.3, hug);
-      t.swing[0] = t.swing[1] = lerp(t.swing[0]!, 1.15, hug);
-      t.elbow[0] = t.elbow[1] = lerp(t.elbow[0]!, 1.2, hug);
+      t.raise[0] = lerp(t.raise[0]!, -0.2, hug);
+      t.raise[1] = lerp(t.raise[1]!, -0.2, hug);
+      t.swing[0] = t.swing[1] = lerp(t.swing[0]!, 0.75, hug);
+      t.elbow[0] = t.elbow[1] = lerp(t.elbow[0]!, 1.45, hug);
     }
   }
 
@@ -1022,14 +1173,27 @@ export class PlayerAnimation {
       t.ankle[i] = 0;
       t.swing[i] = 0;
       t.raise[i] = 0;
+      t.reach[i] = 0;
       t.elbow[i] = 0;
     }
+  }
+
+  /** How far the lower foot hangs below the hips in a pose. */
+  private footDrop(p: Pose): number {
+    const { thigh: T, shin: S, foot: F } = this.rig.dims;
+    let drop = 0;
+    for (let i = 0; i < 2; i++) {
+      const a = p.thigh[i]!;
+      const d = (T * Math.cos(a) + S * Math.cos(a + p.knee[i]!)) * Math.cos(STANCE_SPREAD + p.spread[i]!) + F;
+      if (d > drop) drop = d;
+    }
+    return drop;
   }
 
   private apply(): void {
     const c = this.current;
     const rig = this.rig;
-    const { thigh: T, shin: S, foot: F, hipHeight } = rig.dims;
+    const { hipHeight } = rig.dims;
     for (let i = 0; i < 2; i++) {
       const outward = i === 0 ? 1 : -1;
       rig.thighs[i]!.rotation.z = c.thigh[i]!;
@@ -1043,6 +1207,7 @@ export class PlayerAnimation {
       const shoulder = rig.shoulders[i]!;
       shoulder.rotation.z = c.swing[i]!;
       shoulder.rotation.x = (i === 0 ? 1 : -1) * c.raise[i]!;
+      shoulder.rotation.y = (i === 0 ? 1 : -1) * c.reach[i]!;
       rig.elbows[i]!.rotation.z = c.elbow[i]!;
       rig.elbowCaps[i]!.rotation.z = -c.elbow[i]! * 0.5;
       // The hand follows the forearm a little, so a bent arm ends in a soft wrist.
@@ -1059,13 +1224,7 @@ export class PlayerAnimation {
     rig.hips.rotation.z = c.hipPitch;
 
     // Ground contact: the lower foot rests on the turf.
-    let drop = 0;
-    for (let i = 0; i < 2; i++) {
-      const a = c.thigh[i]!;
-      const d = (T * Math.cos(a) + S * Math.cos(a + c.knee[i]!)) * Math.cos(STANCE_SPREAD + c.spread[i]!) + F;
-      if (d > drop) drop = d;
-    }
-    const footHeight = Math.min(drop, hipHeight);
+    const footHeight = Math.min(this.footDrop(c), hipHeight);
     const posed = c.height * (hipHeight / STANDING_HIP);
     rig.hips.position.y = Math.max(0.12, footHeight + (posed - footHeight) * c.heightWeight + c.lift);
   }

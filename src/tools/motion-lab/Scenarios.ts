@@ -3,6 +3,7 @@ import { createMatch, type MatchRuntime } from '../../application/MatchFactory';
 import { PhysicsConfig } from '../../config/PhysicsConfig';
 import type { ControlAction, IHumanInput, IScreenDirectionMapper } from '../../domain/interfaces/IHumanInput';
 import type { Player } from '../../domain/entities/Player';
+import { GameplayConfig } from '../../config/GameplayConfig';
 import { Vec3, type Vec2 } from '../../domain/math/Vec';
 import { copyMatchSnapshot, createMatchSnapshot, type MatchSnapshot, type MatchSnapshotState } from '../../domain/models/MatchSnapshot';
 
@@ -53,6 +54,8 @@ export interface Scenario {
   readonly instants: readonly number[];
   /** What τ is measured from. */
   readonly referenceLabel: string;
+  /** Seen from in front of him instead of from the side (dives). */
+  readonly front?: boolean;
   record(): Recording;
 }
 
@@ -112,6 +115,7 @@ const scripted = (
     instants: readonly number[];
     reference: 'contact' | 'skill' | 'action' | { time: number };
     referenceLabel: string;
+    front?: boolean;
     arrange?: (rt: MatchRuntime, subject: Player) => Player;
   },
 ): Scenario => ({
@@ -120,6 +124,7 @@ const scripted = (
   group,
   instants: opts.instants,
   referenceLabel: opts.referenceLabel,
+  ...(opts.front ? { front: true } : {}),
   record(): Recording {
     const { rt, input, run, frames } = stage(opts.seed);
     let subject = pivot(rt);
@@ -127,6 +132,8 @@ const scripted = (
     if (opts.arrange) subject = opts.arrange(rt, subject);
     if (!subject.isGoalkeeper) control(rt, subject);
     run(opts.pre ?? 0.4);
+    // The switcher may have picked somebody else when the ball changed hands.
+    if (!subject.isGoalkeeper && opts.arrange) control(rt, subject);
     const start = frames.length;
     let t = 0;
     for (const [at, kind, keys] of opts.steps) {
@@ -405,6 +412,8 @@ export const SCENARIOS: readonly Scenario[] = [
     scripted(kind, kind === 'tackle' ? 'Standing tackle (D)' : 'Sliding tackle (A)', 'defending', {
       seed: 15,
       withBall: false,
+      // Pressed at once: given time, the carrier would simply walk away from the tackle.
+      pre: 0.02,
       steps: [
         [0, 'hold', [kind === 'tackle' ? 'shoot' : 'loftedPass']],
         [DT, 'release', [kind === 'tackle' ? 'shoot' : 'loftedPass']],
@@ -423,6 +432,31 @@ export const SCENARIOS: readonly Scenario[] = [
       },
     }),
   ),
+  scripted('tackled', 'Knocked off balance', 'defending', {
+    seed: 19,
+    withBall: true,
+    pre: 0.3,
+    steps: [],
+    duration: 1.2,
+    instants: [0, 0.08, 0.16, 0.26, 0.4, 0.6],
+    reference: 'action',
+    referenceLabel: 's from the challenge',
+    arrange: (rt, subject) => {
+      const at = rt.coordinator.simulationTime + 0.35;
+      const step = rt.coordinator.step.bind(rt.coordinator);
+      let done = false;
+      rt.coordinator.step = (dt: number): void => {
+        if (!done && rt.coordinator.simulationTime >= at) {
+          done = true;
+          rt.world.possession.loseControl();
+          rt.world.ball.kick(new Vec3(-3, 0, 2));
+          subject.stumble(GameplayConfig.tackle.victimStumble);
+        }
+        step(dt);
+      };
+      return subject;
+    },
+  }),
   // --- keeper -------------------------------------------------------------------------
   scripted('gkDive', 'Keeper dive', 'keeper', {
     seed: 16,
@@ -446,12 +480,126 @@ export const SCENARIOS: readonly Scenario[] = [
       return keeper;
     },
   }),
+  scripted('gkParry', 'Keeper parry (hard shot)', 'keeper', {
+    seed: 27,
+    withBall: false,
+    front: true,
+    pre: 0,
+    steps: [],
+    duration: 1.8,
+    instants: [0.2, 0.3, 0.38, 0.46, 0.6, 0.9],
+    reference: { time: 0 },
+    referenceLabel: 's from the shot',
+    arrange: (rt) => {
+      const w = rt.world;
+      const keeper = w.team('home').getGoalkeeper()!;
+      const shooter = w.team('away').getOutfieldPlayers()[0]!;
+      keeper.placeAt(-19.2, 0, 0);
+      shooter.placeAt(-9, 0.2, Math.PI);
+      w.ball.placeAt(-9.4, 0.2);
+      w.possession.gainControl(shooter.id, 'away', rt.coordinator.simulationTime);
+      w.possession.release('shot', shooter.id, 'away', rt.coordinator.simulationTime);
+      w.ball.kick(new Vec3(-24, 2.2, 3.2));
+      return keeper;
+    },
+  }),
+  scripted('gkGetUp', 'Keeper getting up', 'keeper', {
+    seed: 27,
+    withBall: false,
+    front: true,
+    pre: 0,
+    steps: [],
+    duration: 1.8,
+    instants: [0.7, 1.0, 1.1, 1.2, 1.3, 1.42],
+    reference: { time: 0 },
+    referenceLabel: 's from the shot',
+    arrange: (rt) => {
+      const w = rt.world;
+      const keeper = w.team('home').getGoalkeeper()!;
+      const shooter = w.team('away').getOutfieldPlayers()[0]!;
+      keeper.placeAt(-19.2, 0, 0);
+      shooter.placeAt(-9, 0.2, Math.PI);
+      w.ball.placeAt(-9.4, 0.2);
+      w.possession.gainControl(shooter.id, 'away', rt.coordinator.simulationTime);
+      w.possession.release('shot', shooter.id, 'away', rt.coordinator.simulationTime);
+      w.ball.kick(new Vec3(-24, 2.2, 3.2));
+      return keeper;
+    },
+  }),
+  scripted('gkCatchLow', 'Keeper catch, low', 'keeper', {
+    seed: 28,
+    withBall: false,
+    pre: 0,
+    steps: [],
+    duration: 1.8,
+    instants: [0.5, 0.75, 0.85, 0.95, 1.1, 1.4],
+    reference: { time: 0 },
+    referenceLabel: 's from the shot',
+    arrange: (rt) => {
+      const w = rt.world;
+      const keeper = w.team('home').getGoalkeeper()!;
+      const shooter = w.team('away').getOutfieldPlayers()[0]!;
+      keeper.placeAt(-19.2, 0, 0);
+      shooter.placeAt(-9, 0.2, Math.PI);
+      w.ball.placeAt(-9.4, 0.2);
+      w.possession.gainControl(shooter.id, 'away', rt.coordinator.simulationTime);
+      w.possession.release('shot', shooter.id, 'away', rt.coordinator.simulationTime);
+      w.ball.kick(new Vec3(-11, 0, 0.1));
+      return keeper;
+    },
+  }),
+  scripted('gkCatchHigh', 'Keeper catch, high', 'keeper', {
+    seed: 29,
+    withBall: false,
+    pre: 0,
+    steps: [],
+    duration: 1.8,
+    instants: [0.4, 0.65, 0.78, 0.88, 1.0, 1.3],
+    reference: { time: 0 },
+    referenceLabel: 's from the shot',
+    arrange: (rt) => {
+      const w = rt.world;
+      const keeper = w.team('home').getGoalkeeper()!;
+      const shooter = w.team('away').getOutfieldPlayers()[0]!;
+      keeper.placeAt(-19.2, 0, 0);
+      shooter.placeAt(-9, 0.2, Math.PI);
+      w.ball.placeAt(-9.4, 0.2);
+      w.possession.gainControl(shooter.id, 'away', rt.coordinator.simulationTime);
+      w.possession.release('shot', shooter.id, 'away', rt.coordinator.simulationTime);
+      w.ball.kick(new Vec3(-12, 5.6, 0));
+      return keeper;
+    },
+  }),
   scripted('gkThrow', 'Keeper throw', 'keeper', {
     seed: 17,
     withBall: false,
-    steps: [],
-    duration: 2.2,
-    instants: [-0.1, -0.05, 0, 0.08, 0.16, 0.3],
+    // The keeper with the ball in his hands is the user's: S rolls or throws it out.
+    steps: [
+      [0.6, 'hold', ['shortPass']],
+      [0.6 + DT, 'release', ['shortPass']],
+    ],
+    duration: 1.6,
+    instants: [-0.3, -0.06, 0, 0.08, 0.16, 0.3],
+    reference: 'contact',
+    referenceLabel: 's from release',
+    arrange: (rt) => {
+      const w = rt.world;
+      const keeper = w.team('home').getGoalkeeper()!;
+      keeper.placeAt(-18.5, 0, 0);
+      w.possession.holdByGoalkeeper(keeper.id, 'home', rt.coordinator.simulationTime);
+      return keeper;
+    },
+  }),
+  scripted('gkKick', 'Keeper long kick (A)', 'keeper', {
+    seed: 17,
+    withBall: false,
+    // Dropped from the hands on to the foot.
+    steps: [
+      [0.6, 'hold', ['loftedPass']],
+      [0.6 + DT, 'release', ['loftedPass']],
+    ],
+    duration: 1.6,
+    instants: [-0.3, -0.14, -0.07, 0, 0.08, 0.2],
     reference: 'contact',
     referenceLabel: 's from release',
     arrange: (rt) => {

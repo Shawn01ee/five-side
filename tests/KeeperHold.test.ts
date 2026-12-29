@@ -3,7 +3,7 @@ import type { Player } from '../src/domain/entities/Player';
 import { KEEPER_CATCH_EASE, keeperHoldPoint, type CatchPoint } from '../src/simulation/actions/KeeperHold';
 
 const keeper = (action: Partial<Player['action']>): Player =>
-  ({ position: { x: 18, z: 0 }, facing: Math.PI, action: { kind: 'none', phase: 'windup', progress: 0, dirX: 0, dirZ: 1, height: 0.5, ...action } }) as unknown as Player;
+  ({ position: { x: 18, z: 0 }, facing: Math.PI, identity: { preferredFoot: 'right' }, action: { kind: 'none', phase: 'windup', progress: 0, dirX: 0, dirZ: 1, height: 0.5, ...action } }) as unknown as Player;
 
 const point = (gk: Player, caught: CatchPoint, time: number): { x: number; y: number; z: number } => {
   const out = { x: 0, y: 0, z: 0 };
@@ -37,5 +37,21 @@ describe('Where a caught ball is held', () => {
     const up = point(keeper({ kind: 'dive', phase: 'recover', progress: 1, dirZ: 1 }), caught, 11.6);
     expect(up.y).toBeCloseTo(1.0, 1);
     expect(up.z).toBeCloseTo(0, 1);
+  });
+
+  it('rolled out or kicked long, it travels from the chest to where it is let go, with no jump', () => {
+    const settled: CatchPoint = { x: 17, y: 1, z: 0, at: -1 };
+    for (const kickKind of ['throw', 'lofted'] as const) {
+      let last = point(keeper({}), settled, 20);
+      for (let i = 0; i <= 29; i++) {
+        const now = point(keeper({ kind: 'kick', kickKind, phase: 'windup', progress: i / 29 }), settled, 20 + i / 120);
+        expect(Math.hypot(now.x - last.x, now.y - last.y, now.z - last.z), `${kickKind} at ${i}`).toBeLessThan(0.16);
+        last = now;
+      }
+      // The strike places it 0.45 m in front of him, on the ground.
+      expect(last.y).toBeLessThan(0.2);
+      expect(18 - last.x).toBeCloseTo(0.45, 1);
+      expect(Math.abs(last.z)).toBeLessThan(0.2);
+    }
   });
 });

@@ -391,6 +391,9 @@ export const GameplayConfig = {
     diveSpeedBase: 3.4,
     diveSpeedReflex: 1.4,
     handReach: 0.66,
+    /** Letting the ball go from his hands (rolled or kicked): time for the arm or leg to swing. */
+    releaseWindup: 0.24,
+    releaseFollowThrough: 0.3,
     /** Above this dive height the arm reach shrinks (by up to this fraction at +0.8 m). */
     highReachFrom: 1.2,
     highReachLoss: 0.3,

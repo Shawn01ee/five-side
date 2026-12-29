@@ -121,7 +121,7 @@ describe('Aerial kick poses', () => {
   });
 
   it('a keeper meets a ball with his hands: arms up for a high one, a crouch for a low one, the arms closing round it at the chest', () => {
-    const pose = (ballForward: number, ballHeight: number): { arms: number; knee: number; hips: number } => {
+    const pose = (ballForward: number, ballHeight: number): { apart: number; knee: number; hips: number } => {
       const v = makeView();
       const s = createMatchSnapshot(1);
       const p = s.players[0]!;
@@ -130,15 +130,52 @@ describe('Aerial kick poses', () => {
       s.possession.state = 'gkHeld';
       // The ball is at (ballForward, ballHeight) in front of him: it is rendered where the simulation put it.
       for (let i = 0; i < 40; i++) v.update(s, s, 1, 0.02, { x: ballForward, y: ballHeight, z: 0 });
-      return { arms: v.rig.shoulders[0].rotation.z, knee: v.rig.knees[0].rotation.z, hips: v.rig.hips.position.y };
+      v.rig.root.updateMatrixWorld(true);
+      // How far the further hand is from the middle of the ball.
+      const ball = new Vector3(ballForward, ballHeight, 0);
+      const apart = Math.max(...v.rig.wrists.map((w) => w.localToWorld(new Vector3(0, -0.045, 0)).distanceTo(ball)));
+      return { apart, knee: v.rig.knees[0].rotation.z, hips: v.rig.hips.position.y };
     };
     const chest = pose(0.3, 1.0);
     const high = pose(0.5, 2.0);
     const low = pose(0.5, 0.2);
-    expect(high.arms).toBeGreaterThan(chest.arms + 0.7);
-    expect(low.arms).toBeLessThan(chest.arms);
+    // Both hands are on the ball at every height, not at a fixed angle in front of him.
+    for (const [name, held] of Object.entries({ chest, high, low })) expect(held.apart, name).toBeLessThan(0.2);
     expect(low.knee).toBeLessThan(chest.knee - 0.4);
     expect(low.hips).toBeLessThan(chest.hips - 0.1);
+  });
+
+  it('a tackler puts his foot to the ball and goes down on the other leg', () => {
+    const v = makeView();
+    const s = createMatchSnapshot(1);
+    const p = s.players[0]!;
+    v.update(s, s, 1, 0.02);
+    const standing = v.rig.hips.position.y;
+    p.action = 'tackle';
+    p.actionPhase = 'active';
+    p.actionProgress = 0.6;
+    for (let i = 0; i < 30; i++) v.update(s, s, 1, 0.02, { x: 0.8, y: 0.11, z: 0 });
+    v.rig.root.updateMatrixWorld(true);
+    const foot = v.rig.ankles[1].getWorldPosition(new Vector3());
+    expect(Math.hypot(foot.x - 0.8, foot.z)).toBeLessThan(0.35);
+    expect(foot.y).toBeLessThan(0.3);
+    expect(v.rig.hips.position.y).toBeLessThan(standing - 0.05);
+  });
+
+  it('a slide is made on the ground, hips on the turf and the leading leg along it', () => {
+    const v = makeView();
+    const s = createMatchSnapshot(1);
+    const p = s.players[0]!;
+    p.action = 'slide';
+    p.actionPhase = 'active';
+    p.actionProgress = 0.6;
+    for (let i = 0; i < 40; i++) v.update(s, s, 1, 0.02);
+    v.rig.root.updateMatrixWorld(true);
+    const foot = v.rig.ankles[1].getWorldPosition(new Vector3());
+    expect(v.rig.hips.position.y).toBeLessThan(0.25);
+    expect(foot.x).toBeGreaterThan(0.6);
+    expect(foot.y).toBeLessThan(0.3);
+    expect(foot.y).toBeGreaterThan(-0.05);
   });
 
   it('opens the striking leg sideways on a side volley', () => {
