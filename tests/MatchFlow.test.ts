@@ -227,7 +227,7 @@ describe('Full match flow', () => {
   it('a rematch clears score, statistics, ends and possession', () => {
     const rt = cpuMatch(1, 20);
     const c = rt.coordinator;
-    runSteps(rt, 30); // into the second half
+    for (let i = 0; i < 60 && c.match.half < 2; i++) runSteps(rt, 1); // into the second half
     expect(c.match.half).toBe(2);
     c.restartMatch();
     expect(c.match.score).toEqual({ home: 0, away: 0 });

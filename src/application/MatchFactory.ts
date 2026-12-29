@@ -151,6 +151,7 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
       GameplayConfig.match,
       { ...GameplayConfig.support, ...o?.support },
       { ...GameplayConfig.offBall, ...o?.offBall },
+      (id) => teams[side].getPlayers().find((p) => p.id === id)?.playStyle ?? 'custom',
     );
   };
   const tactics: Record<TeamSide, TeamTactics> = {

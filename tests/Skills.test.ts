@@ -125,7 +125,8 @@ describe('Skill moves and advanced controls', () => {
     tap(m, 'throughPass');
     m.input.release('teammate');
     m.run(0.3);
-    expect(techniques).toEqual(['loftedThrough']);
+    // (Struck with the weaker foot when the runner happens to be on that side.)
+    expect(techniques.filter((t) => t !== 'weakFoot')).toEqual(['loftedThrough']);
     expect(kicks[0]?.kind).toBe('lofted');
   });
 

@@ -36,11 +36,12 @@ describe('Assisted passing and receiving', () => {
     for (const dir of ['up', 'down', 'right'] as const) {
       m.input.hold(dir);
       m.run(0.1);
-      const highlighted = c.snapshot.passPreviewId;
-      expect(highlighted).not.toBeNull();
       let receiver: number | null = null;
       const off = c.events.on('BallKicked', () => (receiver = w.possession.intendedReceiverId));
       tap(m, 'shortPass');
+      // The highlight at the moment of the press: his team-mates keep moving, so it may change before.
+      const highlighted = c.snapshot.passPreviewId;
+      expect(highlighted).not.toBeNull();
       m.run(0.3);
       off();
       m.input.release(dir);

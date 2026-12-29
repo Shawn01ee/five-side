@@ -9,6 +9,9 @@ import type { FormationSystem, MutablePoint, ShapeMode } from './FormationSystem
 import { SpaceControl } from './SpaceControl';
 import { AttackPatterns, type PatternPass } from './AttackPatterns';
 import { SetPieces } from './SetPieces';
+import { movementOf, type MovementStyle, type RunKind } from './MovementStyles';
+import { RunBook } from './RunBook';
+import type { PlayStyleId } from '../../domain/rules/PlayStyleTraits';
 
 export type AssignmentKind =
   | 'hold'
@@ -94,6 +97,7 @@ export class TeamTactics implements ITacticalBoard {
   readonly space: SpaceControl;
   private readonly patterns: AttackPatterns;
   private readonly setPieces: SetPieces;
+  private readonly runBook: RunBook;
   private nextUpdate = 0;
   private presserId: PlayerId | null = null;
   private runnerId: PlayerId | null = null;
@@ -122,10 +126,13 @@ export class TeamTactics implements ITacticalBoard {
     private readonly restartCfg = GameplayConfig.match,
     private readonly weights: SupportWeights = GameplayConfig.support,
     private readonly move: OffBallTuning = GameplayConfig.offBall,
+    /** Each player's play style: it decides how he moves off the ball. */
+    private readonly playStyleOf: (id: PlayerId) => PlayStyleId = () => 'custom',
   ) {
     this.space = new SpaceControl(pitch);
     this.patterns = new AttackPatterns(side, pitch, this.space);
     this.setPieces = new SetPieces(pitch);
+    this.runBook = new RunBook(side, pitch, this.space, rng, (p) => this.movement(p));
   }
 
   assignment(playerId: PlayerId): TacticalAssignment {
@@ -133,7 +140,16 @@ export class TeamTactics implements ITacticalBoard {
   }
 
   patternPass(playerId: PlayerId): PatternPass | null {
-    return this.patterns.passFor(playerId);
+    return this.patterns.passFor(playerId) ?? this.runBook.passFor(playerId);
+  }
+
+  /** The run a player is on (tests and debugging). */
+  runOf(playerId: PlayerId): RunKind | null {
+    return this.runBook.kindOf(playerId);
+  }
+
+  private movement(p: PlayerSnapshot): MovementStyle {
+    return movementOf(this.move.variety > 0 ? this.playStyleOf(p.id) : 'balanced', p.role);
   }
 
   /** The team's current phase of play. */
@@ -169,9 +185,13 @@ export class TeamTactics implements ITacticalBoard {
   reset(): void {
     this.assignments.clear();
     this.supportSpots.clear();
+    this.nextShift.clear();
+    this.burstUntil.clear();
+    this.believed.clear();
     this.markOf.clear();
     this.patterns.reset();
     this.setPieces.reset();
+    this.runBook.reset();
     this.nextUpdate = 0;
     this.presserId = null;
     this.runnerId = null;
@@ -209,6 +229,7 @@ export class TeamTactics implements ITacticalBoard {
     this._phase = this.decidePhase(snapshot, possessionSide, dir, mine, theirs, time);
     this.patterns.update(snapshot, this._phase, mine, theirs, time);
     if (this._phase !== 'counterAttack') this.runner2Id = null;
+    if (snapshot.phase !== 'inPlay' || possessionSide !== this.side) this.runBook.stop();
     const rush = this.keeperRush && snapshot.phase === 'inPlay' && possessionSide !== this.side;
     for (const p of mine) if (p.isGoalkeeper) this.write(p.id, rush ? 'rush' : 'goalkeeper', p.x, p.z, rush, null);
 
@@ -316,11 +337,11 @@ export class TeamTactics implements ITacticalBoard {
     const phase = this._phase;
     const style = this.shape.formation.style;
     const lineU = this.defensiveLineU(theirs, dir);
-    const ballV = s.ball.z * dir;
 
     this.isolating = carrier ? this.isOneVOne(carrier, theirs) : false;
     this.updateRunner(mine, theirs, dir, carrier, time, style.runEvery);
     if (phase === 'counterAttack') this.counterRunners(mine, theirs, dir, carrier, time);
+    if (this.move.variety > 0) this.updateRunBook(s, mine, theirs, dir, carrier, lineU, time);
 
     for (const p of mine) {
       if (p.isGoalkeeper) continue;
@@ -340,9 +361,19 @@ export class TeamTactics implements ITacticalBoard {
         // Into the space behind their last line (further and more direct on a counter).
         const counter = phase === 'counterAttack';
         const u = clamp(Math.max(p.x * dir + (counter ? 7 : 5), lineU + (counter ? 3 : 2.5)), -L + 3, L - 2.2);
-        const v = clamp(p.z * dir * (counter ? 0.55 : 0.75), -W + 1.2, W - 1.2);
+        // On a counter the second man takes the other side, so one defender cannot watch both.
+        const lane = counter && p.id === this.runner2Id && this.move.variety > 0 ? -Math.sign(fromZ * dir || 1) * W * 0.45 : p.z * dir * (counter ? 0.55 : 0.75);
+        const v = clamp(lane, -W + 1.2, W - 1.2);
         this.write(p.id, 'run', u * dir, v * dir, true, null);
+      } else if (this.runBook.targetFor(p.id)) {
+        const leg = this.runBook.targetFor(p.id)!;
+        this.write(p.id, 'run', leg.u * dir, leg.v * dir, true, null);
+      } else if (this.runBook.coverId === p.id) {
+        // The fixo has gone forward: this man drops straight into his place.
+        this.shape.anchor('FIX', 'attack', dir, s.ball.x, s.ball.z, this.point);
+        this.write(p.id, 'cover', this.point.x, this.point.z, true, null);
       } else {
+        const habit = this.movement(p);
         this.shape.anchor(p.role, 'attack', dir, s.ball.x, s.ball.z, this.point);
         const spot = this.supportSpot(p, this.point.x, this.point.z, fromX, fromZ, mine, theirs, dir, carrierId, time, carrier ? carrier.speed : 9);
         let u = spot.x * dir;
@@ -350,27 +381,50 @@ export class TeamTactics implements ITacticalBoard {
         let kind: AssignmentKind = 'support';
         // He shows for the ball by breaking away from his marker, not by strolling over.
         let urgent = time < (this.burstUntil.get(p.id) ?? 0);
-        if (p.role === 'PIV' && style.pivotTarget && phase === 'finalThird') {
+        if (p.role === 'PIV' && style.pivotTarget && phase === 'finalThird' && habit.runs.pocket < 1) {
           // In the final third the pivot pins their last line, a step in front of the deepest
           // defender, but no deeper than the edge of the area (back to goal, a wall to play off).
           u = clamp(Math.max(u, lineU - 1.6), -L + 3, L - 6);
         } else if (p.role === 'ALA_L' || p.role === 'ALA_R') {
           const flank = p.role === 'ALA_L' ? -1 : 1;
-          const attacking = this.shape.slotFor(p.role).attack.x > 0;
-          const ballU = s.ball.x * dir;
-          if (phase === 'finalThird' && attacking && ballU > L - 7 && Math.abs(ballV) > W * 0.45 && Math.sign(ballV) === -flank) {
+          if (this.atFarPost(p, s, dir)) {
             // Ball deep on the other flank (a crossing position): attack the far post.
             u = L - 2.4;
             v = flank * 1.6;
             kind = 'run';
             urgent = true;
           } else if (phase === 'buildUp' || phase === 'progression') {
-            v = flank * Math.max(flank * v, W * 0.4); // hold the width
+            v = flank * Math.max(flank * v, W * habit.holdWidth); // hold the width
           }
         }
         this.write(p.id, kind, u * dir, v * dir, urgent, null);
       }
     }
+  }
+
+  /** The ala on the side away from a ball deep on the other flank: his place is the far post. */
+  private atFarPost(p: PlayerSnapshot, s: MatchSnapshot, dir: AttackDirection): boolean {
+    if (this._phase !== 'finalThird' || (p.role !== 'ALA_L' && p.role !== 'ALA_R')) return false;
+    const flank = p.role === 'ALA_L' ? -1 : 1;
+    const ballV = s.ball.z * dir;
+    return this.shape.slotFor(p.role).attack.x > 0 && s.ball.x * dir > this.pitch.halfLength - 7 &&
+      Math.abs(ballV) > this.pitch.halfWidth * 0.45 && Math.sign(ballV) === -flank;
+  }
+
+  /** Runs with some variety, by each player's style, for whoever has nothing else to do. */
+  private updateRunBook(
+    s: MatchSnapshot, mine: PlayerSnapshot[], theirs: PlayerSnapshot[], dir: AttackDirection,
+    carrier: PlayerSnapshot | undefined, lineU: number, time: number,
+  ): void {
+    const busy = new Set<PlayerId>();
+    for (const p of mine) {
+      if (this.patterns.runFor(p.id) || p.id === this.runner2Id || (p.id === this.runnerId && time < this.runUntil) || this.setPieces.finishing(p.id, time) || this.atFarPost(p, s, dir)) busy.add(p.id);
+    }
+    const move = this.move;
+    this.runBook.update({
+      snapshot: s, mine, theirs, dir, carrier, lineU, time, busy, countering: this._phase === 'counterAttack',
+      deepEvery: this.shape.formation.style.runEvery * move.deepRate, linkEvery: move.linkEvery, giveAndGo: move.giveAndGo,
+    });
   }
 
   /**
@@ -429,7 +483,8 @@ export class TeamTactics implements ITacticalBoard {
     this.runnerId = null;
     const requested = this.runRequested;
     this.runRequested = false;
-    if (!carrier || (!requested && time < this.nextRunAt)) return;
+    // Without a request the run book decides who goes, and how.
+    if (!carrier || (!requested && (time < this.nextRunAt || this.move.variety > 0))) return;
     if (!requested && carrier.x * dir < -this.pitch.halfLength * 0.55) return;
 
     // The most advanced attacker with room ahead makes the run.
@@ -468,6 +523,8 @@ export class TeamTactics implements ITacticalBoard {
   ): MutablePoint {
     const move = this.move;
     const w = this.weights;
+    const habit = this.move.variety > 0 ? this.movement(p) : null;
+    const idealPass = habit ? w.idealPass + habit.idealPass - 8 : w.idealPass;
     let radius = this.cfg.supportSampleRadius;
     const from = { x: fromX, z: fromZ };
     const opponentSide = otherSide(this.side);
@@ -476,7 +533,7 @@ export class TeamTactics implements ITacticalBoard {
       const open = w.open * (0.5 * clamp(nearestOpponentDistance(theirs, x, z, opponentSide) / 5, 0, 1) + 0.5 * this.space.control(this.side, x, z));
       const lane = passLaneRisk(from, { x, z }, 11, theirs, false);
       const d = Math.hypot(x - fromX, z - fromZ);
-      const passDistance = 1 - clamp(Math.abs(d - w.idealPass) / w.idealPass, 0, 1);
+      const passDistance = 1 - clamp(Math.abs(d - idealPass) / idealPass, 0, 1);
       let crowd = 0;
       for (const m of mine) {
         if (m.id === p.id || m.id === carrierId || m.isGoalkeeper) continue;
@@ -489,7 +546,10 @@ export class TeamTactics implements ITacticalBoard {
       const progress = clamp(((x - fromX) * dir) / 10, -1, 1);
       // Closeness to their goal, and to its centre line, is worth something in itself.
       const threat = w.threat === 0 ? 0 : clamp(1 - Math.hypot(this.pitch.halfLength - x * dir, z * 0.6) / this.pitch.halfLength, 0, 1);
-      return open - w.lane * lane + w.passDistance * passDistance - w.crowd * crowd - w.pull * pull + w.progress * progress + w.threat * threat - isolate;
+      const base = open - w.lane * lane + w.passDistance * passDistance - w.crowd * crowd - w.pull * (habit?.tie ?? 1) * pull + w.progress * progress + w.threat * threat - isolate;
+      if (!habit) return base;
+      const near = clamp(1 - Math.hypot(this.pitch.halfLength - x * dir, z * 0.6) / this.pitch.halfLength, 0, 1);
+      return base + habit.progress * progress + habit.threat * near + habit.wide * (Math.abs(z) / this.pitch.halfWidth);
     };
 
     let spot = this.supportSpots.get(p.id);

@@ -21,6 +21,9 @@ export interface PassPlan {
 
 type PassingTuning = typeof GameplayConfig.passing;
 
+/** Least forward share of the direction a through ball leads its receiver in (0.7 = 45 degrees). */
+const THROUGH_FORWARD = 0.7;
+
 export interface PassQuery {
   readonly snapshot: MatchSnapshot;
   readonly passer: PlayerSnapshot;
@@ -65,8 +68,10 @@ export const evaluatePassOptions = (q: PassQuery, cfg: PassingTuning = GameplayC
       let lx: number = q.attackDirection;
       let lz = 0;
       if (ms > 1.5 && mate.vx * q.attackDirection > -0.5) {
-        lx = mate.vx / ms;
-        lz = mate.vz / ms;
+        // Along his run, but always into the space ahead: a man drifting across is sent forward.
+        const ahead = Math.max((mate.vx / ms) * q.attackDirection, THROUGH_FORWARD);
+        lx = ahead * q.attackDirection;
+        lz = Math.sign(mate.vz) * Math.sqrt(1 - ahead * ahead);
       }
       tx += lx * cfg.throughLeadDistance;
       tz += lz * cfg.throughLeadDistance;
