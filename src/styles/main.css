@@ -1107,6 +1107,20 @@ kbd {
   border-top: 1px dashed var(--deep);
 }
 
+.pl-trait {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  font: 400 13px/1.45 var(--hangul);
+  color: var(--mute);
+}
+
+.pl-trait b {
+  color: var(--chalk);
+}
+
 .pl-detail .attrs {
   grid-column: 1 / -1;
   display: grid;

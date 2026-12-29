@@ -39,7 +39,7 @@ describe('CPU tricks in a 1v1', () => {
   it('beats a lone defender with a trick, and never when tricks are off', () => {
     let on = 0;
     let off = 0;
-    for (let seed = 1; seed <= 8; seed++) {
+    for (let seed = 1; seed <= 40; seed++) {
       on += duel(seed, 1);
       off += duel(seed, 0);
     }

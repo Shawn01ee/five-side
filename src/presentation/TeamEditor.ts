@@ -21,6 +21,7 @@ import { HAIR_COLORS, HAIR_STYLE_NAMES, SKIN_TONES } from '../rendering/views/Pl
 import { el, hex } from './dom';
 import { PlayerPicker } from './PlayerPicker';
 import { portrait } from './Portrait';
+import { traitOf } from '../domain/rules/PlayStyleTraits';
 import { Screen } from './Screens';
 import { tr } from '../i18n/Language';
 
@@ -343,6 +344,13 @@ export class TeamEditor extends Screen {
         this.refreshFaces(team);
       }),
     );
+    const trait = el('p', 'pl-trait');
+    const describe = (): void => {
+      const t = traitOf(player.playStyle);
+      trait.replaceChildren(el('b', '', t.name), ...[t.summary, t.movement].filter((line) => line !== '').map((line) => el('span', '', line)));
+    };
+    describe();
+    d.append(trait);
     const attrs = el('div', 'attrs');
     const keys = player.role === 'GK' ? ATTRIBUTE_KEYS : OUTFIELD_ATTRIBUTE_KEYS;
     for (const key of keys) {
@@ -357,6 +365,7 @@ export class TeamEditor extends Screen {
       input.addEventListener('input', () => {
         player.attributes[key] = Number(input.value);
         player.playStyle = 'custom';
+        describe();
         out.textContent = input.value;
         this.touch();
       });

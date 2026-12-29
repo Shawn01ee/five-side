@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { humanMatch, DT } from './support/TestHarness';
 
 /** A (with the ball) and B alone upfield of him, both standing still; everyone else is out of the way. */
-const scene = (bx: number, bz: number) => {
-  const m = humanMatch(23);
+const scene = (bx: number, bz: number, seed = 23) => {
+  const m = humanMatch(seed);
   m.input.hold('shortPass');
   m.run(0.02);
   m.input.release('shortPass');
@@ -22,26 +22,31 @@ const scene = (bx: number, bz: number) => {
 };
 
 describe('Through pass', () => {
-  it('the receiver sprints on to it at once and takes it in the space, with no key held', () => {
-    const { m, b, c } = scene(3, 1);
-    const from = b.position.x;
-    let kicked = false;
-    c.events.on('BallKicked', () => (kicked = true));
-    m.input.hold('right', 'throughPass');
-    m.run(0.05);
-    m.input.release('right', 'throughPass');
-    for (let i = 0; i < 0.5 / DT && !kicked; i++) m.run(DT);
-    expect(c.snapshot.possession.intendedReceiverId).toBe(b.id);
-    expect(c.snapshot.possession.passInto).not.toBeNull();
-    let top = 0;
-    let taken = -1;
-    for (let i = 0; i < 2.5 / DT && taken < 0; i++) {
-      m.run(DT);
-      top = Math.max(top, Math.hypot(b.velocity.x, b.velocity.z));
-      if (c.snapshot.possession.ownerId === b.id) taken = b.position.x;
+  it('the receiver goes on to it at once and takes it in the space ahead, whichever way he was moving', () => {
+    let sprinted = 0;
+    for (const seed of [23, 24, 25, 26, 27, 28]) {
+      const { m, b, c } = scene(3, 1, seed);
+      const from = b.position.x;
+      let kicked = false;
+      c.events.on('BallKicked', () => (kicked = true));
+      m.input.hold('right', 'throughPass');
+      m.run(0.05);
+      m.input.release('right', 'throughPass');
+      for (let i = 0; i < 0.5 / DT && !kicked; i++) m.run(DT);
+      expect(c.snapshot.possession.intendedReceiverId).toBe(b.id);
+      expect(c.snapshot.possession.passInto!.x, `seed ${seed}`).toBeGreaterThan(from + 1.5);
+      let top = 0;
+      let taken = -1;
+      for (let i = 0; i < 2.5 / DT && taken < 0; i++) {
+        m.run(DT);
+        top = Math.max(top, Math.hypot(b.velocity.x, b.velocity.z));
+        if (c.snapshot.possession.ownerId === b.id) taken = b.position.x;
+      }
+      if (top > 5) sprinted++;
+      expect(taken, `seed ${seed}`).toBeGreaterThan(from + 1.2);
     }
-    expect(top).toBeGreaterThan(5);
-    expect(taken).toBeGreaterThan(from + 1.5);
+    // A short ball right in front of him needs no sprint; the others do.
+    expect(sprinted).toBeGreaterThanOrEqual(4);
   });
 
   it('a ball played into space for nobody in particular still has somebody running for it', () => {

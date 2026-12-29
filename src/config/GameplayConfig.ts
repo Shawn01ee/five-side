@@ -452,6 +452,14 @@ export const GameplayConfig = {
     idleFactor: 0.5,
     /** Seconds he runs flat out when he sets off for a new spot. */
     burst: 0.9,
+    /** Runs by play style (RunBook): 0 = the single straight run of before, for self-play comparisons. */
+    variety: 1,
+    /** × the formation's `runEvery` between runs in behind. */
+    deepRate: 0.8,
+    /** Seconds between runs that offer something short (a pocket, a change of lanes). */
+    linkEvery: 2.4,
+    /** × each style's chance of going for the return after a pass. */
+    giveAndGo: 1,
   },
 
   ai: {

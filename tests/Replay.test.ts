@@ -9,8 +9,11 @@ const recordGoal = (before: number, seed = 2): { clip: ReplayClip | null; record
   const { world, coordinator } = runtime;
   const recorder = new ReplayRecorder(world.players.length);
   let goalTime = -1;
+  // The CPUs may score by themselves in the meantime: only the staged goal is recorded.
+  let staged = false;
   const now = (): number => coordinator.snapshot.time;
   coordinator.events.on('GoalScored', (e) => {
+    if (!staged) return;
     goalTime = now();
     recorder.markGoal(e.scoringSide, goalTime);
     recorder.note({ time: goalTime, type: 'GoalScored', payload: e });
@@ -36,6 +39,7 @@ const recordGoal = (before: number, seed = 2): { clip: ReplayClip | null; record
   awayKeeper.placeAt(0, 8, 0);
   // Nobody between the shot and the goal: the test is about the replay, not about the defence.
   for (const p of world.away.getPlayers()) if (!p.isGoalkeeper) p.placeAt(-dir * 8, -6 + p.id, 0);
+  staged = true;
   world.possession.recordTouch(home.id, 'home');
   world.ball.placeAt(dir * (world.pitch.halfLength - 0.6), 0);
   world.ball.kick({ x: dir * 18, y: 0.4, z: 0 } as never);

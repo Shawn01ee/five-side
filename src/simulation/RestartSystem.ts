@@ -169,7 +169,14 @@ export class RestartSystem {
           }
           p.displace(point.x - p.position.x, point.z - p.position.z);
         } else {
-          p.displace(nx * (radius - d), nz * (radius - d));
+          // Straight back, but never through the boards: there he steps aside along the line instead.
+          const mx = world.pitch.boardsHalfLength - 0.4;
+          const mz = world.pitch.boardsHalfWidth - 0.4;
+          let x = bx + nx * radius;
+          const z = clamp(bz + nz * radius, -mz, mz);
+          if (z !== bz + nz * radius) x = bx + (nx >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, radius ** 2 - (z - bz) ** 2));
+          if (Math.abs(x) > mx) x = bx - (x - bx);
+          p.displace(x - p.position.x, z - p.position.z);
         }
       }
     }
