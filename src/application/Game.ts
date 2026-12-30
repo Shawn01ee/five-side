@@ -37,7 +37,9 @@ import { TeamEditor } from '../presentation/TeamEditor';
 import { CareerScreen } from '../presentation/CareerScreen';
 import { ProfileScreen } from '../presentation/ProfileScreen';
 import { JsonSlot } from '../infrastructure/JsonSlot';
-import { afterMatch, isChampion, nextMatch, readCareer, type Career } from './Career';
+import { afterMatch, nextMatch, readCareer, seasonOver, yourPlace, type Career } from './Career';
+import { sumOf, type Showing } from './Growth';
+import { ordinal } from './Season';
 import { addMatch, analyse, matchesPlayed, readProfile, type Profile } from './Profile';
 import { PlayTally } from './PlayTally';
 import type { GameRenderer, ScreenPoint } from '../rendering/GameRenderer';
@@ -90,9 +92,11 @@ export class Game {
   private readonly editor: TeamEditor;
   private readonly careerScreen: CareerScreen;
   private readonly profileScreen: ProfileScreen;
-  private readonly careerSlot = new JsonSlot(browserStore(), 'five-side.career');
+  private readonly careerSlot = new JsonSlot(browserStore(), 'five-side.career-seasons');
+  /** Where careers were kept before there were seasons. Read once, and left as it was. */
+  private readonly oldCareerSlot = new JsonSlot(browserStore(), 'five-side.career');
   private readonly profileSlot = new JsonSlot(browserStore(), 'five-side.profile');
-  private career: Career | null = readCareer(this.careerSlot.read());
+  private career: Career | null = readCareer(this.careerSlot.read() ?? this.oldCareerSlot.read());
   private profile: Profile = readProfile(this.profileSlot.read());
   /** The match on the pitch is the career's next one. */
   private careerMatch = false;
@@ -188,6 +192,7 @@ export class Game {
       load: () => this.career,
       save: (career) => {
         this.career = career;
+        if (!career) this.oldCareerSlot.write(null); // given up: it must not come back
         return this.careerSlot.write(career);
       },
       myTeam: () => this.teams.home,
@@ -496,7 +501,12 @@ export class Game {
     });
     this.profileSlot.write(this.profile);
     if (!this.careerMatch || !this.career) return;
-    this.career = afterMatch(this.career, goalsFor, goalsAgainst);
+    // Your five are on the pitch in the order of the career's team.
+    const showings = this.runtime.coordinator.world.players.filter((p) => p.side === side).map((p): Showing => {
+      const stats = this.runtime.coordinator.stats.playerStats(p.id);
+      return { stats, rating: ratePlayer(stats, { role: p.identity.role, goalsFor, goalsAgainst }) };
+    });
+    this.career = afterMatch(this.career, goalsFor, goalsAgainst, showings);
     this.careerSlot.write(this.career);
   }
 
@@ -509,25 +519,29 @@ export class Game {
   private careerResults(won: boolean, level: boolean): ResultsData['career'] {
     const career = this.career;
     if (!this.careerMatch || !career) return undefined;
-    const back = { label: won ? 'MAIN MENU' : 'CAREER', run: () => (won ? this.toMenu() : this.toCareer()) };
-    if (won) {
-      const note = isChampion(career)
-        ? tr('마지막 클럽까지 꺾었습니다! 선수 한 명을 영입하세요.', 'The last club is beaten! Sign one of their players.')
-        : tr(`${career.beaten}번째 클럽 격파! 선수 한 명을 영입하고 다음 상대로 갑니다.`, `Club ${career.beaten} beaten! Sign one of their players and move on.`);
-      return { note, back, next: { label: tr('선수 영입 ▶', 'SIGN A PLAYER ▶'), run: () => this.toCareer() } };
-    }
-    const note = level ? tr('비겼습니다. 이겨야 다음 클럽이 열립니다.', 'A draw. Only a win opens the next club.') : tr('졌습니다. 같은 클럽에 다시 도전하세요.', 'Beaten. Try the same club again.');
-    return { note, back, next: { label: tr('다시 도전 ▶', 'TRY AGAIN ▶'), run: () => this.startCareerMatch() } };
+    const place = yourPlace(career);
+    const points = won ? 3 : level ? 1 : 0;
+    const where = seasonOver(career)
+      ? tr(`시즌 ${career.season} 종료, 최종 ${place}위!`, `Season ${career.season} is over: you finish ${ordinal(place)}!`)
+      : tr(`지금 ${place}위입니다.`, `You are ${ordinal(place)}.`);
+    const note = `${tr(`승점 ${points}점.`, points === 1 ? '1 point.' : `${points} points.`)} ${where}`;
+    const growth = career.team.players
+      .map((p) => ({ name: p.nickname || p.name, gains: career.lastGains[p.shirtNumber] ?? {} }))
+      .filter((g) => sumOf(g.gains) > 0)
+      .map((g) => ({ name: g.name, text: Object.entries(g.gains).map(([k, v]) => `${k.toUpperCase()} +${v}`).join('  ') }));
+    const back = { label: 'MAIN MENU', run: () => this.toMenu() };
+    const label = won ? tr('선수 영입 ▶', 'SIGN A PLAYER ▶') : seasonOver(career) ? tr('시즌 결산 ▶', 'SEASON REVIEW ▶') : tr('커리어로 ▶', 'CAREER ▶');
+    return { note, growth, back, next: { label, run: () => this.toCareer() } };
   }
 
   private careerSummary(): ReadonlyArray<readonly [string, string]> {
     const c = this.career;
-    if (!c) return [[tr('시작', 'Start'), tr('동네 팀으로 클럽 여덟 곳에 도전', 'A local team against eight clubs')], [tr('보상', 'Reward'), tr('이길 때마다 꺾은 클럽에서 선수 한 명 영입', 'A player from every club you beat')]];
+    if (!c) return [[tr('시작', 'Start'), tr('동네 팀으로 클럽 여덟 곳과 리그전', 'A local team in a league with eight clubs')], [tr('성장', 'Growth'), tr('경기를 뛴 만큼 선수가 자라고, 이긴 클럽에서 한 명 영입', 'Players grow with every match; sign one from every club you beat')]];
     const next = nextMatch(c);
     return [
       [tr('팀', 'Team'), c.team.name],
-      [tr('진행', 'Progress'), tr(`${c.clubs.length}곳 중 ${c.beaten}곳 격파`, `${c.beaten} of ${c.clubs.length} beaten`)],
-      [tr('다음 상대', 'Next'), next ? next.team.name : tr('없음 · 전 클럽 격파', 'None · every club beaten')],
+      [tr('시즌', 'Season'), tr(`${c.season}번째 · ${c.results.length} / ${c.clubs.length}경기 · ${yourPlace(c)}위`, `${c.season} · match ${c.results.length} of ${c.clubs.length} · ${ordinal(yourPlace(c))}`)],
+      [tr('다음 상대', 'Next'), next ? next.team.name : tr('없음 · 시즌 종료', 'None · season over')],
     ];
   }
 

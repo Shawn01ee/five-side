@@ -1,11 +1,13 @@
-import type { DifficultyId } from '../config/DifficultyConfig';
+import { DIFFICULTY_ORDER, type DifficultyId } from '../config/DifficultyConfig';
 import type { Weather } from '../config/WeatherConfig';
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
 import { isSamePlayer, kitsClash, repairTeam, signPlayer } from '../domain/rules/RosterRules';
 import { tr } from '../i18n/Language';
 import { TeamCatalogue } from './ClubRosters';
 import { player } from './DefaultRosters';
+import { focusesFor, grow, newGrowth, readGains, readGrowth, type FocusId, type Gains, type PlayerGrowth, type Showing } from './Growth';
 import type { PoolPlayer } from './PlayerPool';
+import { placeOf, table, YOU, type MatchResult, type TableRow } from './Season';
 
 /** One opponent of the career, and the terms it is met on. */
 export interface Rung {
@@ -16,7 +18,7 @@ export interface Rung {
 }
 
 /**
- * The clubs in the order they are met. With equal difficulty they are about equally strong
+ * The clubs in the order they are met in a season, and the first season's terms. With equal difficulty they are about equally strong
  * (224 CPU matches), so the climb comes from the difficulty and from the team you start with.
  */
 export const LADDER: readonly Rung[] = [
@@ -30,15 +32,35 @@ export const LADDER: readonly Rung[] = [
   { club: 'MKU', difficulty: 'pro', session: 'night', weather: 'rain' },
 ];
 
+/** How a finished season went. */
+export interface SeasonRecord {
+  readonly season: number;
+  readonly place: number;
+  readonly points: number;
+  readonly won: number;
+  readonly drawn: number;
+  readonly lost: number;
+}
+
 export interface Career {
-  readonly version: 1;
+  readonly version: 2;
   readonly team: TeamSetup;
-  /** Clubs still to be met and already beaten, in order (your own club, if you play as one, is left out). */
+  /** The other clubs of the league, in the order you meet them (your own club, if you play as one, is left out). */
   readonly clubs: readonly string[];
-  /** How many of them are beaten. */
-  readonly beaten: number;
-  /** The club just beaten owes you a player. */
-  readonly signing: boolean;
+  /** Decides the scores of the matches you are not in. */
+  readonly seed: number;
+  /** The season being played, from 1. */
+  readonly season: number;
+  /** Your matches this season, in order: results[i] is the one against clubs[i]. */
+  readonly results: readonly MatchResult[];
+  /** The club just beaten, which owes you a player. */
+  readonly signing: string | null;
+  /** By shirt number. */
+  readonly growth: Readonly<Record<string, PlayerGrowth>>;
+  /** What the last match brought each player, by shirt number. */
+  readonly lastGains: Readonly<Record<string, Gains>>;
+  readonly history: readonly SeasonRecord[];
+  /** Over the whole career. */
   readonly played: number;
   readonly won: number;
   readonly halfMinutes: number;
@@ -62,29 +84,42 @@ export const LocalTeam: TeamSetup = {
   ],
 };
 
-export const startCareer = (team: TeamSetup): Career => ({
-  version: 1,
+export const startCareer = (team: TeamSetup, seed = 1): Career => ({
+  version: 2,
   team,
   clubs: LADDER.map((r) => r.club).filter((c) => !(c === team.abbreviation && clubOf(c).name === team.name)),
-  beaten: 0,
-  signing: false,
+  seed,
+  season: 1,
+  results: [],
+  signing: null,
+  growth: {},
+  lastGains: {},
+  history: [],
   played: 0,
   won: 0,
   halfMinutes: 3,
 });
 
-export const isChampion = (c: Career): boolean => c.beaten >= c.clubs.length;
+export const seasonOver = (c: Career): boolean => c.results.length >= c.clubs.length;
 
-/** The terms of the match against the club at `index`. */
+const seasonSeed = (c: Career): number => (c.seed + Math.imul(c.season, 0x27d4eb2f)) >>> 0;
+
+/** The league table as it stands. */
+export const standings = (c: Career): TableRow[] => table(c.clubs, c.results, seasonSeed(c));
+
+export const yourPlace = (c: Career): number => placeOf(standings(c), YOU);
+
+/** The terms of the match against the club at `index`: every season is a level harder, up to the hardest. */
 export const rungAt = (c: Career, index: number): Rung & { readonly team: TeamSetup } => {
   const rung = LADDER.find((r) => r.club === c.clubs[index])!;
-  return { ...rung, team: clubOf(rung.club) };
+  const level = Math.min(DIFFICULTY_ORDER.length - 1, DIFFICULTY_ORDER.indexOf(rung.difficulty) + c.season - 1);
+  return { ...rung, difficulty: DIFFICULTY_ORDER[level]!, team: clubOf(rung.club) };
 };
 
-/** The next opponent, in other colours when its kit looks like yours. Null once every club is beaten. */
+/** The next opponent, in other colours when its kit looks like yours. Null once the season is over. */
 export const nextMatch = (c: Career): (Rung & { readonly team: TeamSetup }) | null => {
-  if (isChampion(c)) return null;
-  const rung = rungAt(c, c.beaten);
+  if (seasonOver(c)) return null;
+  const rung = rungAt(c, c.results.length);
   return { ...rung, team: changeStrip(rung.team, c.team) };
 };
 
@@ -99,47 +134,127 @@ const changeStrip = (away: TeamSetup, mine: TeamSetup): TeamSetup => {
   return kits.find((t) => !kitsClash(t, mine)) ?? away;
 };
 
-/** A finished match. Only a win opens the next club (a draw after extra time does not). */
-export const afterMatch = (c: Career, goalsFor: number, goalsAgainst: number): Career => {
-  if (isChampion(c)) return c;
+export const growthOf = (c: Career, p: PlayerSetup): PlayerGrowth => c.growth[p.shirtNumber] ?? newGrowth(p);
+
+/**
+ * A finished match. Whatever the result the season moves on; a win also lets you sign one player
+ * of the beaten club. `showings`: how each of your five played, in the order of the team.
+ */
+export const afterMatch = (c: Career, goalsFor: number, goalsAgainst: number, showings: readonly Showing[] = []): Career => {
+  if (seasonOver(c)) return c;
   const won = goalsFor > goalsAgainst;
-  return { ...c, played: c.played + 1, won: c.won + (won ? 1 : 0), beaten: c.beaten + (won ? 1 : 0), signing: won };
+  const growth: Record<string, PlayerGrowth> = {};
+  const lastGains: Record<string, Gains> = {};
+  const players = c.team.players.map((p, i) => {
+    const showing = showings[i];
+    if (!showing) {
+      growth[p.shirtNumber] = growthOf(c, p);
+      return p;
+    }
+    const after = grow(p, growthOf(c, p), showing);
+    growth[p.shirtNumber] = after.growth;
+    lastGains[p.shirtNumber] = after.gains;
+    return after.player;
+  });
+  return {
+    ...c,
+    team: { ...c.team, players },
+    results: [...c.results, { goalsFor, goalsAgainst }],
+    signing: won ? c.clubs[c.results.length]! : null,
+    growth,
+    lastGains,
+    played: c.played + 1,
+    won: c.won + (won ? 1 : 0),
+  };
+};
+
+/** What a player trains from now on. */
+export const setFocus = (c: Career, shirtNumber: number, focus: FocusId): Career => {
+  const p = c.team.players.find((x) => x.shirtNumber === shirtNumber);
+  if (!p || !focusesFor(p).includes(focus)) return c;
+  return { ...c, growth: { ...c.growth, [shirtNumber]: { ...growthOf(c, p), focus } } };
+};
+
+/** On to the next season, once this one is over and nobody is left to sign. The team stays as it is. */
+export const nextSeason = (c: Career): Career => {
+  if (!seasonOver(c) || c.signing) return c;
+  return { ...c, season: c.season + 1, results: [], lastGains: {}, history: [...c.history, seasonRecord(c)] };
+};
+
+export const seasonRecord = (c: Career): SeasonRecord => {
+  const rows = standings(c);
+  const you = rows.find((r) => r.club === YOU)!;
+  return { season: c.season, place: placeOf(rows, YOU), points: you.points, won: you.won, drawn: you.drawn, lost: you.lost };
 };
 
 /** The club whose player you may sign now, or null. */
-export const signingFrom = (c: Career): TeamSetup | null => (c.signing && c.beaten > 0 ? rungAt(c, c.beaten - 1).team : null);
+export const signingFrom = (c: Career): TeamSetup | null => (c.signing ? clubOf(c.signing) : null);
 
 /** The teammate who makes way: the one in the newcomer's position. */
 export const makesWay = (c: Career, newcomer: PlayerSetup): number => c.team.players.findIndex((p) => p.role === newcomer.role);
 
-/** Sign one player of the club just beaten (null: nobody). He replaces the teammate in his position. */
+/** Sign one player of the club just beaten (null: nobody). He replaces the teammate in his position, who takes his progress with him. */
 export const sign = (c: Career, choice: PoolPlayer | null): Career => {
   if (!c.signing) return c;
-  if (!choice) return { ...c, signing: false };
-  if (choice.club.abbreviation !== c.clubs[c.beaten - 1] || c.team.players.some((p) => isSamePlayer(p, choice.player))) return c;
+  if (!choice) return { ...c, signing: null };
+  if (choice.club.abbreviation !== c.signing || c.team.players.some((p) => isSamePlayer(p, choice.player))) return c;
   const index = makesWay(c, choice.player);
   const newcomer = signPlayer(c.team.players, index, choice.player);
-  return { ...c, signing: false, team: { ...c.team, players: c.team.players.map((p, i) => (i === index ? newcomer : p)) } };
+  const leaving = c.team.players[index]!.shirtNumber;
+  const without = <T>(r: Readonly<Record<string, T>>): Record<string, T> => Object.fromEntries(Object.entries(r).filter(([k]) => k !== String(leaving)));
+  return {
+    ...c,
+    signing: null,
+    team: { ...c.team, players: c.team.players.map((p, i) => (i === index ? newcomer : p)) },
+    growth: { ...without(c.growth), [newcomer.shirtNumber]: newGrowth(newcomer) },
+    lastGains: without(c.lastGains),
+  };
 };
 
-/** Reads a stored career. Anything that does not add up means there is none. */
+const count = (v: unknown, max: number): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? Math.min(v, max) : 0);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Reads a stored career, from this version or the one before seasons. Anything that does not add up means there is none. */
 export const readCareer = (raw: unknown): Career | null => {
-  if (typeof raw !== 'object' || raw === null) return null;
-  const r = raw as Record<string, unknown>;
-  if (r.version !== 1 || typeof r.team !== 'object' || r.team === null || !Array.isArray(r.clubs)) return null;
+  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2) || !isRecord(raw.team) || !Array.isArray(raw.clubs)) return null;
   const known = LADDER.map((x) => x.club);
-  const clubs = r.clubs.filter((x): x is string => typeof x === 'string' && known.includes(x));
-  if (clubs.length === 0 || clubs.length !== r.clubs.length || new Set(clubs).size !== clubs.length) return null;
-  const count = (v: unknown, max: number): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? Math.min(v, max) : 0);
-  const beaten = count(r.beaten, clubs.length);
-  return {
-    version: 1,
-    team: repairTeam(r.team, LocalTeam).team,
+  const clubs = raw.clubs.filter((x): x is string => typeof x === 'string' && known.includes(x));
+  if (clubs.length === 0 || clubs.length !== raw.clubs.length || new Set(clubs).size !== clubs.length) return null;
+  const team = repairTeam(raw.team, LocalTeam).team;
+  const base: Career = {
+    ...startCareer(team),
     clubs,
-    beaten,
-    signing: r.signing === true && beaten > 0,
-    played: count(r.played, 1e6),
-    won: count(r.won, 1e6),
-    halfMinutes: r.halfMinutes === 2 || r.halfMinutes === 5 ? r.halfMinutes : 3,
+    played: count(raw.played, 1e6),
+    won: count(raw.won, 1e6),
+    halfMinutes: raw.halfMinutes === 2 || raw.halfMinutes === 5 ? raw.halfMinutes : 3,
+  };
+  if (raw.version === 1) {
+    // Before seasons: the clubs beaten so far are this season's wins. Their scores were never kept.
+    const beaten = count(raw.beaten, clubs.length);
+    return {
+      ...base,
+      results: Array.from({ length: beaten }, () => ({ goalsFor: 0, goalsAgainst: 0, old: true as const })),
+      signing: raw.signing === true && beaten > 0 ? clubs[beaten - 1]! : null,
+    };
+  }
+  const results = (Array.isArray(raw.results) ? raw.results : [])
+    .filter(isRecord)
+    .slice(0, clubs.length)
+    .map((r) => (r.old === true ? { goalsFor: 0, goalsAgainst: 0, old: true as const } : { goalsFor: count(r.goalsFor, 99), goalsAgainst: count(r.goalsAgainst, 99) }));
+  const last = results[results.length - 1];
+  const won = last !== undefined && ('old' in last || last.goalsFor > last.goalsAgainst);
+  const growth = isRecord(raw.growth) ? raw.growth : {};
+  const gains = isRecord(raw.lastGains) ? raw.lastGains : {};
+  return {
+    ...base,
+    seed: count(raw.seed, 0xffffffff),
+    season: Math.max(1, count(raw.season, 999)),
+    results,
+    signing: won && raw.signing === clubs[results.length - 1] ? clubs[results.length - 1]! : null,
+    growth: Object.fromEntries(team.players.filter((p) => String(p.shirtNumber) in growth).map((p) => [p.shirtNumber, readGrowth(growth[p.shirtNumber], p)])),
+    lastGains: Object.fromEntries(team.players.filter((p) => String(p.shirtNumber) in gains).map((p) => [p.shirtNumber, readGains(gains[p.shirtNumber], 98, true)])),
+    history: (Array.isArray(raw.history) ? raw.history : []).filter(isRecord).slice(-99).map((h) => ({
+      season: count(h.season, 999), place: Math.max(1, count(h.place, clubs.length + 1)), points: count(h.points, 99), won: count(h.won, 99), drawn: count(h.drawn, 99), lost: count(h.lost, 99),
+    })),
   };
 };

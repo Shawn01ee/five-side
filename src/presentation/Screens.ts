@@ -676,7 +676,7 @@ export interface ResultsData {
   /** The match went to extra time. */
   readonly afterExtraTime?: boolean;
   /** A career match: what it meant, and where the two buttons lead instead of the menu and a rematch. */
-  readonly career?: { readonly note: string; readonly back: ResultsAction; readonly next: ResultsAction };
+  readonly career?: { readonly note: string; readonly growth: ReadonlyArray<{ readonly name: string; readonly text: string }>; readonly back: ResultsAction; readonly next: ResultsAction };
 }
 
 export interface ResultsAction {
@@ -770,6 +770,16 @@ export class ResultsScreen extends Screen {
       ratings.append(col);
     }
     const career = data.career ? [el('div', 'res-career', data.career.note)] : [];
+    if (data.career && data.career.growth.length > 0) {
+      const growth = el('div', 'res-growth');
+      growth.append(el('h3', '', tr('선수 성장', 'Player growth')));
+      for (const g of data.career.growth) {
+        const row = el('div');
+        row.append(el('span', '', g.name), el('b', '', g.text));
+        growth.append(row);
+      }
+      career.push(growth);
+    }
     this.body.replaceChildren(score, ...(note ? [note] : []), ...career, scorers, table, ratings);
     this.open();
   }
