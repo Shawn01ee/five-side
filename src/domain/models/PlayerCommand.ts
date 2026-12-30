@@ -49,6 +49,8 @@ export type ActionIntent =
       readonly overhead?: true;
       /** X + D: struck as a rabona. */
       readonly rabona?: true;
+      /** An exact place in the goal, metres across and up (penalties), instead of a post. */
+      readonly spot?: { readonly z: number; readonly y: number };
     }
   | { readonly kind: 'tackle'; readonly style: TackleStyle }
   | { readonly kind: 'dive'; readonly target: ReadonlyVec2; readonly height: number }

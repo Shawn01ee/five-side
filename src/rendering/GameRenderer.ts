@@ -1,4 +1,4 @@
-import { PCFShadowMap, Scene, Vector3, WebGLRenderer } from 'three';
+import { PCFShadowMap, Scene, Vector3, WebGLRenderer, type Camera } from 'three';
 import { QualityPresets, RenderModes, type GraphicsSettings, type PitchStyle } from '../config/GraphicsConfig';
 import { PhysicsConfig } from '../config/PhysicsConfig';
 import type { Weather } from '../config/WeatherConfig';
@@ -10,6 +10,8 @@ import type { TeamSetup } from '../domain/models/TeamSetup';
 import type { TeamSide } from '../domain/models/Types';
 import { BroadcastCamera } from './BroadcastCamera';
 import { DioramaCamera } from './DioramaCamera';
+import { PenaltyCamera } from './PenaltyCamera';
+import type { PenaltyView } from '../simulation/Penalty';
 import type { IRenderPipeline } from './IRenderPipeline';
 import { Lighting, type Session } from './Lighting';
 import { PixelRenderPipeline } from './PixelRenderPipeline';
@@ -58,6 +60,10 @@ export class GameRenderer {
   readonly scene = new Scene();
   readonly broadcast: BroadcastCamera;
   private readonly diorama = new DioramaCamera();
+  private readonly penaltyCamera = new PenaltyCamera();
+  /** The user takes or faces a penalty: seen from there. Null: the match camera. */
+  penalty: PenaltyView | null = null;
+  private wasPenalty = false;
   private view: RenderView = 'broadcast';
   private readonly ring = new ControlRing();
   private readonly shake = new CameraShake();
@@ -261,7 +267,7 @@ export class GameRenderer {
     const l = curr.landing;
     this.landing.update(l.x, l.z, l.t, l.active && this.view === 'broadcast');
     this.training.update(this.marks, dt);
-    this.bursts.update(dt, this.broadcast.camera);
+    this.bursts.update(dt, this.camera);
 
     this.renderer.info.reset();
     if (this.view === 'diorama') {
@@ -276,11 +282,17 @@ export class GameRenderer {
       return;
     }
     this.broadcast.setAspect(this.pipeline.cameraAspect);
-    if (snapCamera) this.broadcast.snap(input);
+    // Into a penalty and out of it is a cut, as on television.
+    const cut = this.wasPenalty !== (this.penalty !== null);
+    this.wasPenalty = this.penalty !== null;
+    if (snapCamera || cut) this.broadcast.snap(input);
     else this.broadcast.update(input, dt);
+    if (cut) this.penaltyCamera.reset();
+    if (this.penalty) this.penaltyCamera.update(this.penalty, this.pitch.halfLength, this.ball.rendered, this.pipeline.cameraAspect, dt);
+    this.goals.openNet(this.penalty?.role === 'keeper' ? this.penalty.goalSign : null);
     // Shake is applied after the camera solved its pose (it re-solves every frame).
     this.shake.update(dt);
-    const cam = this.broadcast.camera;
+    const cam = this.camera;
     if (this.shake.amount > 0) {
       const o = this.shake.offset;
       cam.position.x += o.x;
@@ -291,9 +303,14 @@ export class GameRenderer {
     this.pipeline.render(this.renderer, this.scene, cam);
   }
 
+  /** What the scene is seen through now. */
+  private get camera(): Camera {
+    return this.view === 'diorama' ? this.diorama.camera : this.penalty ? this.penaltyCamera.camera : this.broadcast.camera;
+  }
+
   /** World point → CSS pixel position on the canvas (for name tags). */
   project(x: number, y: number, z: number, out: ScreenPoint): ScreenPoint {
-    this.projected.set(x, y, z).project(this.view === 'diorama' ? this.diorama.camera : this.broadcast.camera);
+    this.projected.set(x, y, z).project(this.camera);
     out.visible = this.projected.z < 1 && Math.abs(this.projected.x) < 1.1 && Math.abs(this.projected.y) < 1.1;
     out.x = (this.projected.x * 0.5 + 0.5) * this.cssWidth;
     out.y = (-this.projected.y * 0.5 + 0.5) * this.cssHeight;

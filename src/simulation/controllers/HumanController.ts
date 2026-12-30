@@ -6,6 +6,7 @@ import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSna
 import { PlayerCommand, type ActionIntent, type PassStyle, type ShotStyle, type SkillMove } from '../../domain/models/PlayerCommand';
 import type { PlayerId } from '../../domain/models/Types';
 import { evaluatePassOptions } from '../actions/PassingSystem';
+import { acrossSign, atTheBall, PenaltyTuning, towards, type GoalSpot } from '../Penalty';
 import { meetPass, runToMeet } from '../ai/ReceiveRun';
 import { findInterception, passLaneRisk } from '../physics/SpatialQueries';
 
@@ -63,6 +64,11 @@ export class HumanController implements IPlayerController {
   /** How well the highlighted teammate lines up with the stick (1 = straight ahead). */
   private previewAlign = 0;
   private readonly facingAim = new Vec2();
+  /** Where the user aims a penalty; null when he is not taking one. */
+  private spot: { z: number; y: number } | null = null;
+  private lastTime = 0;
+  /** Facing a penalty: the dive keys have been up since it began. */
+  private diveArmed = false;
 
   constructor(
     private readonly input: IHumanInput,
@@ -90,6 +96,11 @@ export class HumanController implements IPlayerController {
   get oneTouchReady(): 'pass' | 'shoot' | null {
     const b = this.buffered;
     return this.prepared && b !== null && (b.kind === 'pass' || b.kind === 'shoot') ? b.kind : null;
+  }
+
+  /** The aim of the penalty being taken. */
+  get penaltySpot(): GoalSpot | null {
+    return this.spot;
   }
 
   get controlledId(): PlayerId | null {
@@ -121,6 +132,8 @@ export class HumanController implements IPlayerController {
     const cmd = this.cmd.reset();
     const input = this.input;
     const { snapshot: s, self, time } = ctx;
+    const dt = clamp(time - this.lastTime, 0, 0.05);
+    this.lastTime = time;
 
     // Screen-relative movement: the touch stick when in use, else the arrow keys.
     const stick = input.stick?.() ?? null;
@@ -130,6 +143,11 @@ export class HumanController implements IPlayerController {
       sx = stick.x;
       sy = stick.y;
     }
+    const taking = s.phase === 'penalty' && s.restart.takerId === self.id;
+    if (!taking) this.spot = null;
+    if (taking) return this.takePenalty(cmd, s, self, time, dt, sx, sy);
+    if (self.isGoalkeeper && s.possession.ownerId !== self.id && (s.phase === 'penalty' || s.possession.state === 'shot')) return this.facePenalty(cmd, s, self, sx);
+    this.diveArmed = false;
     if (sx !== 0 || sy !== 0) this.mapper.toPitch(sx, sy, cmd.move).normalize();
     const sprint = input.isHeld('sprint');
     cmd.speedTier = sprint ? 'sprint' : 'jog';
@@ -319,6 +337,76 @@ export class HumanController implements IPlayerController {
       cmd.requestKeeperRush = input.isHeld('throughPass');
       if (cmd.precise) cmd.setFaceTarget(s.ball.x, s.ball.z);
     }
+    return cmd;
+  }
+
+  /** From the spot: the arrows move the aim over the goal, D builds the power and lets go. Q + D is a chip down the middle. */
+  private takePenalty(cmd: PlayerCommand, s: MatchSnapshot, self: PlayerSnapshot, time: number, dt: number, sx: number, sy: number): PlayerCommand {
+    const { input, pitch } = this;
+    const t = PenaltyTuning;
+    const goalSign = s.attackDirection[self.side];
+    const goalX = goalSign * (pitch?.halfLength ?? 20);
+    const { goalWidth, goalHeight } = GameplayConfig.pitch;
+    const reach = goalWidth / 2 - t.aimMargin;
+    if (!this.spot) {
+      this.spot = { z: 0, y: t.startHeight };
+      this.chargeStart = -1;
+      this.clearBuffer();
+    }
+    const { spot } = this;
+    if (!this.buffered) {
+      spot.z = clamp(spot.z + sx * acrossSign('taker', goalSign) * t.aimSpeedAcross * dt, -reach, reach);
+      spot.y = clamp(spot.y + sy * t.aimSpeedUp * dt, t.aimMargin, goalHeight - t.aimMargin);
+    }
+    cmd.setFaceTarget(goalX, spot.z);
+    if (self.action === 'kick') {
+      this.clearBuffer();
+      return cmd;
+    }
+    const running = this.buffered !== null;
+    if (!running && input.wasPressed('shoot')) {
+      this.chargeStart = time;
+      this.charge = 0;
+      this.shotTeammate = false;
+    }
+    if (this.chargeStart >= 0) {
+      this.charge = Math.min(1, (time - this.chargeStart) / t.chargeTime);
+      this.shotTeammate ||= input.isHeld('teammate');
+      if (!input.isHeld('shoot')) {
+        const chip = this.shotTeammate;
+        const to = towards(s.ball, goalX, spot);
+        this.buffered = {
+          kind: 'shoot', style: chip ? 'chip' : 'normal', power: Math.max(this.charge, this.shooting.minPower), aim: new Vec2(to.x, to.z),
+          spot: chip ? { z: 0, y: goalHeight * 0.62 } : { z: spot.z, y: spot.y },
+        };
+        this.chargeStart = -1;
+      }
+    }
+    // Let go: the aim is set, and he runs up and strikes it.
+    if (!this.buffered) return cmd;
+    if (atTheBall(self, s.ball)) cmd.action = this.buffered;
+    else {
+      cmd.move.set(s.ball.x - self.x, s.ball.z - self.z).normalize();
+      cmd.precise = true; // a measured run, his body to the goal
+    }
+    return cmd;
+  }
+
+  /** On the line: a direction and D (or A or S), in either order, is a dive that way. */
+  private facePenalty(cmd: PlayerCommand, s: MatchSnapshot, self: PlayerSnapshot, sx: number): PlayerCommand {
+    const { input } = this;
+    const t = PenaltyTuning;
+    const goalSign = -s.attackDirection[self.side] as 1 | -1;
+    cmd.setFaceTarget(s.ball.x, s.ball.z);
+    this.chargeStart = -1;
+    this.clearBuffer();
+    const asked = Math.abs(sx) > 0.3 && (input.isHeld('shoot') || input.isHeld('loftedPass') || input.isHeld('shortPass'));
+    // Keys still down from the play before the whistle do not count.
+    if (!asked) this.diveArmed = true;
+    if (!asked || !this.diveArmed || self.action !== 'none') return cmd;
+    this.diveArmed = false;
+    const side = Math.sign(sx) * acrossSign('keeper', goalSign);
+    cmd.action = { kind: 'dive', target: new Vec2(self.x, self.z + side * t.diveAcross), height: t.diveHeight };
     return cmd;
   }
 

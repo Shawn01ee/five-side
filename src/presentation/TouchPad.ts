@@ -2,7 +2,8 @@ import type { ControlAction } from '../domain/interfaces/IHumanInput';
 import type { SystemCommand } from '../infrastructure/InputManager';
 import { tr } from '../i18n/Language';
 
-export type TouchContext = 'attack' | 'defend' | 'keeper';
+/** `spot` and `dive`: the user takes, or faces, a penalty. */
+export type TouchContext = 'attack' | 'defend' | 'keeper' | 'spot' | 'dive';
 
 export interface PadInput {
   pressAction(action: ControlAction): void;
@@ -15,7 +16,7 @@ interface Action {
   readonly label: string;
 }
 
-interface Binding extends Action {
+export interface Binding extends Action {
   /** Wait for a tap or a flick before committing an irreversible kick or tackle. */
   readonly onRelease?: boolean;
   readonly up?: Action;
@@ -23,7 +24,9 @@ interface Binding extends Action {
   readonly left?: Action;
 }
 
-export type PadSlot = { readonly cls: string } & Readonly<Record<TouchContext, Binding>>;
+/** A button with nothing to do in a penalty is not shown there. */
+export type PadSlot = { readonly cls: string } & Readonly<Record<'attack' | 'defend' | 'keeper', Binding>> & Readonly<Partial<Record<'spot' | 'dive', Binding>>>;
+export const bindingOf = (slot: PadSlot, context: TouchContext): Binding => slot[context] ?? slot.attack;
 
 // Positions never move when possession changes. The normal pass fires on contact
 // so a first-time pass doesn't have to wait for the thumb to lift.
@@ -39,6 +42,8 @@ export const TOUCH_PAD: readonly PadSlot[] = [
     attack: { action: 'shoot', label: tr('슛', 'Shoot'), up: { action: 'modifier', label: tr('감아차기', 'Curler') } },
     defend: { action: 'shoot', label: tr('태클', 'Tackle'), onRelease: true, down: { action: 'loftedPass', label: tr('슬라이딩', 'Slide') } },
     keeper: { action: 'shoot', label: tr('롱킥', 'Long kick') },
+    spot: { action: 'shoot', label: tr('슛', 'Shoot') },
+    dive: { action: 'shoot', label: tr('다이빙', 'Dive') },
   },
   {
     cls: 'b-pass',

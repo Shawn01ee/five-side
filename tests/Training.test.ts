@@ -57,7 +57,7 @@ describe('Training drills', () => {
       const foes = drill.id === 'free' ? 1 : cast.foes.length;
       expect(on.length, drill.id).toBe(1 + cast.mates.length + foes + Number(cast.keeper) + Number(cast.theirKeeper));
       expect(b.rt.world.player(b.me().id).identity.role).toBe(cast.me);
-      expect(b.rt.coordinator.match.phase).toBe('inPlay');
+      expect(b.rt.coordinator.match.phase, drill.id).toBe(drill.id === 'penalty' ? 'penalty' : 'inPlay');
     }
   });
 
@@ -73,6 +73,39 @@ describe('Training drills', () => {
       else b.input.towards(ball.x - me.x, ball.z - me.z);
     });
     expect(b.finished()).toBeGreaterThanOrEqual(drillById('slalom').medals![0]);
+  });
+
+  it('penalties: five to take and five to face, in turn, and both count', () => {
+    const b = bench('penalty', 23);
+    const rounds: string[] = [];
+    let since = 0;
+    let ran = -1;
+    b.run(150, (_, t) => {
+      const view = b.rt.coordinator.penaltyView!;
+      if (b.d.state.round !== rounds.length) {
+        rounds.push(view.role);
+        since = t;
+        ran = -1;
+        b.input.release('shoot', 'left', 'right');
+      }
+      if (view.struck) return;
+      if (view.role === 'taker') {
+        // Low toward the right post, at a power that still goes where it is aimed.
+        if ((view.spot?.z ?? 0) < 1.15) b.input.hold('right');
+        else b.input.release('right');
+        if (t - since > 1.4) b.input.release('shoot');
+        else if (t - since > 0.8) b.input.hold('shoot');
+        return;
+      }
+      // Watch him run up, and go where his body goes.
+      const s = b.rt.coordinator.snapshot;
+      const taker = s.players[s.restart.takerId ?? -1];
+      if (!taker) return;
+      if (ran < 0 && taker.speed > 0.5) ran = t;
+      if (ran >= 0 && t - ran > 0.45) b.input.hold(Math.sin(taker.facing) > 0 ? 'right' : 'left', 'shoot');
+    });
+    expect(rounds).toEqual(['taker', 'keeper', 'taker', 'keeper', 'taker', 'keeper', 'taker', 'keeper', 'taker', 'keeper']);
+    expect(b.finished()).toBeGreaterThanOrEqual(drillById('penalty').medals![0]);
   });
 
   it('shooting: ten balls, three points only for the lit corner', () => {

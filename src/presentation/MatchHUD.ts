@@ -8,6 +8,8 @@ import type { PitchGeometry } from '../domain/models/PitchGeometry';
 import { RoleLabels, type TeamSide } from '../domain/models/Types';
 import { el, hex } from './dom';
 import { Minimap } from './Minimap';
+import { PenaltyHUD, type Locate } from './PenaltyHUD';
+import type { PenaltyView } from '../simulation/Penalty';
 import { tr } from '../i18n/Language';
 
 export interface HudTeam {
@@ -112,6 +114,7 @@ export class MatchHUD {
   private splashUntil = 0;
   private goalsShown = 0;
   private readonly minimap: Minimap;
+  private readonly penalty: PenaltyHUD;
   private bannerUntil = 0;
   private bannerPriority = 0;
   private techUntil = 0;
@@ -194,6 +197,7 @@ export class MatchHUD {
     this.keys = keys;
     sb.append(this.combo, this.perks);
     this.root.append(sb, this.tag, this.banner, this.splash, mapBox, keys);
+    this.penalty = new PenaltyHUD(this.root);
     parent.append(this.root);
   }
 
@@ -260,6 +264,12 @@ export class MatchHUD {
         }
       }),
     );
+  }
+
+  /** The user takes or faces a penalty: only the aim, the power and the keys for it. */
+  setPenalty(view: PenaltyView | null, locate: Locate): void {
+    this.root.classList.toggle('duel', view !== null);
+    this.penalty.show(view, this.ctx.pitch.halfLength, locate);
   }
 
   /** What a goal would pay now (null: nothing worth showing). */

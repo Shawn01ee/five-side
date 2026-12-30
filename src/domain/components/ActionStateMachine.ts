@@ -110,6 +110,13 @@ export class ActionStateMachine implements ReadonlyActionState {
     this._height = height;
   }
 
+  /** A dive under way: the hands move toward this height (by the given share of the gap); `stop` ends the push. */
+  steerDive(height: number, share: number, stop: boolean): void {
+    if (this._kind !== 'dive') return;
+    this._height += (height - this._height) * Math.min(1, share);
+    if (stop) this._speed = 0;
+  }
+
   startSkill(move: SkillMove, dirX: number, dirZ: number, timings: PhaseTimings): void {
     this.begin('skill', timings);
     this._skillMove = move;

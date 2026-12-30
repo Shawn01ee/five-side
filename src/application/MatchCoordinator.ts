@@ -1,3 +1,5 @@
+import { predictPlaneCrossing } from '../simulation/ai/GoalkeeperPrediction';
+import { atTheBall, PenaltyTuning, type PenaltyView } from '../simulation/Penalty';
 import type { PerkSystem } from '../simulation/PerkSystem';
 import type { Match } from '../domain/entities/Match';
 import type { EventBus, IEventSubscriber } from '../domain/events/EventBus';
@@ -94,6 +96,8 @@ export class MatchCoordinator {
   private readonly perceive = (delay: number): MatchSnapshot => this.perception.view(this.time, delay) ?? this.current;
   private keeperRushing = false;
   private penaltyShotUntil = 0;
+  /** The user takes or faces a penalty: seen from there until a moment after it is over. */
+  private duel: { readonly role: 'taker' | 'keeper'; readonly goalSign: 1 | -1; readonly ballX: number; until: number; readonly held: boolean } | null = null;
   private advantage: PendingAdvantage | null = null;
   /** The last parried shot: a goal soon after it by the same attackers is a rebound goal. */
   private lastParry: { attacker: TeamSide; time: number } | null = null;
@@ -220,7 +224,53 @@ export class MatchCoordinator {
       if (on.has(p.id)) p.returnToPlay();
       else p.sendOff(0, this.sys.world.pitch.halfWidth + 6);
     }
+    this.duel = null;
     switcher.switchTo(controlled);
+  }
+
+  /** Scenario setup for the training ground: a penalty to this side, ready to be taken; the user keeps the view from it. */
+  stagePenalty(side: TeamSide): void {
+    const { world, match, restarts } = this.sys;
+    const { pitch } = world;
+    const x = world.attackDirection(side) * (pitch.halfLength - pitch.penaltyMarkDistance);
+    this.stageBall(x, 0, null);
+    match.awardRestart('penalty', side, x, 0);
+    restarts.beginSetPiece();
+    restarts.update(true);
+    this.onRestartReady(this.current, true);
+  }
+
+  /** The penalty the user is taking or facing, or null. */
+  get penaltyView(): PenaltyView | null {
+    const d = this.duel;
+    if (!d) return null;
+    const { human } = this.sys;
+    return { role: d.role, goalSign: d.goalSign, ballX: d.ballX, spot: d.role === 'taker' ? (human?.penaltySpot ?? null) : null, charge: human?.shotCharge ?? 0, struck: this.sys.match.phase !== 'penalty' };
+  }
+
+  /** The view ends on its own a little after the strike, sooner after a goal or a parried ball. */
+  private updateDuel(snap: MatchSnapshot, dt: number): void {
+    const d = this.duel;
+    if (!d) return;
+    const { match, world } = this.sys;
+    if (match.phase === 'penalty') return;
+    if (d.role === 'keeper' && world.possession.state === 'shot') {
+      // The user picks the side and the moment; his keeper finds the height, and does not fly past the ball.
+      const keeper = world.team(this.sys.switcher.humanSide!).getGoalkeeper();
+      const crossing = keeper && predictPlaneCrossing(snap.ball, keeper.position.x);
+      if (crossing && keeper.action.kind === 'dive') {
+        const across = (crossing.z - keeper.position.z) * keeper.action.dirZ;
+        keeper.steerDive(Math.max(0.2, Math.min(2, crossing.y)), PenaltyTuning.handsFollow * dt, across < PenaltyTuning.diveShort && across > -PenaltyTuning.diveShort);
+      }
+    }
+    if (d.held) return;
+    const parried = this.lastParry !== null && this.time - this.lastParry.time < 0.05;
+    if (d.until === Infinity) d.until = this.time + PenaltyTuning.viewAfterStrike;
+    if (match.phase === 'goal' && match.timeInPhase < 0.05) d.until = this.time + PenaltyTuning.viewAfterGoal;
+    else if (parried) d.until = Math.min(d.until, this.time + PenaltyTuning.viewAfterSave);
+    else if (world.possession.state === 'gkHeld') d.until = Math.min(d.until, this.time + PenaltyTuning.viewAfterCatch);
+    else if (match.phase !== 'inPlay' && match.phase !== 'goal') d.until = Math.min(d.until, this.time + 0.3);
+    if (this.time >= d.until || world.possession.state === 'controlled') this.duel = null;
   }
 
   get systemOrder(): readonly string[] {
@@ -286,7 +336,7 @@ export class MatchCoordinator {
           if (!wasReady && this.sys.restarts.ready) this.onRestartReady(c.snapshot);
         }),
       )
-      .add(system('autoSwitch', (c) => this.autoSwitch(c.snapshot)))
+      .add(system('autoSwitch', (c) => this.autoSwitch(c.snapshot, c.dt)))
       .add(
         system('stats', (c) => {
           if (match.phase === 'inPlay') this.sys.stats.addPossession(world.possession.teamInPossession, c.dt);
@@ -330,8 +380,17 @@ export class MatchCoordinator {
       const cmd = this.commands[p.id];
       if (!cmd) continue;
       const taker = restartPhase && restarts.ready && p.id === restarts.takerId;
+      // The keeper facing a penalty may go before the ball does.
+      if (match.phase === 'penalty' && p.isGoalkeeper && cmd.action?.kind === 'dive' && p.id !== restarts.takerId) continue;
       if (!taker) {
         cmd.action = null;
+        continue;
+      }
+      if (match.phase === 'penalty') {
+        // The run-up: to the ball and no further.
+        if (atTheBall(p.position, world.ball.position)) cmd.move.set(0, 0);
+        else if (!cmd.move.isZero()) cmd.move.set(world.ball.position.x - p.position.x, world.ball.position.z - p.position.z).normalize();
+        if (cmd.action?.kind !== 'shoot') cmd.action = null;
         continue;
       }
       // The taker stays on the ball and aims with the movement input.
@@ -340,7 +399,6 @@ export class MatchCoordinator {
       const a = cmd.action;
       if (a && a.kind !== 'pass' && a.kind !== 'shoot') cmd.action = null;
       if (a?.kind === 'shoot' && (match.phase === 'kickIn' || match.phase === 'goalClearance')) cmd.action = null;
-      if (a?.kind === 'pass' && match.phase === 'penalty') cmd.action = null;
     }
   }
 
@@ -646,6 +704,7 @@ export class MatchCoordinator {
   private setupKickOff(side: TeamSide): void {
     const { restarts, switcher, world } = this.sys;
     this.penaltyShotUntil = 0;
+    this.duel = null;
     restarts.setupKickOff(side);
     this.sys.tactics.home.reset();
     this.sys.tactics.away.reset();
@@ -659,11 +718,21 @@ export class MatchCoordinator {
     }
   }
 
-  private onRestartReady(snap: MatchSnapshot): void {
+  private onRestartReady(snap: MatchSnapshot, held = false): void {
     const { switcher, restarts, match } = this.sys;
     const side = switcher.humanSide;
     const restart = match.restart;
     if (side === null || !restart || restarts.takerId === null) return;
+    if (restart.type === 'penalty') {
+      const taking = restart.side === side;
+      const keeper = this.sys.world.team(side).getGoalkeeper();
+      const goalSign = this.sys.world.attackDirection(restart.side);
+      if (taking || (keeper && !keeper.sentOff)) {
+        switcher.switchTo(taking ? restarts.takerId : keeper!.id, true);
+        this.duel = { role: taking ? 'taker' : 'keeper', goalSign, ballX: restart.spotX, until: Infinity, held };
+        return;
+      }
+    }
     if (restart.side === side) {
       switcher.switchTo(restarts.takerId, true); // the user also takes goal clearances
     } else {
@@ -673,7 +742,7 @@ export class MatchCoordinator {
   }
 
   /** Hands control to a better-placed defender when the ball changes hands or runs loose. */
-  private autoSwitch(snap: MatchSnapshot): void {
+  private autoSwitch(snap: MatchSnapshot, dt: number): void {
     const { switcher, world, match } = this.sys;
     const side = switcher.humanSide;
     if (side === null) return;
@@ -681,6 +750,8 @@ export class MatchCoordinator {
 
     // Once the keeper has let the ball go (or the whistle went), control returns to the outfield.
     const ctl = switcher.controlledId;
+    this.updateDuel(snap, dt);
+    if (this.duel) return;
     if (ctl !== null && world.player(ctl).isGoalkeeper && !possession.isOwner(ctl)) {
       const receiver = possession.state === 'pass' && possession.lastTouchSide === side ? possession.intendedReceiverId : null;
       const next = receiver ?? switcher.chooseDefender(snap, null, false);

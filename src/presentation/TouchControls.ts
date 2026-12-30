@@ -1,5 +1,5 @@
 import { el } from './dom';
-import { PadPress, TOUCH_PAD, type PadInput, type PadSlot, type TouchContext } from './TouchPad';
+import { bindingOf, PadPress, TOUCH_PAD, type PadInput, type PadSlot, type TouchContext } from './TouchPad';
 import { tr } from '../i18n/Language';
 
 export type { TouchContext } from './TouchPad';
@@ -76,12 +76,12 @@ export class TouchControls {
     if (!value) this.releaseAll();
   }
 
-  /** Relabels the buttons for attacking, defending or the keeper holding the ball. */
+  /** Relabels the buttons for attacking, defending, the keeper holding the ball, or a penalty. */
   setContext(context: TouchContext): void {
     if (context === this.context) return;
     // Don't turn a pending through ball into a keeper rush after losing the ball.
     for (const [id, { press, slot }] of this.presses) {
-      if (!press.continueSprint(slot[context])) this.finish(id, true);
+      if (!press.continueSprint(bindingOf(slot, context))) this.finish(id, true);
     }
     this.context = context;
     this.updateLabels();
@@ -89,7 +89,8 @@ export class TouchControls {
 
   private updateLabels(): void {
     this.buttons.forEach((button, i) => {
-      const binding = TOUCH_PAD[i]![this.context];
+      const binding = bindingOf(TOUCH_PAD[i]!, this.context);
+      button.classList.toggle('idle', !TOUCH_PAD[i]![this.context]);
       button.textContent = binding.label;
       button.classList.toggle('flick-up', !!binding.up);
       button.classList.toggle('flick-down', !!binding.down);
@@ -110,7 +111,7 @@ export class TouchControls {
       button.setPointerCapture(e.pointerId);
       button.classList.add('down');
       const threshold = Math.min(24, Math.max(15, button.clientWidth * 0.30));
-      const press = new PadPress(this.sink, slot[this.context], e.clientX, e.clientY, threshold);
+      const press = new PadPress(this.sink, bindingOf(slot, this.context), e.clientX, e.clientY, threshold);
       this.presses.set(e.pointerId, { button, slot, press });
     });
     button.addEventListener('pointermove', (e) => {
@@ -138,7 +139,7 @@ export class TouchControls {
     this.presses.delete(id);
     active.press.end(cancelled);
     active.button.classList.remove('down', 'swiped');
-    active.button.textContent = active.slot[this.context].label;
+    active.button.textContent = bindingOf(active.slot, this.context).label;
   }
 
   // --- Floating stick: it appears where the thumb lands on the left half. ---

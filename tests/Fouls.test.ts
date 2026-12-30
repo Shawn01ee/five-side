@@ -146,7 +146,10 @@ describe('Foul restarts in a match', () => {
     m.input.hold('shoot');
     m.run(0.18);
     m.input.release('shoot');
-    m.run(0.13);
+    // He runs up first: the ball is struck about half a second later.
+    m.run(0.1);
+    expect(kicks).toHaveLength(0);
+    m.run(0.6);
     expect(kicks[0]).toMatchObject({ playerId: takerId, kind: 'shot' });
     expect(coordinator.match.phase).toBe('inPlay');
   });
@@ -161,7 +164,8 @@ describe('Foul restarts in a match', () => {
     m.input.hold('shoot');
     m.run(0.18);
     m.input.release('shoot');
-    m.run(0.13);
+    for (let i = 0; i < 120 && coordinator.match.phase === 'penalty'; i++) m.run(DT);
+    m.run(0.03);
     expect(coordinator.match.clockSeconds).toBe(2);
     expect(coordinator.match.phase).toBe('inPlay');
 
@@ -181,7 +185,7 @@ describe('Foul restarts in a match', () => {
     coordinator.match.awardRestart('penalty', 'home', 14, 0);
     const kicks: GameEventMap['BallKicked'][] = [];
     coordinator.events.on('BallKicked', (e) => kicks.push(e));
-    for (let i = 0; i < 300 && kicks.length === 0; i++) coordinator.step(DT);
+    for (let i = 0; i < 540 && kicks.length === 0; i++) coordinator.step(DT);
     expect(kicks[0]).toMatchObject({ kind: 'shot' });
     expect(coordinator.match.phase).toBe('inPlay');
   });

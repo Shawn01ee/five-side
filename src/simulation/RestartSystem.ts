@@ -4,6 +4,7 @@ import type { Player } from '../domain/entities/Player';
 import type { RestartType } from '../domain/models/MatchSnapshot';
 import { clamp, headingOf } from '../domain/math/Vec';
 import { otherSide, type AttackDirection, type PlayerId, type TeamSide } from '../domain/models/Types';
+import { PenaltyTuning } from './Penalty';
 import type { FormationSystem } from './ai/FormationSystem';
 import type { SimulationWorld } from './SimulationWorld';
 
@@ -79,12 +80,12 @@ export class RestartSystem {
     this.placed = false;
   }
 
-  /** Places the dead ball and the taker once the out-of-play pause has elapsed. */
-  update(): void {
+  /** Places the dead ball and the taker once the out-of-play pause has elapsed (or `now`). */
+  update(now = false): void {
     const match = this.match;
     const restart = match.restart;
     if (!restart || restart.type === 'kickOff' || this.placed) return;
-    if (match.timeInPhase < this.cfg.outOfPlayDelay) return;
+    if (!now && match.timeInPhase < this.cfg.outOfPlayDelay) return;
 
     const { world } = this;
     const pitch = world.pitch;
@@ -113,8 +114,9 @@ export class RestartSystem {
       const gx = dir * pitch.halfLength - bx;
       const gz = -bz;
       const distance = Math.hypot(gx, gz) || 1;
-      tx = bx - 0.5 * gx / distance;
-      tz = bz - 0.5 * gz / distance;
+      const back = restart.type === 'penalty' ? PenaltyTuning.runUp : 0.5;
+      tx = bx - back * gx / distance;
+      tz = bz - back * gz / distance;
       face = headingOf(gx, gz);
       if (restart.type === 'penalty') world.team(otherSide(restart.side)).getGoalkeeper()?.placeAt(dir * pitch.halfLength, 0, face + Math.PI);
       else if (restart.tenMetre) world.team(otherSide(restart.side)).getGoalkeeper()?.placeAt(dir * pitch.halfLength, clamp(bz * 0.3, -1, 1), face + Math.PI);

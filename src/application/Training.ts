@@ -11,7 +11,7 @@ import { IdleController } from './Tutorial';
  * The training ground: short games on a live pitch with only the players a drill needs.
  * Every drill counts one number, and the number earns a medal.
  */
-export type DrillId = 'shooting' | 'solo' | 'rondo' | 'defending' | 'slalom' | 'free';
+export type DrillId = 'shooting' | 'penalty' | 'solo' | 'rondo' | 'defending' | 'slalom' | 'free';
 export type Medal = 'bronze' | 'silver' | 'gold';
 
 export type Tone = 'miss' | 'good' | 'great';
@@ -38,6 +38,8 @@ export interface TrainingState {
 interface Log {
   goal: TeamSide | null;
   saved: boolean;
+  /** Seconds since the first save (a parried ball may still go in). */
+  sinceSave: number;
   tricks: number;
   shots: number;
   passes: number;
@@ -58,6 +60,8 @@ interface Scene {
   put(p: Player | undefined, x: number, z: number, facing?: number): void;
   /** Puts the ball at his feet. */
   give(p: Player): void;
+  /** A penalty to this side. */
+  penalty(side: TeamSide): void;
 }
 
 interface Memory {
@@ -153,6 +157,36 @@ export const Drills: readonly Drill[] = [
       if (s.possession.state === 'gkHeld') return { text: tr('선방', 'Saved'), tone: 'miss', over: true };
       if (log.out) return { text: log.saved ? tr('선방', 'Saved') : tr('빗나감', 'Wide'), tone: 'miss', over: true };
       return time > 7 ? { text: LATE, tone: 'miss', over: true } : null;
+    },
+  },
+  {
+    id: 'penalty',
+    name: tr('페널티', 'Penalties'),
+    text: tr('다섯 번 차고, 다섯 번 막기', 'Take five, face five'),
+    medals: [5, 7, 9],
+    unit: tr('점', 'pts'),
+    rounds: 10,
+    roundSeconds: 12,
+    cast: { me: 'PIV', mates: [], foes: ['PIV'], keeper: true, theirKeeper: true },
+    stage(s) {
+      // In turn, as in a shoot-out: the odd ones are yours to take.
+      const mine = s.round % 2 === 1;
+      s.put(s.me, mine ? 0 : 2, mine ? 0 : -6);
+      s.put(s.foes[0], mine ? -2 : 0, mine ? 6 : 0, Math.PI);
+      s.penalty(mine ? 'home' : 'away');
+    },
+    judge({ log, state, s, time }) {
+      const mine = state.round % 2 === 1;
+      const held = s.possession.state === 'gkHeld' || log.sinceSave > 0.5;
+      if (mine) {
+        if (log.goal === 'home') return { text: tr('골! +1', 'Goal! +1'), tone: 'great', points: 1, over: true };
+        if (held) return { text: tr('막혔다', 'Saved'), tone: 'miss', over: true };
+        if (log.out) return { text: log.saved ? tr('막혔다', 'Saved') : tr('빗나감', 'Wide'), tone: 'miss', over: true };
+        return time > 12 ? { text: LATE, tone: 'miss', over: true } : null;
+      }
+      if (log.goal) return { text: tr('실점', 'He scored'), tone: 'miss', over: true };
+      if (held || (log.out && log.saved)) return { text: tr('막았다! +1', 'Saved it! +1'), tone: 'great', points: 1, over: true };
+      return log.out || time > 12 ? { text: tr('빗나감 +1', 'Wide +1'), tone: 'good', points: 1, over: true } : null;
     },
   },
   {
@@ -325,7 +359,7 @@ export class TrainingDirector {
   }
 
   private static fresh(): Log {
-    return { goal: null, saved: false, tricks: 0, shots: 0, passes: 0, foul: null, out: false };
+    return { goal: null, saved: false, sinceSave: 0, tricks: 0, shots: 0, passes: 0, foul: null, out: false };
   }
 
   dispose(): void {
@@ -383,7 +417,8 @@ export class TrainingDirector {
     }
 
     const { phase } = coordinator.match;
-    if (phase !== 'inPlay' && phase !== 'goal') this.log.out = true;
+    if (phase !== 'inPlay' && phase !== 'goal' && phase !== 'penalty') this.log.out = true;
+    if (this.log.saved) this.log.sinceSave += dt;
     const verdict = drill.judge({ s, me, log: this.log, memory: this.memory, time: this.time, L, W: pitch.halfWidth, rng: this.rng, state });
     if (verdict) {
       state.score += verdict.points ?? 0;
@@ -426,6 +461,7 @@ export class TrainingDirector {
       me, mates, foes, L, W, round: this.state.round, rng: this.rng, memory: this.memory,
       put: (p, x, z, facing = 0) => p?.placeAt(x, z, facing),
       give: (p) => coordinator.stageBall(p.position.x + (p.side === 'home' ? 0.4 : -0.4), p.position.z, p.id),
+      penalty: (side) => coordinator.stagePenalty(side),
     });
     this.log = TrainingDirector.fresh();
     this.memory.cross = null;

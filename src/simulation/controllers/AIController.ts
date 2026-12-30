@@ -1,3 +1,4 @@
+import { atTheBall, PenaltyTuning, towards, type GoalSpot } from '../Penalty';
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { ControllerContext, ControllerKind, IPlayerController } from '../../domain/interfaces/IPlayerController';
 import type { IRandom } from '../../domain/math/SeededRandom';
@@ -47,6 +48,8 @@ export class AIController implements IPlayerController {
   private readonly dribbleDir = new Vec2(1, 0);
   private ownedSince = -1;
   private readySince = -1;
+  /** The penalty he has made up his mind about. */
+  private penalty: { readonly spot: GoalSpot; readonly shown: number; readonly at: number; keeperGone: number } | null = null;
   private nextTackleAt = 0;
   /** The trick just started (for a follow-up: side-step, then elastico) and when. */
   private lastTrick: { move: SkillMove; at: number; side: number } | null = null;
@@ -416,11 +419,14 @@ export class AIController implements IPlayerController {
 
   private takeRestart(s: MatchSnapshot, self: PlayerSnapshot, time: number, cmd: PlayerCommand): void {
     if (!s.restart.takerReady) return;
-    if (this.readySince < 0) this.readySince = time;
+    if (this.readySince < 0) {
+      this.readySince = time;
+      this.penalty = null;
+    }
     const delay = s.phase === 'kickOff' ? GameplayConfig.match.kickOffAIDelay : GameplayConfig.match.setPieceAIDelay;
     const dir = s.attackDirection[self.side];
     if (s.phase === 'penalty') {
-      if (time - this.readySince >= delay) this.shoot(s, self, this.params.pitch.penaltyMarkDistance, cmd);
+      this.takePenalty(s, self, time, cmd);
       return;
     }
     if (s.phase === 'freeKick' && time - this.readySince >= delay) {
@@ -440,12 +446,45 @@ export class AIController implements IPlayerController {
     cmd.action = { kind: 'pass', style, aim: new Vec2(dx / len, dz / len), targetId: null };
   }
 
+  /**
+   * He picks his corner, waits, and on the run-up his body turns toward it (or, now and then, toward
+   * the other one). A keeper who goes too early is usually sent the wrong way.
+   */
+  private takePenalty(s: MatchSnapshot, self: PlayerSnapshot, time: number, cmd: PlayerCommand): void {
+    const t = PenaltyTuning;
+    const { rng, pitch } = this.params;
+    const goalX = s.attackDirection[self.side] * pitch.halfLength;
+    if (!this.penalty) {
+      const side = rng.chance(0.5) ? 1 : -1;
+      const middle = rng.chance(t.middle);
+      const z = middle ? side * 0.15 : side * pitch.goalHalfWidth * (0.55 + 0.32 * rng.next());
+      this.penalty = { spot: { z, y: 0.25 + 1.3 * rng.next() ** 1.4 }, shown: rng.chance(t.bluff) ? -side : side, at: this.readySince + t.wait + t.waitSpread * rng.next(), keeperGone: Infinity };
+    }
+    const { spot, shown, at } = this.penalty;
+    const keeper = s.players.find((p) => p.isGoalkeeper && p.side !== self.side && !p.sentOff);
+    if (keeper?.action === 'dive') this.penalty.keeperGone = Math.min(this.penalty.keeperGone, time);
+    // Seen from the goal a true angle would hardly show: over the last steps he turns further than he shoots.
+    if (time >= at && Math.hypot(s.ball.x - self.x, s.ball.z - self.z) < t.tellFrom) cmd.setFaceTarget(self.x + (goalX - self.x) * 0.5, self.z + shown * pitch.goalHalfWidth * 1.3);
+    else cmd.setFaceTarget(goalX, 0);
+    if (time < at) return;
+    if (!atTheBall(self, s.ball)) {
+      cmd.move.set(s.ball.x - self.x, s.ball.z - self.z).normalize();
+      cmd.precise = true;
+      return;
+    }
+    let { z } = spot;
+    if (keeper && time - this.penalty.keeperGone >= t.punishSeen && Math.abs(keeper.actionDirZ) > 0.3 && Math.sign(keeper.actionDirZ) === Math.sign(z) && rng.chance(t.punish)) z = -z;
+    const aim = towards(s.ball, goalX, { z, y: spot.y });
+    cmd.action = { kind: 'shoot', style: 'normal', power: 0.5 + 0.3 * rng.next(), aim: new Vec2(aim.x, aim.z), spot: { z, y: spot.y } };
+  }
+
   private resetState(): void {
     this.nextDecision = 0;
     this.committedUntil = 0;
     this.plan = 'dribble';
     this.ownedSince = -1;
     this.readySince = -1;
+    this.penalty = null;
     this.nextTackleAt = 0;
     this.fooledUntil = 0;
     this.lastFeintSeen = -1;

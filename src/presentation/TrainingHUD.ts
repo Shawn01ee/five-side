@@ -54,7 +54,8 @@ export class TrainingHUD {
       this.root.classList.remove('hidden');
       this.name.textContent = drill.name;
       this.task.textContent = drill.text;
-      this.task.hidden = false;
+      // In a penalty the goal is where this would be, and the keys are shown below it.
+      this.task.hidden = drill.id === 'penalty';
       const free = drill.medals === null;
       this.score.hidden = this.bar.hidden = this.clock.hidden = free;
       this.free.hidden = !free;

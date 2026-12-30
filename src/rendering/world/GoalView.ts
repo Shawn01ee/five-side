@@ -23,6 +23,7 @@ export class GoalView {
   private readonly frameMaterial = new MeshLambertMaterial({ vertexColors: true });
   private readonly netMaterial: MeshLambertMaterial;
   private readonly backNets = new Map<1 | -1, { mesh: Mesh; base: Float32Array; ripple: Ripple }>();
+  private readonly behind = new Map<1 | -1, readonly Mesh[]>();
   private readonly disposables: Array<{ dispose(): void }> = [];
 
   constructor(
@@ -47,6 +48,11 @@ export class GoalView {
     net.ripple.y = y;
     // The back panel's local x axis is mirrored world z (see buildNet).
     net.ripple.z = goalSign === 1 ? -z : z;
+  }
+
+  /** Seen from behind the goal, the net at its back and on top would hide the taker: that goal is drawn without them. */
+  openNet(sign: 1 | -1 | null): void {
+    for (const [s, panels] of this.behind) for (const p of panels) p.visible = s !== sign;
   }
 
   update(dt: number): void {
@@ -128,5 +134,6 @@ export class GoalView {
     top.rotation.x = -Math.PI / 2;
     top.position.set(sign * (L + depth / 2), gh, 0);
     this.group.add(top);
+    this.behind.set(sign, [back, top]);
   }
 }
