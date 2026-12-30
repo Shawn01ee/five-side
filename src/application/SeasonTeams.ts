@@ -76,7 +76,7 @@ const BLACK = 0x1c1d22;
 
 export const SeasonTeams: readonly SeasonTeam[] = [
   // Clubs
-  T('RML02', '01-02', '레알 마들렌', 'Real Madeleine', [WHITE, 0x1c1d22, WHITE, WHITE, 0xe0b040], '2-2', [
+  T('RML02', '01-02', '레알 마들렌', 'Real Madeleine', [WHITE, 0x1c1d22, WHITE, WHITE, 0xe0b040], '2-1-1', [
     K('카씨야쓰', 'Casillass', 25, 'ESP', [95, 88, 86, 80], [185, 1, 0, 0]),
     C('이에롱', 'Hierrong', 4, 'FIX', 'defender', 'ESP', [80, 88, 92, 80, 94], [187, 1, 0, 0]),
     C('까를로쓰', 'Carloss', 3, 'ALA_L', 'speedster', 'BRA', [98, 94, 88, 88, 86], [168, 3, 1, 0], 'left'),
@@ -132,7 +132,7 @@ export const SeasonTeams: readonly SeasonTeam[] = [
     C('피를로우', 'Pirlow', 21, 'ALA_R', 'playmaker', 'ITA', [72, 90, 99, 93, 74], [177, 1, 2, 1]),
     C('인자기야', 'Inzaghiya', 9, 'PIV', 'finisher', 'ITA', [84, 97, 68, 80, 40], [181, 1, 2, 0]),
   ]),
-  T('ITM10', '09-10', '인터 밀라노리', 'Inter Milanoree', [0x1656a8, BLACK, BLACK, BLACK, 0xe07a30], '4-0', [
+  T('ITM10', '09-10', '인터 밀라노리', 'Inter Milanoree', [0x1656a8, BLACK, BLACK, BLACK, 0xe07a30], '3-0-1', [
     K('세자루', 'Cesarou', 12, 'BRA', [95, 91, 92, 78], [185, 1, 0, 0]),
     C('루시우유', 'Luciomilk', 6, 'FIX', 'defender', 'BRA', [89, 70, 78, 80, 96], [188, 1, 1, 0]),
     C('에투투', 'Etoto', 9, 'ALA_L', 'balanced', 'CMR', [94, 92, 84, 88, 78], [180, 4, 1, 0]),
@@ -146,7 +146,7 @@ export const SeasonTeams: readonly SeasonTeam[] = [
     C('로벵', 'Robbeng', 10, 'ALA_R', 'speedster', 'NED', [97, 95, 86, 96, 46], [180, 0, 1, 4], 'left'),
     C('만두키치', 'Mandukitch', 9, 'PIV', 'finisher', 'CRO', [84, 92, 80, 80, 74], [190, 0, 0, 1]),
   ]),
-  T('JUV15', '14-15', '유벤투쓰리', 'Juventhree', [WHITE, BLACK, WHITE, BLACK, 0x5aa0d8], '2-2', [
+  T('JUV15', '14-15', '유벤투쓰리', 'Juventhree', [WHITE, BLACK, WHITE, BLACK, 0x5aa0d8], '2-1-1', [
     K('부포온', 'Buffoon', 1, 'ITA', [93, 93, 98, 82], [192, 1, 0, 0]),
     C('키엘리늬', 'Chielliny', 3, 'FIX', 'defender', 'ITA', [80, 52, 72, 66, 98], [187, 0, 1, 1], 'left'),
     C('포그밥', 'Pogbob', 6, 'ALA_L', 'balanced', 'FRA', [88, 91, 92, 93, 82], [191, 3, 4, 4]),
@@ -175,14 +175,14 @@ export const SeasonTeams: readonly SeasonTeam[] = [
     C('이강잉', 'Lee Kanging', 18, 'ALA_R', 'dribbler', 'KOR', [82, 87, 95, 95, 54], [173, 1, 4, 0], 'left'),
     C('조규쎵', 'Cho Guesseong', 9, 'PIV', 'finisher', 'KOR', [86, 90, 78, 80, 62], [189, 1, 2, 0]),
   ]),
-  T('BRA02', '2002', '브라질주', 'Bravzil', [0xf2d13a, 0x2a8a4a, 0x2a5fb0, WHITE, 0x4a4f5a], '1-3', [
+  T('BRA02', '2002', '브라질주', 'Bravzil', [0xf2d13a, 0x2a8a4a, 0x2a5fb0, WHITE, 0x4a4f5a], '1-1-2', [
     K('마르쿠쓰', 'Marcooss', 1, 'BRA', [93, 89, 91, 74], [193, 0, 1, 0]),
     C('루시우유', 'Luciomilk', 3, 'FIX', 'defender', 'BRA', [92, 68, 76, 80, 94], [188, 1, 1, 0]),
     C('호나우딩요', 'Ronaldingyo', 11, 'ALA_L', 'dribbler', 'BRA', [95, 90, 93, 98, 52], [181, 2, 3, 0]),
     C('히바우둥', 'Rivaldoong', 10, 'ALA_R', 'playmaker', 'BRA', [85, 97, 94, 96, 48], [186, 2, 0, 0], 'left'),
     C('호나우둥', 'Ronaldoong', 9, 'PIV', 'finisher', 'BRA', [96, 99, 84, 97, 38], [183, 2, 1, 0]),
   ]),
-  T('FRA98', '1998', '프랑쓰', 'Franz', [0x1f4fa8, WHITE, WHITE, 0xd8283a, 0xe8c547], '2-2', [
+  T('FRA98', '1998', '프랑쓰', 'Franz', [0x1f4fa8, WHITE, WHITE, 0xd8283a, 0xe8c547], '2-1-1', [
     K('바르테쯔', 'Barthezz', 16, 'FRA', [95, 86, 88, 82], [180, 0, 1, 0]),
     C('튀랑이', 'Thuramy', 15, 'FIX', 'defender', 'FRA', [92, 70, 84, 80, 97], [185, 4, 1, 0]),
     C('앙뤼', 'Henrie', 12, 'ALA_L', 'speedster', 'FRA', [98, 88, 82, 91, 50], [188, 4, 1, 0]),

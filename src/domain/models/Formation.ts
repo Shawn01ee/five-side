@@ -23,6 +23,8 @@ export interface FormationStyle {
   readonly runEvery: number;
   /** The pivot pins the opponents' last line (false: he rotates with the others). */
   readonly pivotTarget: boolean;
+  /** The pivot does not come back to defend: he waits up the pitch for the ball that is won. */
+  readonly outlet?: boolean;
 }
 
 export interface Formation {
@@ -31,6 +33,9 @@ export interface Formation {
   /** One line for the team editor. */
   readonly description: string;
   readonly style: FormationStyle;
+  /** How it is drawn: who is joined to whom, and who makes this shape what it is. */
+  readonly lines: ReadonlyArray<readonly [PlayerRole, PlayerRole]>;
+  readonly key: readonly PlayerRole[];
   readonly slots: readonly FormationSlot[];
 }
 
@@ -41,8 +46,10 @@ export interface Formation {
 export const Formation121: Formation = {
   id: '1-2-1',
   label: tr('3-1 다이아몬드', '3-1 Diamond'),
-  description: tr('균형형. 피보가 앞에서 버티고 알라가 측면을 넓힙니다.', 'Balanced. The pivot holds the ball up front and the alas stretch the wings.'),
+  description: tr('균형형. 피보가 버티고 알라가 측면을 넓힙니다.', 'Balanced. The pivot holds it up, the alas stretch the wings.'),
   style: { block: 'mid', counterPressers: 1, runEvery: 3.5, pivotTarget: true },
+  lines: [['FIX', 'ALA_L'], ['FIX', 'ALA_R'], ['ALA_L', 'PIV'], ['ALA_R', 'PIV']],
+  key: ['PIV'],
   slots: [
     { role: 'GK', attack: { x: -0.93, z: 0 }, defend: { x: -0.95, z: 0 }, kickOff: { x: -0.94, z: 0 } },
     { role: 'FIX', attack: { x: -0.28, z: 0 }, defend: { x: -0.64, z: 0 }, kickOff: { x: -0.55, z: 0 } },
@@ -56,8 +63,10 @@ export const Formation121: Formation = {
 export const Formation22: Formation = {
   id: '2-2',
   label: tr('2-2 박스', '2-2 Box'),
-  description: tr('수비 둘, 공격 둘. 단순하고 안정적인 빌드업.', 'Two back, two forward. Simple, steady build-up.'),
+  description: tr('수비 둘, 공격 둘. 단순하고 안정적입니다.', 'Two back, two forward. Simple and steady.'),
   style: { block: 'mid', counterPressers: 1, runEvery: 4, pivotTarget: true },
+  lines: [['FIX', 'ALA_L'], ['ALA_R', 'PIV'], ['FIX', 'ALA_R'], ['ALA_L', 'PIV']],
+  key: [],
   slots: [
     { role: 'GK', attack: { x: -0.93, z: 0 }, defend: { x: -0.95, z: 0 }, kickOff: { x: -0.94, z: 0 } },
     { role: 'FIX', attack: { x: -0.25, z: 0.36 }, defend: { x: -0.62, z: 0.3 }, kickOff: { x: -0.55, z: 0.3 } },
@@ -71,8 +80,10 @@ export const Formation22: Formation = {
 export const Formation40: Formation = {
   id: '4-0',
   label: tr('4-0 로테이션', '4-0 Rotation'),
-  description: tr('고정 피보 없이 넷이 넓게 서서 돌아가며 뒷공간으로 침투.', 'No fixed pivot: four spread wide, rotating and running in behind.'),
-  style: { block: 'low', counterPressers: 1, runEvery: 2.2, pivotTarget: false },
+  description: tr('피보 없이 넷이 돌며 뒷공간으로 침투합니다.', 'No fixed pivot: four rotate and run in behind.'),
+  style: { block: 'low', counterPressers: 1, runEvery: 1.6, pivotTarget: false },
+  lines: [['ALA_L', 'FIX'], ['FIX', 'PIV'], ['PIV', 'ALA_R']],
+  key: [],
   slots: [
     { role: 'GK', attack: { x: -0.93, z: 0 }, defend: { x: -0.95, z: 0 }, kickOff: { x: -0.94, z: 0 } },
     { role: 'FIX', attack: { x: -0.05, z: -0.24 }, defend: { x: -0.6, z: -0.16 }, kickOff: { x: -0.5, z: -0.2 } },
@@ -86,8 +97,10 @@ export const Formation40: Formation = {
 export const Formation13: Formation = {
   id: '1-3',
   label: tr('1-3 전방 압박', '1-3 High press'),
-  description: tr('픽소 혼자 뒤, 셋이 높게. 앞에서 압박해 공을 뺏습니다.', 'The fixo stays back alone, three push high and press to win the ball.'),
+  description: tr('셋이 앞에서 압박해 공을 뺏습니다.', 'Three push high and press to win the ball.'),
   style: { block: 'high', counterPressers: 2, runEvery: 3, pivotTarget: true },
+  lines: [['ALA_L', 'PIV'], ['PIV', 'ALA_R']],
+  key: ['ALA_L', 'PIV', 'ALA_R'],
   slots: [
     { role: 'GK', attack: { x: -0.93, z: 0 }, defend: { x: -0.95, z: 0 }, kickOff: { x: -0.94, z: 0 } },
     { role: 'FIX', attack: { x: -0.3, z: 0 }, defend: { x: -0.58, z: 0 }, kickOff: { x: -0.55, z: 0 } },
@@ -96,6 +109,60 @@ export const Formation13: Formation = {
     { role: 'PIV', attack: { x: 0.64, z: 0 }, defend: { x: 0.06, z: 0 }, kickOff: { x: -0.02, z: 0.12 } },
   ],
 };
+
+/** 2-1-1 "Y": two at the back, and the right ala comes inside to link them with the pivot. */
+export const Formation211: Formation = {
+  id: '2-1-1',
+  label: tr('2-1-1 플레이메이커', '2-1-1 Playmaker'),
+  description: tr('오른쪽 알라가 가운데로 들어와 공격을 풀어 줍니다.', 'The right ala comes inside and runs the attack.'),
+  style: { block: 'mid', counterPressers: 1, runEvery: 3, pivotTarget: true },
+  lines: [['FIX', 'ALA_R'], ['ALA_L', 'ALA_R'], ['ALA_R', 'PIV']],
+  key: ['ALA_R'],
+  slots: [
+    { role: 'GK', attack: { x: -0.93, z: 0 }, defend: { x: -0.95, z: 0 }, kickOff: { x: -0.94, z: 0 } },
+    { role: 'FIX', attack: { x: -0.3, z: 0.36 }, defend: { x: -0.62, z: 0.28 }, kickOff: { x: -0.55, z: 0.32 } },
+    { role: 'ALA_L', attack: { x: -0.08, z: -0.52 }, defend: { x: -0.58, z: -0.34 }, kickOff: { x: -0.5, z: -0.4 } },
+    { role: 'ALA_R', attack: { x: 0.2, z: 0.08 }, defend: { x: -0.28, z: 0.06 }, kickOff: { x: -0.24, z: 0.3 } },
+    { role: 'PIV', attack: { x: 0.64, z: -0.1 }, defend: { x: 0.02, z: 0 }, kickOff: { x: -0.02, z: 0.12 } },
+  ],
+};
+
+/** 1-1-2: two up front, the left ala beside the pivot, with one link man and the fixo behind them. */
+export const Formation112: Formation = {
+  id: '1-1-2',
+  label: tr('1-1-2 투톱', '1-1-2 Two up front'),
+  description: tr('왼쪽 알라와 피보가 투톱. 강하지만 뒤가 빕니다.', 'The left ala joins the pivot up front. Strong, but open at the back.'),
+  style: { block: 'mid', counterPressers: 2, runEvery: 2.6, pivotTarget: true },
+  lines: [['FIX', 'ALA_R'], ['ALA_R', 'ALA_L'], ['ALA_R', 'PIV']],
+  key: ['ALA_L', 'PIV'],
+  slots: [
+    { role: 'GK', attack: { x: -0.93, z: 0 }, defend: { x: -0.95, z: 0 }, kickOff: { x: -0.94, z: 0 } },
+    { role: 'FIX', attack: { x: -0.32, z: 0 }, defend: { x: -0.64, z: 0 }, kickOff: { x: -0.55, z: 0 } },
+    { role: 'ALA_L', attack: { x: 0.52, z: -0.46 }, defend: { x: -0.32, z: -0.42 }, kickOff: { x: -0.12, z: -0.5 } },
+    { role: 'ALA_R', attack: { x: 0.02, z: 0.14 }, defend: { x: -0.46, z: 0.3 }, kickOff: { x: -0.3, z: 0.3 } },
+    { role: 'PIV', attack: { x: 0.6, z: 0.3 }, defend: { x: -0.02, z: 0.1 }, kickOff: { x: -0.02, z: 0.12 } },
+  ],
+};
+
+/** 3-0-1: three sit deep, and the pivot waits up the pitch for the ball they win. */
+export const Formation301: Formation = {
+  id: '3-0-1',
+  label: tr('3-0-1 역습', '3-0-1 Counter'),
+  description: tr('셋이 내려앉아 막고, 앞에 남은 피보에게 한 번에 연결.', 'Three sit deep and win it; the pivot waits up front for the quick ball.'),
+  style: { block: 'mid', counterPressers: 1, runEvery: 2.6, pivotTarget: true, outlet: true },
+  lines: [['ALA_L', 'FIX'], ['FIX', 'ALA_R'], ['FIX', 'PIV']],
+  key: ['PIV'],
+  slots: [
+    { role: 'GK', attack: { x: -0.93, z: 0 }, defend: { x: -0.95, z: 0 }, kickOff: { x: -0.94, z: 0 } },
+    { role: 'FIX', attack: { x: -0.36, z: 0 }, defend: { x: -0.68, z: 0 }, kickOff: { x: -0.58, z: 0 } },
+    { role: 'ALA_L', attack: { x: -0.02, z: -0.6 }, defend: { x: -0.5, z: -0.44 }, kickOff: { x: -0.42, z: -0.5 } },
+    { role: 'ALA_R', attack: { x: -0.02, z: 0.6 }, defend: { x: -0.5, z: 0.44 }, kickOff: { x: -0.42, z: 0.5 } },
+    { role: 'PIV', attack: { x: 0.68, z: 0 }, defend: { x: 0.22, z: 0 }, kickOff: { x: -0.02, z: 0.12 } },
+  ],
+};
+
+/** An ala the formation puts in the middle: he neither holds the width nor attacks the far post. */
+export const isInside = (slot: FormationSlot): boolean => Math.abs(slot.attack.z) < 0.3;
 
 /** Converts a team-relative normalised position into world metres. */
 export const formationToWorld = (
@@ -109,7 +176,7 @@ export const formationToWorld = (
 });
 
 /** Registered formations, in the order the team editor lists them. New shapes are added here (open/closed). */
-export const FormationList: readonly Formation[] = [Formation121, Formation22, Formation40, Formation13];
+export const FormationList: readonly Formation[] = [Formation121, Formation22, Formation40, Formation13, Formation211, Formation112, Formation301];
 
 export const Formations: Readonly<Record<string, Formation>> = Object.fromEntries(FormationList.map((f) => [f.id, f]));
 

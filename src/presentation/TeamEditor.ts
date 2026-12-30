@@ -1,4 +1,3 @@
-import { FormationList, formationById } from '../domain/models/Formation';
 import type { AttributePresetId, AttributeValues } from '../domain/models/PlayerAttributes';
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
 import type { PlayerRole, TeamSide } from '../domain/models/Types';
@@ -22,6 +21,7 @@ import { colourChips } from './ColourChips';
 import { el, hex } from './dom';
 import { overall } from '../domain/rules/Overall';
 import { ovrBadge, pentagon } from './PlayerCard';
+import { FORMATION, FormationPicker } from './FormationPicker';
 import { PlayerPicker } from './PlayerPicker';
 import { portrait } from './Portrait';
 import { traitOf } from '../domain/rules/PlayStyleTraits';
@@ -250,12 +250,11 @@ export class TeamEditor extends Screen {
     }
     const f = el('div', 'field');
     f.append(el('span', '', tr('유니폼', 'Kit')), colors);
-    const hint = el('small', 'field-hint', formationById(team.formationId).description);
-    const formation = this.select(tr('포메이션', 'Formation'), FormationList.map((x) => [x.id, x.label] as const), formationById(team.formationId).id, (v) => {
-      team.formationId = v;
-      hint.textContent = formationById(v).description;
-    });
-    formation.append(hint);
+    const formation = el('div', 'field f-shape');
+    formation.append(el('span', '', FORMATION), new FormationPicker(FORMATION, team.formationId, (id) => {
+      team.formationId = id;
+      this.touch();
+    }).root);
     p.append(f, formation);
     return p;
   }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DefaultAwayTeam, DefaultHomeTeam } from '../src/application/DefaultRosters';
 import { createMatch } from '../src/application/MatchFactory';
 import { SeededRandom } from '../src/domain/math/SeededRandom';
-import { FormationList, Formations, formationById } from '../src/domain/models/Formation';
+import { FormationList, Formations, formationById, isInside } from '../src/domain/models/Formation';
 import { createMatchSnapshot, type MatchSnapshotState } from '../src/domain/models/MatchSnapshot';
 import { PitchGeometry } from '../src/domain/models/PitchGeometry';
 import type { PlayerRole, TacticalPhase, TeamSide } from '../src/domain/models/Types';
@@ -84,11 +84,12 @@ const phaseOf = (t: TeamTactics, s: MatchSnapshotState, time: number): TacticalP
 
 describe('Formations', () => {
   it('are registered in the editor order and every one has a slot for every role', () => {
-    expect(FormationList.map((f) => f.id)).toEqual(['1-2-1', '2-2', '4-0', '1-3']);
+    expect(FormationList.map((f) => f.id)).toEqual(['1-2-1', '2-2', '4-0', '1-3', '2-1-1', '1-1-2', '3-0-1']);
     for (const f of FormationList) {
       expect(Formations[f.id]).toBe(f);
       expect(f.slots.map((s) => s.role).sort()).toEqual([...ROLES].sort());
       expect(f.description.length).toBeGreaterThan(5);
+      for (const role of [...f.lines.flat(), ...f.key]) expect(ROLES).toContain(role);
       for (const slot of f.slots) {
         for (const spot of [slot.attack, slot.defend, slot.kickOff]) {
           expect(Math.abs(spot.x)).toBeLessThanOrEqual(1);
@@ -260,6 +261,36 @@ describe('Role behaviour', () => {
     expect(runs.length).toBe(2);
     // Their last line is id 9 at x = 4; a counter run goes 3 m beyond it (an ordinary run 2.5 m).
     for (const id of runs) expect(assignmentOf(t, id).x).toBeGreaterThanOrEqual(4 + 3 - 1e-6);
+  });
+
+  it('the 2-1-1 brings the right ala inside, while in the 3-1 he holds the width', () => {
+    const widthOf = (formationId: string): number => {
+      const t = tacticsFor('home', formationId);
+      t.update(homeAttack(0), 1);
+      return Math.abs(assignmentOf(t, 3).z);
+    };
+    expect(widthOf('1-2-1')).toBeGreaterThan(pitch.halfWidth * 0.35);
+    expect(widthOf('2-1-1')).toBeLessThan(widthOf('1-2-1'));
+    expect(FormationList.flatMap((f) => f.slots.filter((x) => x.role.startsWith('ALA') && isInside(x)).map(() => f.id))).toEqual(['2-1-1', '1-1-2']);
+  });
+
+  it('the 3-0-1 leaves its pivot up the pitch while the others defend; the 3-1 brings him back', () => {
+    const pivotAt = (formationId: string, pivotX = 4): { kind: string; x: number } => {
+      const t = tacticsFor('home', formationId);
+      const s = world(
+        [{ x: -L + 1, z: 0 }, { x: -13, z: 0 }, { x: -11, z: -5 }, { x: -11, z: 5 }, { x: pivotX, z: 0 }],
+        [{ x: L - 1, z: 0 }, { x: -7, z: 0 }, { x: -6, z: -6 }, { x: -6, z: 6 }, { x: 1, z: 0 }],
+        { x: -7, z: 0 },
+        6,
+      );
+      t.update(s, 1);
+      t.update(s, 9);
+      return assignmentOf(t, 4);
+    };
+    expect(pivotAt('3-0-1').kind).toBe('hold');
+    expect(pivotAt('3-0-1').x).toBeGreaterThan(pivotAt('1-2-1').x);
+    // Goal-side of the ball he defends like everybody else.
+    expect(pivotAt('3-0-1', -9).kind).not.toBe('hold');
   });
 
   it('a low block waits on its line, and the same press in a high block engages straight away', () => {

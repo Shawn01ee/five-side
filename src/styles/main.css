@@ -633,29 +633,90 @@ kbd {
 
 .su-formations {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
+  max-width: 520px;
+}
+
+/* All seven in one row wherever they stay big enough to press. */
+.fp {
+  container-type: inline-size;
+}
+
+@container (min-width: 320px) {
+  .su-formations {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
 }
 
 .su-formations button {
-  background: var(--ink);
-  color: var(--mute);
-  border: 2px solid var(--deep);
+  display: grid;
+  justify-items: center;
+  gap: 4px;
   padding: 5px 0 6px;
-  font: 400 13px var(--hangul);
-  white-space: nowrap;
+  color: var(--mute);
+  background: var(--ink);
+  border: 2px solid var(--deep);
 }
 
 .su-formations b {
-  display: block;
-  font: 700 15px/1.2 var(--display);
-  color: var(--chalk);
+  font: 400 18px/0.8 var(--data);
+  white-space: nowrap;
+}
+
+.ed-team .f-shape {
+  grid-column: 1 / -1;
 }
 
 .su-formations button[aria-pressed='true'] {
+  color: var(--chalk);
   background: var(--blue);
   border-color: var(--sky);
-  color: var(--chalk);
+}
+
+.fp-pitch {
+  display: block;
+  width: min(48px, 100% - 4px);
+  height: auto;
+  background: #1e614d;
+  shape-rendering: crispEdges;
+}
+
+.fp-field {
+  fill: none;
+  stroke: #a5dbc255;
+}
+
+.fp-line {
+  stroke: #dff7ee77;
+  stroke-width: 2;
+  shape-rendering: auto;
+}
+
+.fp-man {
+  fill: var(--chalk);
+}
+
+.fp-man.key {
+  fill: var(--ball);
+}
+
+.fp-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 8px 0 0;
+  font: 400 14px/1.35 var(--hangul);
+  word-break: keep-all;
+}
+
+.fp-note b {
+  font-weight: 700;
+  color: var(--ball);
+}
+
+.fp-note span {
+  color: var(--ice);
 }
 
 .su-formations button:hover,
@@ -675,6 +736,7 @@ kbd {
 /* Both teams attack up the board, so the left ala stays on the left. */
 .su-pitch {
   position: relative;
+  isolation: isolate; /* the men stay under the heading that slides over them */
   aspect-ratio: 1;
   border: 2px solid #79bd9d;
   background:
@@ -789,8 +851,8 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-.su-note {
-  min-height: 2.8em;
+.su-note:empty {
+  display: none;
 }
 
 .su-hint {
@@ -934,11 +996,6 @@ kbd {
   border-color: var(--sky);
 }
 
-.field-hint {
-  font: 400 13px var(--hangul);
-  color: var(--mute);
-  line-height: 1.35;
-}
 
 .colors {
   display: grid;
@@ -1843,8 +1900,7 @@ details.howto summary {
   .su-player .pos {
     font-size: 10px;
   }
-  .su-player .num,
-  .su-formations button {
+  .su-player .num {
     font-size: 12px;
   }
   .su-mid .btn {
@@ -2749,10 +2805,6 @@ details.howto summary {
     min-height: 38px;
   }
 
-  .touch-device .su-formations b {
-    font: 700 13px/1.1 var(--touch-font);
-  }
-
   .touch-device .su-layout {
     grid-template-columns: minmax(0, 1fr) minmax(114px, 52%);
     margin: 5px 0;
@@ -2867,8 +2919,7 @@ details.howto summary {
     -webkit-font-smoothing: antialiased;
   }
 
-  .touch-device .field > span,
-  .touch-device .field-hint {
+  .touch-device .field > span {
     font: 500 11px/1.3 var(--touch-font);
     letter-spacing: 0;
     -webkit-font-smoothing: antialiased;
@@ -4496,9 +4547,6 @@ details.howto summary {
   color: var(--mute);
 }
 
-.rn-shapes {
-  flex-wrap: wrap;
-}
 
 /* In the match: what a goal would pay, and the price of the one just scored. */
 .combo {
