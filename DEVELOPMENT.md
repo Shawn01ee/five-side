@@ -306,6 +306,11 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
   재시작에서 동료가 `passing.liftDistance`(7m)보다 멀고 길이 막혀 있으면(`liftRisk` 0.6) S가 로빙으로 나갑니다. 먼 쪽 선수는 골대 쪽에 선 마크맨에게서 바깥으로 빠져 받습니다. 키퍼는 슛 반응 시간 + `goalkeeper.crossRead`(0.1초) 뒤 공이 떨어질 자리에 맞춰 섭니다.
   자동 조작으로 192번씩: 먼 쪽 선수에게 연결 S 0% → 70%(나머지는 대부분 다른 동료, 뺏김 6%), A 55% → 95%. A 뒤 바로 D를 누른 골은 55% → 31%이고, 가까운 쪽을 노리면 2%입니다. CPU끼리의 경기당 골은 10.2 → 10.2로 그대로입니다(144경기씩).
 
+### 선수 명단 문서 (2026-12-31, `scripts/roster.mjs`)
+- `docs/PLAYERS.md`(팀별 카드 이미지와 능력치 표), `docs/players.csv`(166명 한 표), `docs/players/*.png`. 게임 데이터와 `cardFace`에서 만듭니다.
+- 선수나 능력치를 바꾸면 다시 만듭니다: `npx -y -p playwright node scripts/roster.mjs`. Playwright는 게임의 의존성이 아닙니다.
+- 게임 빌드에는 들어가지 않습니다.
+
 ### 추가 포메이션 (2026-12-31, `Formation`, `TeamTactics`, `FormationPicker`)
 - 새 모양 셋. 위치만이 아니라 움직임이 다릅니다.
   - `2-1-1` 플레이메이커: 오른쪽 알라가 가운데로 들어옵니다. `isInside`인 알라는 폭을 지키지 않고 먼 포스트로도 가지 않습니다.
