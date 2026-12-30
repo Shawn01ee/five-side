@@ -518,6 +518,8 @@ export class SettingsPanel {
   private readonly mode: HTMLSelectElement;
   private readonly look: HTMLSelectElement;
   private readonly replay: HTMLSelectElement;
+  private readonly volume: HTMLInputElement;
+  private readonly crowd: HTMLInputElement;
 
   /**
    * What players need up front (camera, graphics, sound, shake); the pixel-art tuning
@@ -556,7 +558,10 @@ export class SettingsPanel {
       initial.quality,
       (v) => this.change({ quality: v as QualityPresetId }),
     );
-    this.range(root, tr('소리', 'Sound'), 0, 1, 0.05, initial.volume, (v) => this.change({ volume: v }));
+    this.volume = this.range(root, tr('소리', 'Sound'), 0, 1, 0.05, initial.volume, (v) => this.change({ volume: v }));
+    this.volume.dataset.sound = 'all';
+    this.crowd = this.range(root, tr('관중', 'Crowd'), 0, 1, 0.05, initial.crowdVolume, (v) => this.change({ crowdVolume: v }));
+    this.crowd.dataset.sound = 'crowd';
     this.select(root, tr('화면 흔들림', 'Screen shake'), [['on', tr('켬', 'On')], ['off', tr('끔', 'Off')]], initial.screenShake ? 'on' : 'off', (v) => this.change({ screenShake: v === 'on' }));
     this.replay = this.select(root, tr('골 리플레이', 'Goal replay'), [['on', tr('켬', 'On')], ['off', tr('끔', 'Off')]], initial.goalReplay ? 'on' : 'off', (v) => this.change({ goalReplay: v === 'on' }));
     // Switching reloads the page, so it is only offered outside a match.
@@ -586,6 +591,8 @@ export class SettingsPanel {
     this.look.value = lookOf(settings.renderMode);
     this.camera.value = camera;
     this.replay.value = settings.goalReplay ? 'on' : 'off';
+    this.volume.value = String(settings.volume);
+    this.crowd.value = String(settings.crowdVolume);
   }
 
   private change(patch: Partial<GraphicsSettings>): void {
@@ -606,7 +613,7 @@ export class SettingsPanel {
     return select;
   }
 
-  private range(parent: HTMLElement, label: string, min: number, max: number, step: number, value: number, onChange: (v: number) => void): void {
+  private range(parent: HTMLElement, label: string, min: number, max: number, step: number, value: number, onChange: (v: number) => void): HTMLInputElement {
     const input = el('input');
     input.type = 'range';
     input.min = String(min);
@@ -615,6 +622,7 @@ export class SettingsPanel {
     input.value = String(value);
     input.addEventListener('input', () => onChange(Number(input.value)));
     parent.append(el('label', '', label), input);
+    return input;
   }
 }
 

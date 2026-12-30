@@ -19,8 +19,10 @@ export interface GraphicsSettings {
   dithering: boolean;
   lightnessWeight: number;
   quality: QualityPresetId;
-  /** Sound effects volume, 0–1. */
+  /** Volume of everything, 0–1. */
   volume: number;
+  /** The crowd's share of it, 0–1. */
+  crowdVolume: number;
   /** Camera shake on hard shots, posts and goals. */
   screenShake: boolean;
   /** Show the goal again (slow motion on the shot) before the restart; skippable. */
@@ -65,6 +67,7 @@ export const defaultGraphicsSettings = (touchDevice = false): GraphicsSettings =
   lightnessWeight: 1.6,
   quality: touchDevice ? 'low' : 'high',
   volume: 0.7,
+  crowdVolume: 0.8,
   screenShake: true,
   goalReplay: true,
 });

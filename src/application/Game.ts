@@ -1,8 +1,8 @@
 import { ratePlayer } from '../domain/rules/PlayerRating';
 import { DEFAULT_DIFFICULTY, isDifficultyId, type DifficultyId } from '../config/DifficultyConfig';
-import type { GameEventMap } from '../domain/events/GameEvents';
-import { cuesForEvent, crowdTension, SnapshotSoundTracker, type SoundCue } from '../audio/SoundCues';
-import type { IGameAudio } from '../audio/AudioManager';
+import { SilentAudio, type IGameAudio } from '../audio/AudioManager';
+import { MatchAudio } from '../audio/MatchAudio';
+import { MenuSounds } from '../audio/MenuSounds';
 import { TouchSettings } from '../presentation/TouchSettings';
 import type { TouchContext, TouchControls } from '../presentation/TouchControls';
 import { CameraConfig, type CameraPresetId } from '../config/CameraConfig';
@@ -41,6 +41,7 @@ import { CareerScreen } from '../presentation/CareerScreen';
 import { RunScreen } from '../presentation/RunScreen';
 import { ProfileScreen } from '../presentation/ProfileScreen';
 import { JsonSlot } from '../infrastructure/JsonSlot';
+import { saveSound, SOUND_KEY } from '../infrastructure/SoundSettings';
 import { afterMatch, nextMatch, readCareer, seasonOver, yourPlace, type Career } from './Career';
 import { sumOf, type Showing } from './Growth';
 import { withColours } from './TeamColour';
@@ -132,6 +133,7 @@ export class Game {
   private training: TrainingDirector | null = null;
   /** The drill is over: on to its result with the next frame, not in the middle of a step. */
   private trainingOver = false;
+  private readonly soundSlot = new JsonSlot(browserStore(), SOUND_KEY);
   private readonly trainingSlot = new JsonSlot(browserStore(), 'five-side.training');
   private trainingRecords: TrainingRecords = readTraining(this.trainingSlot.read());
   private trainingResult: TrainingResult | null = null;
@@ -153,18 +155,23 @@ export class Game {
   private unsubscribeMatch: Array<() => void> = [];
   private lastPixelMode: GraphicsSettings['renderMode'] = 'pixel';
   private readonly point: ScreenPoint = { x: 0, y: 0, visible: false };
-  private readonly sounds = new SnapshotSoundTracker();
-  private readonly cues: SoundCue[] = [];
+  private readonly audio: IGameAudio;
+  private readonly matchAudio: MatchAudio;
+  private readonly menuSounds: MenuSounds;
+  private readonly ear: ScreenPoint = { x: 0, y: 0, visible: false };
   private readonly head = { x: 0, y: 0 };
   /** The last seconds of the match, kept in RAM for the goal replay (never stored). */
   private recorder: ReplayRecorder;
   private readonly replayOverlay: ReplayOverlay;
   /** The goal replay on screen right now, if any. */
-  private replay: { readonly player: ReplayPlayer; readonly bus: EventBus; readonly view: MatchSnapshotState; readonly off: Array<() => void> } | null = null;
+  private replay: { readonly player: ReplayPlayer; readonly bus: EventBus; readonly view: MatchSnapshotState } | null = null;
   private readonly replayEvents: ReplayEvent[] = [];
 
   constructor(private readonly deps: GameDependencies) {
     this.settings = { ...(deps.settings ?? defaultGraphicsSettings()) };
+    this.audio = deps.audio ?? new SilentAudio();
+    this.matchAudio = new MatchAudio(this.audio, this.panOf);
+    this.menuSounds = new MenuSounds(deps.uiRoot, this.audio, () => this.mode !== 'playing' && this.mode !== 'replay');
     this.choice = { ...this.choice, difficulty: this.savedDifficulty() };
     this.teams = deps.rosters.load().rosters;
     const r = deps.renderer;
@@ -221,7 +228,7 @@ export class Game {
       save: (run) => this.saveRun(run),
       record: () => this.runRecord,
       play: (index, plan) => this.startRunMatch(index, plan),
-      sound: (kind, intensity) => this.deps.audio?.play({ kind, intensity }),
+      sound: (kind, intensity) => this.menuSounds.play({ kind, intensity }),
       onBack: () => this.go('menu'),
     });
     this.careerScreen = new CareerScreen(ui, {
@@ -285,6 +292,8 @@ export class Game {
     this.deps.document.removeEventListener('visibilitychange', this.onVisibility);
     this.deps.touch?.dispose();
     this.deps.input.dispose();
+    this.matchAudio.dispose();
+    this.menuSounds.dispose();
     this.hud.dispose();
     this.replayOverlay.dispose();
     this.deps.renderer.dispose();
@@ -344,7 +353,7 @@ export class Game {
     // A drill goes straight from the pitch to its result.
     if (this.deps.touch) this.deps.touch.visible = false;
     if (mode === 'prologue') this.markPrologueSeen();
-    this.deps.audio?.setMusicLevel(mode === 'prologue' ? MUSIC_LEVEL.story : MUSIC_LEVEL.menu);
+    this.audio.setMusicLevel(mode === 'prologue' ? MUSIC_LEVEL.story : MUSIC_LEVEL.menu);
     if (mode === 'settings') this.syncSettings();
     this.screenFor(mode)?.open();
     this.deps.renderer.setView('diorama');
@@ -425,6 +434,7 @@ export class Game {
     if (typing && e.code !== 'Escape') return;
     const screen = this.screenFor(this.mode);
     if (screen?.key(e.code)) {
+      this.menuSounds.key(e.code);
       e.preventDefault();
       e.stopPropagation();
     }
@@ -514,7 +524,7 @@ export class Game {
       payRules(ready),
       (t) => {
         this.hud.showTally(t);
-        this.deps.audio?.play({ kind: 'coin', intensity: Math.min(1, t.total / 600) });
+        this.audio.play({ kind: 'coin', intensity: Math.min(1, t.total / 600) });
       },
     );
   }
@@ -788,7 +798,7 @@ export class Game {
     this.tutorialHud.covered = mode !== 'playing';
     this.trainingHud.covered = mode !== 'playing';
     if (mode === 'playing' || mode === 'replay' || mode === 'paused' || mode === 'results') {
-      this.deps.audio?.setMusicLevel(this.tutorial ? MUSIC_LEVEL.lesson : MUSIC_LEVEL.off);
+      this.audio.setMusicLevel(this.tutorial ? MUSIC_LEVEL.lesson : MUSIC_LEVEL.off);
     }
     if (this.deps.touch) this.deps.touch.visible = mode === 'playing';
   }
@@ -825,17 +835,10 @@ export class Game {
     const events = this.runtime.coordinator.events;
     this.deps.renderer.bindEvents(events);
     this.hud?.bind(events);
-    this.sounds.reset();
+    this.matchAudio.bind(events, this.runtime.coordinator.snapshot);
     this.tally?.dispose();
     // The cursor may already sit on the receiver when a pass is reported: go by where it was before the step.
     this.tally = this.runtime.human ? new PlayTally(events, (id) => id === this.previous.controlledPlayerId) : null;
-    // Match sounds only while the user is playing (the menu's background match is quiet).
-    const audible =
-      <K extends 'BallKicked' | 'BallHitPost' | 'NetImpact' | 'ShotSaved' | 'TackleWon' | 'FoulCalled' | 'CardShown' | 'GoalScored' | 'KickOffTaken' | 'HalfTimeReached' | 'ExtraTimeReached' | 'MatchFinished'>(name: K) =>
-      (payload: GameEventMap[K]): void => {
-        if (this.mode !== 'playing' || !this.deps.audio) return;
-        for (const cue of cuesForEvent({ name, payload } as Parameters<typeof cuesForEvent>[0])) this.deps.audio.play(cue);
-      };
     this.unsubscribeMatch = [
       events.on('MatchFinished', () => {
         this.finishedAt = this.clock;
@@ -854,18 +857,6 @@ export class Game {
       events.on('ShotSaved', (e) => this.recorder.note({ time: this.runtime.coordinator.snapshot.time, type: 'ShotSaved', payload: e })),
       events.on('BallHitPost', (e) => this.recorder.note({ time: this.runtime.coordinator.snapshot.time, type: 'BallHitPost', payload: e })),
       events.on('NetImpact', (e) => this.recorder.note({ time: this.runtime.coordinator.snapshot.time, type: 'NetImpact', payload: e })),
-      events.on('BallKicked', audible('BallKicked')),
-      events.on('BallHitPost', audible('BallHitPost')),
-      events.on('NetImpact', audible('NetImpact')),
-      events.on('ShotSaved', audible('ShotSaved')),
-      events.on('TackleWon', audible('TackleWon')),
-      events.on('FoulCalled', audible('FoulCalled')),
-      events.on('CardShown', audible('CardShown')),
-      events.on('GoalScored', audible('GoalScored')),
-      events.on('KickOffTaken', audible('KickOffTaken')),
-      events.on('HalfTimeReached', audible('HalfTimeReached')),
-      events.on('ExtraTimeReached', audible('ExtraTimeReached')),
-      events.on('MatchFinished', audible('MatchFinished')),
     ];
   }
 
@@ -886,7 +877,7 @@ export class Game {
       const before = this.training.state.flash;
       this.training.afterStep(dt);
       const { flash } = this.training.state;
-      if (flash && flash !== before) this.deps.audio?.play({ kind: flash.tone === 'great' ? 'lucky' : flash.tone === 'good' ? 'coin' : 'tick', intensity: 0.7 });
+      if (flash && flash !== before) this.audio.play({ kind: flash.tone === 'great' ? 'lucky' : flash.tone === 'good' ? 'coin' : 'tick', intensity: 0.7 });
     }
     if (this.mode === 'playing' && !this.tutorial && !this.training && this.settings.goalReplay) this.recordReplay();
     // The attract match behind the menus loops forever.
@@ -917,18 +908,9 @@ export class Game {
     const bus = new EventBus();
     const renderer = this.deps.renderer;
     renderer.bindEvents(bus);
-    const audio = this.deps.audio;
-    const off: Array<() => void> = [];
-    // The replayed ball is heard again; the crowd roar is the live one.
-    if (audio) {
-      const hear =
-        <K extends 'BallKicked' | 'BallHitPost' | 'NetImpact' | 'ShotSaved'>(name: K) =>
-        (payload: GameEventMap[K]): void => {
-          for (const cue of cuesForEvent({ name, payload } as Parameters<typeof cuesForEvent>[0])) audio.play(cue);
-        };
-      off.push(bus.on('BallKicked', hear('BallKicked')), bus.on('BallHitPost', hear('BallHitPost')), bus.on('NetImpact', hear('NetImpact')), bus.on('ShotSaved', hear('ShotSaved')));
-    }
-    this.replay = { player: new ReplayPlayer(clip), bus, view: createMatchSnapshot(this.runtime.world.players.length), off };
+    const player = new ReplayPlayer(clip);
+    this.matchAudio.startReplay(bus, () => player.current, () => player.speed);
+    this.replay = { player, bus, view: createMatchSnapshot(this.runtime.world.players.length) };
     this.snapCamera = true;
     this.replayOverlay.show(() => this.skipReplay());
     this.setMode('replay');
@@ -941,7 +923,7 @@ export class Game {
   private endReplay(): void {
     const replay = this.replay;
     if (!replay) return;
-    for (const off of replay.off) off();
+    this.matchAudio.endReplay();
     this.replay = null;
     this.deps.renderer.bindEvents(this.runtime.coordinator.events);
     this.replayOverlay.hide();
@@ -998,7 +980,7 @@ export class Game {
       this.snapCamera = false;
       this.replayOverlay.setProgress(p.progress);
       this.hud.update(this.replayHudView(replay, snapshot), frameSeconds);
-      this.updateAudio(snapshot);
+      this.matchAudio.updateReplay(p.current, p.speed);
       if (p.done) this.endReplay();
       return;
     }
@@ -1008,7 +990,11 @@ export class Game {
     if (this.judge) this.hud.setProspect(this.mode === 'playing' && snapshot.phase === 'inPlay' ? this.judge.prospect : null);
     if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results') this.hud.update(snapshot, frameSeconds);
     if (this.deps.touch && this.mode === 'playing') this.deps.touch.setContext(penalty ? (penalty.role === 'taker' ? 'spot' : 'dive') : touchContext(snapshot));
-    this.updateAudio(snapshot);
+    const { match } = this.runtime.coordinator;
+    this.matchAudio.update(
+      { mode: this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results' ? this.mode : 'menu', snapshot, halfLength: this.runtime.world.pitch.halfLength, secondsLeft: match.currentHalfDuration - match.clockSeconds, practice: this.training !== null || this.tutorial !== null, penalty },
+      frameSeconds,
+    );
     if (this.finishedAt >= 0 && this.mode === 'playing' && this.clock - this.finishedAt > RESULTS_DELAY) this.showResults();
     if (this.debug.visible) this.writeDebug();
   }
@@ -1075,6 +1061,13 @@ export class Game {
 
   private readonly locate = (x: number, y: number, z: number): { x: number; y: number } => this.deps.renderer.project(x, y, z, this.point);
 
+  /** Where a point of the pitch is heard: its place on the screen, never quite in one ear only. */
+  private readonly panOf = (x: number, z: number): number => {
+    const width = this.deps.window.innerWidth || 1;
+    const at = this.deps.renderer.project(x, 0.5, z, this.ear).x / width;
+    return Math.max(-1, Math.min(1, at * 2 - 1)) * 0.8;
+  };
+
   private locateHead(id: number): { x: number; y: number } | null {
     const view = this.deps.renderer.playerViews[id];
     if (!view) return null;
@@ -1120,9 +1113,16 @@ export class Game {
   // ---------------------------------------------------------------------------
 
   private applyGraphics(settings: GraphicsSettings): void {
+    const heard = this.settings;
     this.settings = { ...settings };
     this.deps.renderer.applySettings(this.settings);
-    this.deps.audio?.setVolume(this.settings.volume);
+    this.audio.setVolume(this.settings.volume);
+    this.audio.setCrowdVolume(this.settings.crowdVolume);
+    if (heard.volume !== settings.volume || heard.crowdVolume !== settings.crowdVolume) {
+      // Reaching for the volume means wanting to hear it.
+      this.audio.setMuted(false);
+      saveSound(this.soundSlot, this.settings);
+    }
     this.syncSettings();
   }
 
@@ -1131,26 +1131,12 @@ export class Game {
   }
 
   /** Keys that work during play (menus have their own navigation). */
-  /** Ball bounces, dribble touches and the crowd's mood, read from the latest snapshot. */
-  private updateAudio(snapshot: MatchSnapshot): void {
-    const audio = this.deps.audio;
-    if (!audio) return;
-    audio.setRain(!snapshot.ball.wet ? 0 : this.mode === 'paused' ? 0.3 : 1);
-    if (this.mode !== 'playing') {
-      audio.setCrowd(this.mode === 'paused' ? 0.02 : this.mode === 'replay' ? 0.4 : 0.1);
-      return;
-    }
-    this.cues.length = 0;
-    this.sounds.update(snapshot, this.cues);
-    for (const cue of this.cues) audio.play(cue);
-    audio.setCrowd(crowdTension(snapshot, this.runtime.world.pitch.halfLength));
-  }
-
   private onSystem(command: SystemCommand): void {
     const r = this.deps.renderer;
     switch (command) {
       case 'mute':
-        this.deps.audio?.setMuted(!this.deps.audio.muted);
+        this.audio.setMuted(!this.audio.muted);
+        if (this.mode === 'playing') this.hud.show({ text: this.audio.muted ? 'SOUND OFF' : 'SOUND ON', seconds: 1, priority: 0 });
         break;
       case 'pause':
         if (this.mode === 'replay') this.skipReplay();

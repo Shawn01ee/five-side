@@ -160,7 +160,7 @@ export class ShootingSystem {
     this.spin.set(0, sideSpin, 0);
     ball.kick(this.velocity, this.spin);
     possession.release('shot', shooter.id, shooter.side, time);
-    events.publish('BallKicked', { playerId: shooter.id, kind: style === 'chip' ? 'chip' : 'shot', speed: this.velocity.length(), shot: { distance: tgl, firstTime } });
+    events.publish('BallKicked', { playerId: shooter.id, kind: style === 'chip' ? 'chip' : 'shot', speed: this.velocity.length(), shot: { distance: tgl, firstTime }, ...(aerial ? { aerial: aerial === 'header' ? 'header' : 'volley' } : {}) });
   }
 
   private isPressured(p: Player): boolean {
