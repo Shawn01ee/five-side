@@ -189,12 +189,13 @@ export class TitleScreen extends Screen {
 // Main menu
 // ---------------------------------------------------------------------------
 
-export type MenuItemId = 'play' | 'run' | 'career' | 'teams' | 'profile' | 'settings' | 'howto';
+export type MenuItemId = 'play' | 'run' | 'career' | 'training' | 'teams' | 'profile' | 'settings' | 'howto';
 
 export interface MainMenuContext {
   readonly teams: () => Readonly<Record<TeamSide, TeamSetup>>;
   readonly settingsSummary: () => ReadonlyArray<readonly [string, string]>;
   readonly careerSummary: () => ReadonlyArray<readonly [string, string]>;
+  readonly trainingSummary: () => ReadonlyArray<readonly [string, string]>;
   readonly runSummary: () => ReadonlyArray<readonly [string, string]>;
   readonly profileSummary: () => ReadonlyArray<readonly [string, string]>;
   readonly choose: (id: MenuItemId) => void;
@@ -203,8 +204,9 @@ export interface MainMenuContext {
 
 const MENU_ITEMS: ReadonlyArray<readonly [MenuItemId, string, string]> = [
   ['play', 'QUICK MATCH', tr('친구들과 CPU를 상대로 한 판. 전후반, 하프타임, 결과까지.', 'One match with friends against the CPU. Two halves, half-time, and the result.')],
-  ['run', 'ROGUE RUN', tr('하트 세 개로 일곱 팀에 도전. 이길 때마다 카드를 골라 팀을 만듭니다.', 'Three hearts, seven opponents. Build your team from the cards you win.')],
-  ['career', 'CAREER', tr('동네 팀으로 시작해 시즌을 치르며 선수를 키우고 영입합니다.', 'Take a local team through the seasons: grow players and sign new ones.')],
+  ['run', 'ROGUE RUN', tr('하트 세 개로 일곱 팀에 도전.', 'Three hearts, seven opponents.')],
+  ['career', 'CAREER', tr('동네 팀을 키워 리그 우승까지.', 'Take a local team to the title.')],
+  ['training', 'TRAINING', tr('다섯 가지 훈련으로 메달 모으기.', 'Five drills, and medals to win.')],
   ['teams', 'EDIT TEAMS', tr('친구 이름, 등번호, 포지션, 외모와 능력치를 넣고 저장합니다.', 'Enter your friends\' names, numbers, positions, looks and stats, then save.')],
   ['profile', 'PROFILE', tr('내 전적과 여섯 가지 경기력 그래프, 강점과 보완할 점.', 'Your record, a chart of how you play, and what to work on.')],
   ['settings', 'SETTINGS', tr('픽셀 렌더링, 카메라, 그래픽 품질.', 'Pixel rendering, camera, graphics quality.')],
@@ -315,10 +317,10 @@ export class MainMenu extends Screen {
         ul.append(li);
         side.append(faces, ul);
       }
-    } else if (id === 'settings' || id === 'career' || id === 'profile' || id === 'run') {
-      side.append(el('h3', '', id === 'settings' ? 'CURRENT' : id === 'career' ? 'CAREER' : id === 'run' ? 'ROGUE RUN' : 'PROFILE'));
+    } else if (id === 'settings' || id === 'career' || id === 'profile' || id === 'run' || id === 'training') {
+      side.append(el('h3', '', id === 'settings' ? 'CURRENT' : id === 'career' ? 'CAREER' : id === 'run' ? 'ROGUE RUN' : id === 'training' ? 'TRAINING' : 'PROFILE'));
       const ul = el('ul');
-      for (const [k, v] of id === 'settings' ? this.ctx.settingsSummary() : id === 'career' ? this.ctx.careerSummary() : id === 'run' ? this.ctx.runSummary() : this.ctx.profileSummary()) {
+      for (const [k, v] of id === 'settings' ? this.ctx.settingsSummary() : id === 'career' ? this.ctx.careerSummary() : id === 'run' ? this.ctx.runSummary() : id === 'training' ? this.ctx.trainingSummary() : this.ctx.profileSummary()) {
         const li = el('li');
         li.append(el('b', '', k), v);
         ul.append(li);
