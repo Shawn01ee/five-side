@@ -5,6 +5,8 @@
 
 **바로 플레이: https://shawn01ee.github.io/five-side/** (PC는 키보드, 휴대폰·태블릿은 화면 터치 조작)
 
+**[선수 명단](docs/PLAYERS.md)**: 29팀 145장의 선수 카드와 능력치, 동네 선수 21명
+
 ## 실행
 
 ```bash
