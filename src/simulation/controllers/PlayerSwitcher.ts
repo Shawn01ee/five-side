@@ -32,7 +32,8 @@ export class PlayerSwitcher {
   switchTo(id: PlayerId, allowKeeper = false): void {
     if (this.humanSide === null || id === this._controlledId) return;
     const next = this.world.player(id);
-    if (next.side !== this.humanSide || (next.isGoalkeeper && !allowKeeper)) return;
+    // A snapshot can still show a player who has just left the pitch.
+    if (next.side !== this.humanSide || next.sentOff || (next.isGoalkeeper && !allowKeeper)) return;
     const from = this._controlledId;
     if (from !== null) this.world.player(from).restoreDefaultController();
     next.assignController(this.human);

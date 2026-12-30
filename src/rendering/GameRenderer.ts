@@ -3,6 +3,7 @@ import { QualityPresets, RenderModes, type GraphicsSettings, type PitchStyle } f
 import { PhysicsConfig } from '../config/PhysicsConfig';
 import type { Weather } from '../config/WeatherConfig';
 import type { IEventSubscriber } from '../domain/events/EventBus';
+import type { Mark } from '../domain/models/TrainingMark';
 import type { MatchSnapshot } from '../domain/models/MatchSnapshot';
 import type { PitchGeometry } from '../domain/models/PitchGeometry';
 import type { TeamSetup } from '../domain/models/TeamSetup';
@@ -28,6 +29,7 @@ import { StadiumView } from './world/StadiumView';
 import { TextureFactory } from './world/TextureFactory';
 import { ImpactBurst } from './views/ImpactBurst';
 import { LandingMarker } from './views/LandingMarker';
+import { TrainingMarks } from './views/TrainingMarks';
 
 
 export interface ScreenPoint {
@@ -63,6 +65,9 @@ export class GameRenderer {
   private readonly passTarget = new ControlRing(0.55, { rim: 0xffd23f, discOpacity: 0.18, notch: false });
   private readonly landing = new LandingMarker();
   private readonly bursts = new ImpactBurst();
+  private readonly training: TrainingMarks;
+  /** The training ground's gates and target, empty in a match. */
+  marks: readonly Mark[] = [];
   private readonly lighting: Lighting;
   private readonly textures: TextureFactory;
   private readonly materials = new RigMaterialCache();
@@ -106,7 +111,8 @@ export class GameRenderer {
     this.crowd = new CrowdView(this.stadium.seats, QualityPresets[settings.quality].crowdDensity);
     this.ball = new BallView(PhysicsConfig.ball.radius);
     this.rain = new RainView(pitch);
-    this.scene.add(this.environment.group, this.pitchView.mesh, this.goals.group, this.stadium.group, this.crowd.group, this.ball.group, this.ring.group, this.passTarget.group, this.landing.group, this.bursts.group, this.rain.group);
+    this.training = new TrainingMarks(pitch.halfLength);
+    this.scene.add(this.training.group, this.environment.group, this.pitchView.mesh, this.goals.group, this.stadium.group, this.crowd.group, this.ball.group, this.ring.group, this.passTarget.group, this.landing.group, this.bursts.group, this.rain.group);
     this.buildPlayers(teams);
 
     this.broadcast = new BroadcastCamera();
@@ -254,6 +260,7 @@ export class GameRenderer {
     this.passTarget.update(target?.rendered.x ?? 0, target?.rendered.z ?? 0, 0, target !== undefined && this.view === 'broadcast');
     const l = curr.landing;
     this.landing.update(l.x, l.z, l.t, l.active && this.view === 'broadcast');
+    this.training.update(this.marks, dt);
     this.bursts.update(dt, this.broadcast.camera);
 
     this.renderer.info.reset();
@@ -315,6 +322,7 @@ export class GameRenderer {
     this.ring.dispose();
     this.passTarget.dispose();
     this.landing.dispose();
+    this.training.dispose();
     this.bursts.dispose();
     this.rain.dispose();
     this.crowd.dispose();

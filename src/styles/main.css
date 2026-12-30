@@ -3645,6 +3645,20 @@ details.howto summary {
   }
 }
 
+/* Eight entries in a really short window: the words beside the list say enough. */
+@media (max-height: 700px) and (min-width: 861px) {
+  .m-logo {
+    margin-bottom: 8px;
+    font-size: 28px;
+  }
+  .m-list {
+    gap: 4px;
+  }
+  .m-list button {
+    padding: 5px 14px;
+  }
+}
+
 /* ── team colours ──────────────────────────────────────────────── */
 
 .tc {
@@ -5713,5 +5727,451 @@ details.howto summary {
 
   .rn-sum {
     padding-block: 0;
+  }
+}
+
+/* ── training ──────────────────────────────────────────────────── */
+
+.medal {
+  --m: #3a4a4f;
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  height: 26px;
+  padding: 0 5px;
+  font: 400 20px/1 var(--data);
+  color: var(--mute);
+  background: var(--ink);
+  border: 2px solid var(--m);
+}
+
+.medal.bronze {
+  --m: #b9804e;
+}
+
+.medal.silver {
+  --m: #b9c6cc;
+}
+
+.medal.gold {
+  --m: var(--ball);
+}
+
+.medal.won {
+  color: var(--ink);
+  background: var(--m);
+}
+
+.medal.big {
+  width: 74px;
+  height: 74px;
+  font-size: 58px;
+}
+
+.tr-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.tr-card {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr);
+  grid-template-areas: 'art name' 'art text' 'medals best';
+  gap: 6px 14px;
+  align-items: center;
+  padding: 14px;
+  text-align: left;
+  color: var(--chalk);
+  cursor: pointer;
+}
+
+.tr-card:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--blue);
+  box-shadow: inset 0 0 0 3px var(--ball), 4px 4px 0 #0009;
+}
+
+.tr-card.last {
+  border-color: var(--ball);
+}
+
+.tr-art {
+  grid-area: art;
+}
+
+.tr-art svg {
+  display: block;
+  width: 100%;
+  background: #1e614d;
+  border: 2px solid var(--ink);
+  shape-rendering: crispEdges;
+}
+
+.tr-art path {
+  fill: none;
+  stroke-width: 1.4;
+}
+
+.tr-art .g {
+  stroke: var(--chalk);
+  stroke-width: 2;
+}
+
+.tr-art .l {
+  fill: none;
+  stroke: #dff7ee99;
+  stroke-dasharray: 2.4 1.6;
+}
+
+.tr-art .m {
+  fill: var(--ball);
+}
+
+.tr-art .f {
+  fill: var(--coral);
+}
+
+.tr-art .w {
+  fill: var(--chalk);
+}
+
+.tr-art .y {
+  fill: var(--orange);
+}
+
+.tr-name {
+  grid-area: name;
+  align-self: end;
+  font: 700 20px/1.1 var(--hangul);
+}
+
+.tr-text {
+  grid-area: text;
+  align-self: start;
+  font: 400 14px/1.35 var(--hangul);
+  color: var(--ice);
+  word-break: keep-all;
+}
+
+.tr-medals {
+  grid-area: medals;
+  display: flex;
+  gap: 5px;
+}
+
+.tr-best {
+  grid-area: best;
+  font: 700 14px/1.2 var(--hangul);
+  color: var(--mute);
+}
+
+.tr-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  align-items: center;
+  margin-bottom: 14px;
+  padding: 16px 20px;
+}
+
+.tr-result .medal {
+  animation: rn-stamp 0.3s 0.15s steps(5) both;
+}
+
+.tr-number {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+
+.tr-number b {
+  font: 400 84px/0.7 var(--data);
+  color: var(--ball);
+}
+
+.tr-number small,
+.tr-say span {
+  font: 400 15px/1.35 var(--hangul);
+  color: var(--ice);
+}
+
+.tr-say {
+  display: grid;
+  gap: 4px;
+}
+
+.tr-say strong {
+  font: 700 22px/1.1 var(--hangul);
+}
+
+.tr-result .btn {
+  margin-left: auto;
+}
+
+/* During a drill the scoreboard, the goal splash and the map would say nothing. */
+.hud.training :is(.sb, .goal-splash, .minimap, .banner) {
+  display: none;
+}
+
+.trn {
+  position: absolute;
+  inset: 0;
+  z-index: 31; /* its buttons lie over the touch controls */
+  pointer-events: none;
+}
+
+.trn.covered {
+  display: none;
+}
+
+.trn-panel {
+  position: absolute;
+  top: calc(12px + var(--safe-top, 0px));
+  left: 50%;
+  display: grid;
+  gap: 8px;
+  width: 300px;
+  padding: 8px 14px 11px;
+  background: #091013e6;
+  border: 3px solid var(--deep);
+  transform: translateX(-50%);
+}
+
+.trn-top {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+}
+
+.trn-name {
+  font: 700 15px/1.1 var(--hangul);
+  color: var(--sky);
+}
+
+.trn-score {
+  grid-column: 2;
+  font: 400 54px/0.72 var(--data);
+  color: var(--ball);
+}
+
+.trn-clock {
+  justify-self: end;
+  font: 400 30px/0.8 var(--data);
+}
+
+.trn-clock.low {
+  color: var(--coral);
+}
+
+/* How far to each medal. */
+.trn-bar {
+  position: relative;
+  height: 8px;
+  background: var(--deep);
+}
+
+.trn-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--sky);
+  transition: width 0.2s steps(4);
+}
+
+.trn-bar u {
+  position: absolute;
+  top: -3px;
+  width: 8px;
+  height: 14px;
+  margin-left: -8px;
+  background: var(--ink);
+  border: 2px solid #b9804e;
+  box-sizing: border-box;
+}
+
+.trn-bar u.silver {
+  border-color: #b9c6cc;
+}
+
+.trn-bar u.gold {
+  border-color: var(--ball);
+}
+
+.trn-bar u.won {
+  background: #b9804e;
+}
+
+.trn-bar u.silver.won {
+  background: #b9c6cc;
+}
+
+.trn-bar u.gold.won {
+  background: var(--ball);
+}
+
+.trn-dots {
+  display: flex;
+  gap: 4px;
+  justify-content: center;
+}
+
+.trn-dots:empty {
+  display: none;
+}
+
+.trn-dots i {
+  width: 10px;
+  height: 5px;
+  background: var(--deep);
+}
+
+.trn-dots .on {
+  background: var(--mute);
+}
+
+.trn-dots .now {
+  background: var(--chalk);
+}
+
+.trn-free {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  font: 700 14px/1 var(--hangul);
+  pointer-events: auto;
+}
+
+.trn-task {
+  position: absolute;
+  top: 24%;
+  left: 50%;
+  padding: 8px 14px;
+  width: max-content;
+  max-width: 92vw;
+  box-sizing: border-box;
+  font: 700 20px/1.2 var(--hangul);
+  text-align: center;
+  word-break: keep-all;
+  background: #091013cc;
+  transform: translateX(-50%);
+}
+
+.trn [hidden] {
+  display: none;
+}
+
+.trn-flash {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  font: 700 34px/1 var(--hangul);
+  white-space: nowrap;
+  color: var(--chalk);
+  text-shadow: 3px 3px 0 var(--ink), -2px -2px 0 var(--ink), 2px -2px 0 var(--ink), -2px 2px 0 var(--ink);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+}
+
+.trn-flash.show {
+  animation: trn-pop 0.95s steps(12) both;
+}
+
+.trn-flash.miss {
+  font-size: 26px;
+  color: var(--mute);
+}
+
+.trn-flash.great {
+  font-size: 54px;
+  color: var(--ball);
+}
+
+@keyframes trn-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.9);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -90%);
+  }
+}
+
+@media (max-width: 1100px) {
+  .tr-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 620px) {
+  .tr-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tr-card {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+
+  .trn-flash.great {
+    font-size: 38px;
+  }
+}
+
+@media (max-height: 480px) {
+  .trn-panel {
+    gap: 5px;
+    width: 240px;
+    padding: 5px 10px 8px;
+  }
+
+  .trn-score {
+    font-size: 40px;
+  }
+
+  .trn-flash {
+    top: 46%;
+  }
+
+  .trn-task {
+    top: 34%;
+    font-size: 16px;
+  }
+
+  .trn.open-ended .trn-panel {
+    width: max-content;
+  }
+
+  .trn.open-ended .trn-top {
+    display: none;
+  }
+
+  .trn-free {
+    flex-wrap: nowrap;
+    font-size: 12px;
+  }
+
+  .trn-free .btn {
+    padding: 8px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trn-flash.show {
+    animation: trn-pop 0.95s step-end both;
+  }
+
+  .tr-result .medal {
+    animation: none;
   }
 }

@@ -213,6 +213,16 @@ export class MatchCoordinator {
     dribbling.onGainedControl(ownerId, this.time);
   }
 
+  /** Scenario setup for the training ground: only these players are on the pitch, and the user has `controlled`. */
+  stageCast(on: ReadonlySet<PlayerId>, controlled: PlayerId): void {
+    const { world, switcher } = this.sys;
+    for (const p of world.players) {
+      if (on.has(p.id)) p.returnToPlay();
+      else p.sendOff(0, this.sys.world.pitch.halfWidth + 6);
+    }
+    switcher.switchTo(controlled);
+  }
+
   get systemOrder(): readonly string[] {
     return this.scheduler.order;
   }

@@ -15,6 +15,9 @@ import { MatchHUD } from '../presentation/MatchHUD';
 import { ReplayOverlay } from '../presentation/ReplayOverlay';
 import { ReplayPlayer, ReplayRecorder, type ReplayClip, type ReplayEvent } from './Replay';
 import { TutorialHUD } from '../presentation/TutorialHUD';
+import { TrainingHUD } from '../presentation/TrainingHUD';
+import { TrainingScreen, type TrainingResult } from '../presentation/TrainingScreen';
+import { addTraining, medalCount, readTraining, TrainingDirector, type DrillId, type TrainingRecords } from './Training';
 import { TutorialDirector } from './Tutorial';
 import {
   DebugOverlay,
@@ -54,7 +57,7 @@ import { createMatch, type MatchRuntime } from './MatchFactory';
 import type { TeamSide } from '../domain/models/Types';
 import { tr } from '../i18n/Language';
 
-type Mode = 'title' | 'menu' | 'setup' | 'run' | 'career' | 'teams' | 'profile' | 'settings' | 'howto' | 'prologue' | 'playing' | 'replay' | 'paused' | 'results';
+type Mode = 'title' | 'menu' | 'setup' | 'run' | 'career' | 'training' | 'teams' | 'profile' | 'settings' | 'howto' | 'prologue' | 'playing' | 'replay' | 'paused' | 'results';
 
 /** The same track moves from the front end to the prologue without restarting. */
 const MUSIC_LEVEL = { off: 0, menu: 0.42, story: 1, lesson: 0.6 } as const;
@@ -124,6 +127,14 @@ export class Game {
   private readonly prologue: PrologueScreen;
   private readonly tutorialHud: TutorialHUD;
   private tutorial: TutorialDirector | null = null;
+  private readonly trainingScreen: TrainingScreen;
+  private readonly trainingHud: TrainingHUD;
+  private training: TrainingDirector | null = null;
+  /** The drill is over: on to its result with the next frame, not in the middle of a step. */
+  private trainingOver = false;
+  private readonly trainingSlot = new JsonSlot(browserStore(), 'five-side.training');
+  private trainingRecords: TrainingRecords = readTraining(this.trainingSlot.read());
+  private trainingResult: TrainingResult | null = null;
   private readonly pauseMenu: PauseMenu;
   private readonly results: ResultsScreen;
   private readonly debug: DebugOverlay;
@@ -186,6 +197,7 @@ export class Game {
       teams: () => this.teams,
       settingsSummary: () => this.settingsSummary(),
       careerSummary: () => this.careerSummary(),
+      trainingSummary: () => this.trainingSummary(),
       runSummary: () => this.runSummary(),
       profileSummary: () => this.profileSummary(),
       choose: (id) => this.chooseMenu(id),
@@ -235,6 +247,13 @@ export class Game {
     this.howto = new HowToPlayScreen(ui, () => this.go('menu'), () => this.go('prologue'));
     this.prologue = new PrologueScreen(ui, () => this.startTutorial(), () => this.go('menu'));
     this.tutorialHud = new TutorialHUD(ui, deps.touch ? () => this.tutorial?.skip() : undefined);
+    this.trainingScreen = new TrainingScreen(ui, {
+      records: () => this.trainingRecords,
+      result: () => this.trainingResult,
+      play: (id) => this.startTraining(id),
+      onBack: () => this.go('menu'),
+    });
+    this.trainingHud = new TrainingHUD(ui, (foes) => this.training?.again(foes), !!deps.touch);
     this.pauseMenu = new PauseMenu(ui, { onResume: () => this.resume(), onRestart: () => this.restart(), onQuit: () => this.toMenu() }, pauseSettings);
     // A rematch is a fresh match (new seed) with the same choices.
     this.results = new ResultsScreen(ui, {
@@ -276,12 +295,12 @@ export class Game {
   // ---------------------------------------------------------------------------
 
   private get frontScreens(): readonly Screen[] {
-    return [this.title, this.menu, this.setup, this.runScreen, this.careerScreen, this.editor, this.profileScreen, this.settingsScreen, this.howto, this.prologue];
+    return [this.title, this.menu, this.setup, this.runScreen, this.careerScreen, this.trainingScreen, this.editor, this.profileScreen, this.settingsScreen, this.howto, this.prologue];
   }
 
   /** The side the user plays in the match on the pitch. */
   private get humanSide(): TeamSide {
-    return this.careerMatch || this.runMatch ? 'home' : this.choice.humanSide;
+    return this.careerMatch || this.runMatch || this.training ? 'home' : this.choice.humanSide;
   }
 
   private screenFor(mode: Mode): Screen | null {
@@ -296,6 +315,8 @@ export class Game {
         return this.runScreen;
       case 'career':
         return this.careerScreen;
+      case 'training':
+        return this.trainingScreen;
       case 'teams':
         return this.editor;
       case 'profile':
@@ -320,6 +341,8 @@ export class Game {
     for (const s of this.frontScreens) s.close();
     this.endTutorial();
     this.mode = mode;
+    // A drill goes straight from the pitch to its result.
+    if (this.deps.touch) this.deps.touch.visible = false;
     if (mode === 'prologue') this.markPrologueSeen();
     this.deps.audio?.setMusicLevel(mode === 'prologue' ? MUSIC_LEVEL.story : MUSIC_LEVEL.menu);
     if (mode === 'settings') this.syncSettings();
@@ -368,12 +391,19 @@ export class Game {
   }
 
   private chooseMenu(id: MenuItemId): void {
+    this.trainingResult = null;
     this.go(id === 'play' ? 'setup' : id);
   }
 
   private readonly onMenuKey = (e: KeyboardEvent): void => {
     if (this.mode === 'replay') {
       if (e.code === 'Enter' && !e.repeat) this.skipReplay();
+      return;
+    }
+    if (this.mode === 'playing' && this.training && !e.repeat && (e.code === 'Enter' || /^Digit[0-3]$/.test(e.code))) {
+      this.training.again(e.code === 'Enter' ? undefined : Number(e.code.slice(5)));
+      e.preventDefault();
+      e.stopPropagation();
       return;
     }
     if (this.mode === 'playing' && this.tutorial && e.code === 'Enter' && !e.repeat) {
@@ -386,7 +416,7 @@ export class Game {
     const t = e.target;
     // Let the browser focus and activate individual formation and lineup controls.
     const activatingButton = t instanceof HTMLButtonElement && (e.code === 'Enter' || e.code === 'Space');
-    const hasControls = this.mode === 'setup' || this.mode === 'teams' || this.mode === 'career' || this.mode === 'run' || this.mode === 'profile';
+    const hasControls = this.mode === 'setup' || this.mode === 'teams' || this.mode === 'career' || this.mode === 'run' || this.mode === 'profile' || this.mode === 'training';
     if (hasControls && (e.code === 'Tab' || activatingButton)) {
       e.stopPropagation();
       return;
@@ -553,11 +583,46 @@ export class Game {
     this.setMode('playing');
   }
 
+  /** A drill on the training ground: your team, only the players it needs, and a clock or a number of attempts. */
+  private startTraining(id: DrillId): void {
+    this.endTutorial();
+    this.trainingResult = null;
+    this.careerMatch = this.runMatch = false;
+    this.judge = null;
+    this.work = null;
+    const runtime = createMatch({
+      home: this.teams.home,
+      // The shape that presses highest, so nobody waits for you to come.
+      away: { ...this.teams.away, formationId: '1-3' },
+      human: { side: 'home', input: this.deps.input, directionMapper: this.deps.renderer.broadcast },
+      seed: (Date.now() & 0xffffff) | 1,
+      halfDurationSeconds: 3600,
+    });
+    this.replaceRuntime(runtime);
+    this.deps.renderer.setSession('day');
+    for (const s of this.frontScreens) s.close();
+    this.results.close();
+    this.pauseMenu.close();
+    this.hud.visible = true;
+    this.hud.root.classList.add('training');
+    this.deps.renderer.setView('broadcast');
+    this.training = new TrainingDirector(runtime, id, (score) => this.finishTraining(id, score), Date.now() & 0xffffff);
+    this.setMode('playing');
+  }
+
+  private finishTraining(id: DrillId, score: number): void {
+    const record = score > (this.trainingRecords.best[id] ?? 0);
+    this.trainingRecords = addTraining(this.trainingRecords, id, score);
+    if (record) this.trainingSlot.write(this.trainingRecords);
+    this.trainingResult = { id, score, record };
+    this.trainingOver = true;
+  }
+
   /** The final whistle: the match goes into the profile, and into the career if it was one of its matches. */
   private recordMatch(): void {
     const { match } = this.runtime.coordinator;
     const { setups, human } = this.runtime;
-    if (this.tutorial || !human || !this.tally) return;
+    if (this.tutorial || this.training || !human || !this.tally) return;
     const side = this.humanSide;
     const other = side === 'home' ? 'away' : 'home';
     const goalsFor = match.score[side];
@@ -651,9 +716,21 @@ export class Game {
     ];
   }
 
+  private trainingSummary(): ReadonlyArray<readonly [string, string]> {
+    const m = medalCount(this.trainingRecords);
+    return [[tr('금메달', 'Gold'), String(m.gold)], [tr('은메달', 'Silver'), String(m.silver)], [tr('동메달', 'Bronze'), String(m.bronze)]];
+  }
+
+  /** Ends whatever director runs the pitch: the prologue's lessons or a drill. */
   private endTutorial(): void {
     this.tutorial?.dispose();
     this.tutorial = null;
+    this.training?.dispose();
+    this.training = null;
+    this.trainingOver = false;
+    this.trainingHud.hide();
+    this.deps.renderer.marks = [];
+    this.hud.root.classList.remove('training');
   }
 
   private toMenu(): void {
@@ -666,6 +743,11 @@ export class Game {
   }
 
   private restart(): void {
+    if (this.training) {
+      this.pauseMenu.close();
+      this.startTraining(this.training.state.id);
+      return;
+    }
     if (this.tutorial) {
       this.pauseMenu.close();
       this.startTutorial();
@@ -704,6 +786,7 @@ export class Game {
     this.syncPlayState();
     this.hud.covered = mode === 'replay' || mode === 'paused' || mode === 'results';
     this.tutorialHud.covered = mode !== 'playing';
+    this.trainingHud.covered = mode !== 'playing';
     if (mode === 'playing' || mode === 'replay' || mode === 'paused' || mode === 'results') {
       this.deps.audio?.setMusicLevel(this.tutorial ? MUSIC_LEVEL.lesson : MUSIC_LEVEL.off);
     }
@@ -799,7 +882,13 @@ export class Game {
     this.work?.add(this.runtime.coordinator.snapshot, dt);
     if (this.mode === 'playing') this.tally?.afterStep(this.previous, this.runtime.coordinator.snapshot);
     if (this.mode === 'playing') this.tutorial?.afterStep(dt);
-    if (this.mode === 'playing' && !this.tutorial && this.settings.goalReplay) this.recordReplay();
+    if (this.mode === 'playing' && this.training) {
+      const before = this.training.state.flash;
+      this.training.afterStep(dt);
+      const { flash } = this.training.state;
+      if (flash && flash !== before) this.deps.audio?.play({ kind: flash.tone === 'great' ? 'lucky' : flash.tone === 'good' ? 'coin' : 'tick', intensity: 0.7 });
+    }
+    if (this.mode === 'playing' && !this.tutorial && !this.training && this.settings.goalReplay) this.recordReplay();
     // The attract match behind the menus loops forever.
     const front = this.mode !== 'playing' && this.mode !== 'paused' && this.mode !== 'results';
     if (front && this.runtime.coordinator.match.phase === 'fullTime') this.runtime.coordinator.restartMatch();
@@ -880,6 +969,14 @@ export class Game {
     if (frameSeconds > 0) {
       this.fps += (1 / frameSeconds - this.fps) * 0.05;
       this.frameMs += (frameSeconds * 1000 - this.frameMs) * 0.05;
+    }
+    if (this.trainingOver) {
+      this.toMenu();
+      this.go('training');
+    }
+    if (this.training) {
+      this.trainingHud.show(this.training.state);
+      this.deps.renderer.marks = this.training.state.marks;
     }
     const snapshot = this.runtime.coordinator.snapshot;
     // From the final whistle on, the minimap would only sit on the result screen.
