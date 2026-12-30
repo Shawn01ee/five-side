@@ -1,37 +1,29 @@
-import { FormationList, formationById } from '../domain/models/Formation';
+import { formationById } from '../domain/models/Formation';
 import type { TeamSetup } from '../domain/models/TeamSetup';
 import { RoleLabels, type PlayerRole } from '../domain/models/Types';
 import { assignRole, ROLE_NAMES, ROLES } from '../domain/rules/RosterRules';
 import { numberColour } from '../rendering/views/PlayerLooks';
 import { colourChips } from './ColourChips';
 import { el, hex } from './dom';
+import { FormationPicker } from './FormationPicker';
 import { tr } from '../i18n/Language';
 
 /** Match-only changes. Keep the roster order so player IDs, names and appearances stay paired. */
 export class LineupPicker {
   readonly root = el('div', 'su-lineup');
   private readonly note = el('div', 'su-note');
-  private readonly options = el('div', 'su-formations');
+  private readonly shapes: FormationPicker;
   private readonly slots = ROLES.map((role) => this.makeSlot(role));
   private selected: PlayerRole | null = null;
   private draft: TeamSetup;
 
   constructor(private readonly original: TeamSetup, colourExtra = 0) {
     this.draft = original;
-    this.options.setAttribute('role', 'group');
-    this.options.setAttribute('aria-label', original.name + tr(' 포메이션', ' formation'));
-    for (const formation of FormationList) {
-      const [shape, ...label] = formation.label.split(' ');
-      const button = el('button');
-      button.type = 'button';
-      button.append(el('b', '', shape), ' ', label.join(' '));
-      button.addEventListener('click', () => {
-        this.draft = { ...this.draft, formationId: formation.id };
-        this.selected = null;
-        this.refresh();
-      });
-      this.options.append(button);
-    }
+    this.shapes = new FormationPicker(original.name + tr(' 포메이션', ' formation'), original.formationId, (formationId) => {
+      this.draft = { ...this.draft, formationId };
+      this.selected = null;
+      this.refresh();
+    });
 
     const layout = el('div', 'su-layout');
     const pitch = el('div', 'su-pitch');
@@ -45,7 +37,7 @@ export class LineupPicker {
     }
     layout.append(pitch, list);
     this.note.setAttribute('aria-live', 'polite');
-    this.root.append(this.options, layout, this.note, colourChips(original.players, colourExtra));
+    this.root.append(this.shapes.root, layout, this.note, colourChips(original.players, colourExtra));
     this.refresh();
   }
 
@@ -91,15 +83,13 @@ export class LineupPicker {
   private refresh(): void {
     const team = this.draft;
     const formation = formationById(team.formationId);
-    FormationList.forEach((item, i) => {
-      this.options.children[i]!.setAttribute('aria-pressed', String(item.id === formation.id));
-    });
-    this.note.textContent = formation.description;
+    this.shapes.show(formation.id);
+    this.note.textContent = '';
     for (const { role, marker, row, number, name } of this.slots) {
       const player = team.players.find((p) => p.role === role)!;
       const slot = formation.slots.find((s) => s.role === role)!.attack;
       const selected = this.selected === role;
-      if (selected) this.note.textContent = tr(player.name + ' 선수와 자리를 바꿀 선수를 선택하세요.', 'Pick the player to swap places with ' + player.name + '.');
+      if (selected) this.note.textContent = tr(player.name + ' ↔ 누구와 바꿀까요?', player.name + ' ↔ who?');
       marker.style.left = (50 + slot.z * 46) + '%';
       marker.style.top = (44 - slot.x * 44) + '%';
       marker.style.backgroundColor = hex(role === 'GK' ? team.kit.goalkeeperPrimary : team.kit.primary);

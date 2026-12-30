@@ -6,13 +6,13 @@ import {
 } from '../application/Run';
 import { teamColours } from '../application/TeamColour';
 import { tierOf } from '../application/Tiers';
-import { FormationList } from '../domain/models/Formation';
 import type { PlayerSetup } from '../domain/models/TeamSetup';
 import { RoleLabels } from '../domain/models/Types';
 import { overall, teamOverall } from '../domain/rules/Overall';
 import { tr } from '../i18n/Language';
 import { colourChips } from './ColourChips';
 import { button, el } from './dom';
+import { FORMATION, FormationPicker } from './FormationPicker';
 import { cardFace } from './PlayerCard';
 import { portraitImg } from './Portrait';
 import { btn, header, kit, Screen } from './Screens';
@@ -422,12 +422,7 @@ export class RunScreen extends Screen {
         this.show(false);
       },
     }));
-    const shapes = el('div', 'seg rn-shapes');
-    for (const f of FormationList) {
-      const b = button(f.label, () => this.stay({ ...run, team: { ...run.team, formationId: f.id } }), '');
-      b.setAttribute('aria-pressed', String(f.id === run.team.formationId));
-      shapes.append(b);
-    }
+    const shapes = new FormationPicker(FORMATION, run.team.formationId, (formationId) => this.stay({ ...run, team: { ...run.team, formationId } })).root;
     board.append(el('p', 'rn-hint', this.moving === null ? tr('두 명을 눌러 교체', 'Press two to swap') : tr('누구와 바꿀까요?', 'Swap with whom?')), shapes);
 
     const spent = mustRest(run);

@@ -5,6 +5,7 @@ import type { MatchPhase, MatchSnapshot, PlayerSnapshot } from '../../domain/mod
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import { otherSide, type AttackDirection, type PlayerId, type TacticalPhase, type TeamSide } from '../../domain/models/Types';
 import { findInterception, nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
+import { isInside } from '../../domain/models/Formation';
 import type { FormationSystem, MutablePoint, ShapeMode } from './FormationSystem';
 import { SpaceControl } from './SpaceControl';
 import { AttackPatterns, type PatternPass } from './AttackPatterns';
@@ -385,7 +386,7 @@ export class TeamTactics implements ITacticalBoard {
           // In the final third the pivot pins their last line, a step in front of the deepest
           // defender, but no deeper than the edge of the area (back to goal, a wall to play off).
           u = clamp(Math.max(u, lineU - 1.6), -L + 3, L - 6);
-        } else if (p.role === 'ALA_L' || p.role === 'ALA_R') {
+        } else if (this.isWide(p)) {
           const flank = p.role === 'ALA_L' ? -1 : 1;
           if (this.atFarPost(p, s, dir)) {
             // Ball deep on the other flank (a crossing position): attack the far post.
@@ -402,9 +403,14 @@ export class TeamTactics implements ITacticalBoard {
     }
   }
 
+  /** An ala who plays on his wing (some formations bring one of them inside). */
+  private isWide(p: PlayerSnapshot): boolean {
+    return (p.role === 'ALA_L' || p.role === 'ALA_R') && !isInside(this.shape.slotFor(p.role));
+  }
+
   /** The ala on the side away from a ball deep on the other flank: his place is the far post. */
   private atFarPost(p: PlayerSnapshot, s: MatchSnapshot, dir: AttackDirection): boolean {
-    if (this._phase !== 'finalThird' || (p.role !== 'ALA_L' && p.role !== 'ALA_R')) return false;
+    if (this._phase !== 'finalThird' || !this.isWide(p)) return false;
     const flank = p.role === 'ALA_L' ? -1 : 1;
     const ballV = s.ball.z * dir;
     return this.shape.slotFor(p.role).attack.x > 0 && s.ball.x * dir > this.pitch.halfLength - 7 &&
@@ -618,11 +624,20 @@ export class TeamTactics implements ITacticalBoard {
     const carrier = poss.ownerId !== null ? s.players[poss.ownerId] : undefined;
     const ownGoalX = -dir * this.pitch.halfLength;
     const L = this.pitch.halfLength;
-    const outfield = mine.filter((p) => !p.isGoalkeeper);
     const phase = this._phase;
     const style = this.shape.formation.style;
+    let outfield = mine.filter((p) => !p.isGoalkeeper);
+    // The outlet stays up the pitch once the ball is past him, as long as three others defend.
+    const waiting = style.outlet && phase !== 'counterPress' && outfield.length === 4
+      ? outfield.find((p) => p.role === 'PIV' && !p.isHumanControlled && s.ball.x * dir < p.x * dir) : undefined;
+    if (waiting) {
+      outfield = outfield.filter((p) => p !== waiting);
+      this.markOf.delete(waiting.id);
+      this.shape.anchor('PIV', 'defend', dir, s.ball.x, s.ball.z, this.point);
+      this.write(waiting.id, 'hold', this.point.x, this.point.z, false, null);
+    }
     // In an organised defence the presser only engages once the ball crosses the block's line.
-    const pressLineU = style.block === 'high' ? Infinity : style.block === 'mid' ? L * 0.35 : -L * 0.02;
+    const pressLineU = style.block === 'high' ? Infinity : style.block === 'mid' ? L * 0.35 : L * 0.27;
     const ballU = (carrier ? carrier.x : s.ball.x) * dir;
     const engage = phase !== 'organisedDefence' || ballU < pressLineU;
 
