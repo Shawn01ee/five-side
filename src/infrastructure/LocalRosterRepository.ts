@@ -1,7 +1,7 @@
 import type { TeamSetup } from '../domain/models/TeamSetup';
 import type { TeamSide } from '../domain/models/Types';
 import { isUntouchedRetiredTeam } from '../domain/rules/RetiredTeams';
-import { repairTeam } from '../domain/rules/RosterRules';
+import { repairTeam, rerated } from '../domain/rules/RosterRules';
 
 export type Rosters = Readonly<Record<TeamSide, TeamSetup>>;
 
@@ -25,8 +25,10 @@ export interface KeyValueStore {
   setItem(key: string, value: string): void;
 }
 
-const KEY = 'five-side.rosters';
-const VERSION = 1;
+/** Teams saved before the ratings were spread out stay under the old name, on the old scale. */
+const OLD_KEY = 'five-side.rosters';
+const KEY = 'five-side.rosters-2';
+const VERSION = 2;
 
 /**
  * Versioned rosters in LocalStorage. Loading never throws: unreadable JSON, an unknown
@@ -40,8 +42,13 @@ export class LocalRosterRepository implements IRosterRepository {
 
   load(): RosterLoad {
     let text: string | null = null;
+    let old = false;
     try {
       text = this.store?.getItem(KEY) ?? null;
+      if (text === null) {
+        text = this.store?.getItem(OLD_KEY) ?? null;
+        old = true;
+      }
     } catch {
       return { rosters: this.defaults, recovered: true };
     }
@@ -52,12 +59,12 @@ export class LocalRosterRepository implements IRosterRepository {
     } catch {
       return { rosters: this.defaults, recovered: true };
     }
-    if (typeof data !== 'object' || data === null || (data as { version?: unknown }).version !== VERSION) {
+    if (typeof data !== 'object' || data === null || (data as { version?: unknown }).version !== (old ? 1 : VERSION)) {
       return { rosters: this.defaults, recovered: true };
     }
     const teams = (data as { teams?: Record<string, unknown> }).teams ?? {};
-    const home = repairTeam(teams.home, this.defaults.home);
-    const away = repairTeam(teams.away, this.defaults.away);
+    const home = repairTeam(old ? rerated(teams.home) : teams.home, this.defaults.home);
+    const away = repairTeam(old ? rerated(teams.away) : teams.away, this.defaults.away);
     // A dissolved example team nobody edited gives way to today's default team.
     const current = (side: TeamSide, team: TeamSetup): TeamSetup => (isUntouchedRetiredTeam(team) ? this.defaults[side] : team);
     return { rosters: { home: current('home', home.team), away: current('away', away.team) }, recovered: home.repaired || away.repaired };

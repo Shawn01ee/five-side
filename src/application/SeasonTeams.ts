@@ -47,11 +47,27 @@ const K = (ko: string, en: string, number: number, nation: string, [ref, han, po
   player: player(tr(ko, en), tr(ko, en), number, 'GK', 'goalkeeper', { height: h / 100, skin, hair, hairColor, edge: { ref, han, pos, pas } }),
 });
 
+/** The greatest, each in his best season: a step above everybody else. Nobody is a legend twice. */
+export const LEGENDS: ReadonlySet<string> = new Set([
+  'ITA06-1', 'ESP10-1', 'GER14-1', // keepers
+  'MLD07-3', 'ITA06-5', 'RML15-4',
+  'BSD15-10', 'BSD06-10', 'RML15-7', 'FRA98-10', 'MLD07-22', 'ESP10-6', 'ESP10-8',
+  'BRA02-9', 'ASN04-14',
+]);
+/** What a legend has on top of his ratings, and where even he stops: the rest is for team colours and training. */
+const LEGEND = { points: 4, max: 97 } as const;
+const withLegend = (p: PlayerSetup): PlayerSetup => {
+  if (!LEGENDS.has(p.origin ?? '')) return p;
+  const attributes = { ...p.attributes } as Record<keyof PlayerSetup['attributes'], number>;
+  for (const k of p.role === 'GK' ? (['ref', 'han', 'pos'] as const) : (['pac', 'sho', 'pas', 'dri', 'def'] as const)) attributes[k] = Math.min(LEGEND.max, attributes[k] + LEGEND.points);
+  return { ...p, attributes };
+};
+
 const T = (id: string, season: string, ko: string, en: string, [primary, secondary, shorts, socks, keeper]: readonly [number, number, number, number, number], formationId: string, cards: readonly Card[]): SeasonTeam => ({
   id,
   colour: id.slice(0, 3),
   season,
-  team: { name: tr(ko, en), abbreviation: id.slice(0, 3), kit: { primary, secondary, shorts, socks, goalkeeperPrimary: keeper, goalkeeperSecondary: 0x1c1d22 }, formationId, players: cards.map((c) => ({ ...c.player, origin: `${id}-${c.player.shirtNumber}` })) },
+  team: { name: tr(ko, en), abbreviation: id.slice(0, 3), kit: { primary, secondary, shorts, socks, goalkeeperPrimary: keeper, goalkeeperSecondary: 0x1c1d22 }, formationId, players: cards.map((c) => withLegend({ ...c.player, origin: `${id}-${c.player.shirtNumber}` })) },
   nations: cards.map((c) => c.nation),
 });
 

@@ -1,14 +1,14 @@
 import { growthOf, LocalTeam, makesWay, nextMatch, nextSeason, rungAt, seasonOver, seasonRecord, setFocus, sign, signingFrom, standings, startCareer, type Career } from '../application/Career';
-import { Focuses, focusesFor, sumOf, type AttributeKey, type FocusId } from '../application/Growth';
-import { PlayerPool, samePerson } from '../application/PlayerPool';
+import { Focuses, focusesFor, sumOf, type FocusId } from '../application/Growth';
+import { cardOf, PlayerPool, samePerson } from '../application/PlayerPool';
 import { ordinal, YOU } from '../application/Season';
 import { TeamCatalogue } from '../application/ClubRosters';
 import { Difficulty } from '../config/DifficultyConfig';
 import type { TeamSetup } from '../domain/models/TeamSetup';
-import { ROLE_NAMES } from '../domain/rules/RosterRules';
 import { tr } from '../i18n/Language';
 import { el, hex } from './dom';
 import { LineupPicker } from './LineupPicker';
+import { cardFace } from './PlayerCard';
 import { playerCard } from './PlayerPicker';
 import { portraitImg } from './Portrait';
 import { Screen, btn, header, kit } from './Screens';
@@ -23,8 +23,6 @@ export interface CareerContext {
   readonly onBack: () => void;
 }
 
-const OUTFIELD: readonly AttributeKey[] = ['pac', 'sho', 'pas', 'dri', 'def', 'sta'];
-const KEEPER: readonly AttributeKey[] = ['ref', 'han', 'pos', 'pas', 'rea', 'sta'];
 
 /** The career: seasons in a league, a line-up and training between matches, a signing after a win. */
 export class CareerScreen extends Screen {
@@ -158,23 +156,14 @@ export class CareerScreen extends Screen {
     const panel = el('section', 'ca-training panel');
     panel.append(
       el('h3', '', tr('훈련과 성장', 'TRAINING')),
-      el('p', 'ca-hint', tr('경기를 잘할수록 많이 자랍니다. 절반은 고른 훈련으로, 절반은 경기에서 한 일로 오릅니다.', 'The better a player plays, the more he gains: half in the training you pick, half in what he did in the match.')),
+      el('p', 'ca-hint', tr('잘 뛸수록 많이 자랍니다.', 'The better he plays, the more he grows.')),
     );
+    const cards = el('div', 'ca-cards');
     for (const p of career.team.players) {
       const growth = growthOf(career, p);
       const gains = career.lastGains[p.shirtNumber] ?? {};
       const row = el('div', 'ca-grow');
-      const who = el('div', 'ca-who');
       const total = sumOf(growth.gained);
-      who.append(el('b', '', p.nickname || p.name), el('small', '', `${ROLE_NAMES[p.role]}${total > 0 ? tr(` · 성장 +${total}`, ` · grown +${total}`) : ''}`));
-      const stats = el('div', 'pp-stats');
-      for (const key of p.role === 'GK' ? KEEPER : OUTFIELD) {
-        const up = gains[key] ?? 0;
-        const stat = el('span', up > 0 ? 'up' : '');
-        stat.append(el('small', '', key.toUpperCase()), el('b', '', String(p.attributes[key])));
-        if (up > 0) stat.append(el('em', '', `+${up}`));
-        stats.append(stat);
-      }
       const select = el('select');
       select.setAttribute('aria-label', tr(`${p.name} 훈련`, `${p.name}: training`));
       for (const f of focusesFor(p)) select.append(new Option(Focuses[f].name, f));
@@ -184,9 +173,10 @@ export class CareerScreen extends Screen {
         this.keepLineup();
         this.save(setFocus(this.ctx.load()!, p.shirtNumber, select.value as FocusId));
       });
-      row.append(portraitImg(career.team, p), who, stats, select);
-      panel.append(row);
+      row.append(cardFace({ club: cardOf(p)?.club ?? career.team, season: cardOf(p)?.season ?? null, player: p }, { gains }), el('small', 'ca-total', total > 0 ? tr(`성장 +${total}`, `Grown +${total}`) : ''), select);
+      cards.append(row);
     }
+    panel.append(cards);
     return panel;
   }
 
@@ -256,12 +246,12 @@ export class CareerScreen extends Screen {
 
   private signing(career: Career): HTMLElement[] {
     const club = signingFrom(career)!;
-    const intro = el('p', 'ca-intro', tr(`${club.name} 격파! 선수 한 명을 데려오세요. 같은 포지션의 우리 선수가 팀을 떠나고, 그동안 키운 능력치도 함께 떠납니다.`, `${club.name} beaten! Sign one of their players. Your player in the same position leaves the team, with everything he has gained.`));
+    const intro = el('p', 'ca-intro', tr(`${club.name} 격파! 한 명을 데려오세요. 점선은 대신 떠나는 우리 선수입니다.`, `${club.name} beaten! Sign one of them. The dashed line is the player who leaves for him.`));
     const list = el('div', 'pp-list ca-signings');
     for (const choice of PlayerPool.filter((p) => p.from === club.abbreviation)) {
       const leaving = career.team.players[makesWay(career, choice.player)]!;
       const mine = career.team.players.some((p) => samePerson(p, choice.player));
-      const card = playerCard(choice, leaving, mine ? tr('이미 우리 팀', 'Already in your team') : tr(`${ROLE_NAMES[choice.player.role]} · 나가는 선수 ${leaving.name}`, `${ROLE_NAMES[choice.player.role]} · replaces ${leaving.name}`), () => {
+      const card = playerCard(choice, leaving, mine ? tr('이미 우리 팀', 'Already in your team') : tr(`↔ ${leaving.name}`, `↔ ${leaving.name}`), () => {
         this.save(sign(this.ctx.load()!, choice));
         this.root.scrollTop = 0;
         this.render();

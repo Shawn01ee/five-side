@@ -1,10 +1,11 @@
 import { DIFFICULTY_ORDER, type DifficultyId } from '../config/DifficultyConfig';
 import type { Weather } from '../config/WeatherConfig';
 import { SeededRandom } from '../domain/math/SeededRandom';
-import type { AttributeValues } from '../domain/models/PlayerAttributes';
+import { ability01, type AttributeValues } from '../domain/models/PlayerAttributes';
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
 import { PERK_NAMES, type PerkId } from '../domain/rules/Perks';
-import { kitsClash, repairTeam, signPlayer } from '../domain/rules/RosterRules';
+import { teamOverall } from '../domain/rules/Overall';
+import { kitsClash, repairTeam, rerated, signPlayer } from '../domain/rules/RosterRules';
 import { tr } from '../i18n/Language';
 import { TeamCatalogue } from './ClubRosters';
 import { changeStrip } from './Career';
@@ -13,6 +14,7 @@ import { cardOf, PlayerPool, samePerson, StreetPool, type PoolPlayer } from './P
 import { SeasonTeams } from './SeasonTeams';
 import type { PayRules } from './StyleJudge';
 import { teamColours, withColours } from './TeamColour';
+import { tierOf, type Tier } from './Tiers';
 
 /**
  * A run: five players drawn at the start, three hearts, and opponents who get harder and harder.
@@ -30,32 +32,32 @@ export type CoinRelicId = 'pairs' | 'passbook' | 'goldenBall' | 'piggyBank' | 's
 export type RelicId = 'scarf' | 'gloves' | 'boots' | 'umbrella' | 'armband' | 'coin' | 'lunchbox' | 'underdog' | 'shinpads' | 'notebook' | PlayRelicId | CoinRelicId;
 
 export const Relics: Readonly<Record<RelicId, { readonly name: string; readonly text: string }>> = {
-  scarf: { name: tr('서포터 머플러', 'Supporter scarf'), text: tr('켜진 팀컬러가 한 명 더 있는 것처럼 계산됩니다.', 'Every active team colour counts one more player.') },
-  gloves: { name: tr('황금 장갑', 'Golden gloves'), text: tr('골키퍼의 REF, HAN, POS +8', 'Your keeper: REF, HAN, POS +8') },
-  boots: { name: tr('번개 축구화', 'Lightning boots'), text: tr('전원 PAC +6', 'Everybody: PAC +6') },
-  umbrella: { name: tr('노란 장화', 'Yellow wellies'), text: tr('비 오는 경기에서 전원 주요 능력치 +6', 'In the rain, everybody: main ratings +6') },
-  armband: { name: tr('주장 완장', "Captain's armband"), text: tr('주장의 주요 능력치 +8', 'Your captain: main ratings +8') },
-  coin: { name: tr('행운의 동전', 'Lucky coin'), text: tr('상점마다 첫 다시 뽑기가 무료입니다.', 'The first restock in every shop is free.') },
-  lunchbox: { name: tr('엄마 도시락', "Mum's lunchbox"), text: tr('전원 STA +10, REA +4', 'Everybody: STA +10, REA +4') },
-  underdog: { name: tr('언더독 정신', 'Underdog spirit'), text: tr('하트가 하나 남으면 전원 주요 능력치 +7', 'With one heart left, everybody: main ratings +7') },
-  shinpads: { name: tr('강철 정강이받이', 'Iron shin pads'), text: tr('전원 DEF +6', 'Everybody: DEF +6') },
-  notebook: { name: tr('전술 노트', 'Tactics notebook'), text: tr('전원 PAS +4, FTC +4', 'Everybody: PAS +4, FTC +4') },
-  oneTwo: { name: PERK_NAMES.oneTwo, text: tr('2대1에 성공하면 뛰어 들어간 선수가 3초 동안 빨라지고 슛이 정확해집니다.', 'Complete a one-two and the man who ran is faster and shoots truer for 3 seconds.') },
-  tikiTaka: { name: PERK_NAMES.tikiTaka, text: tr('패스 4번을 연속으로 이으면 5초 동안 팀 전체의 패스와 슛이 정확해집니다.', 'Four passes in a row and the whole team passes and shoots truer for 5 seconds.') },
-  comeback: { name: PERK_NAMES.comeback, text: tr('지고 있는 동안 팀 전체가 빨라지고 슛이 강해집니다.', 'While you are behind, the whole team is faster and shoots harder.') },
-  nonStop: { name: PERK_NAMES.nonStop, text: tr('공을 잡지 않고 바로 때리는 슛이 정확하고 강해집니다.', 'Shots struck first time are truer and harder.') },
-  hyena: { name: PERK_NAMES.hyena, text: tr('태클로 공을 뺏은 선수가 3초 동안 빨라지고 패스가 정확해집니다.', 'Win a tackle and that player is faster and passes truer for 3 seconds.') },
-  launchPad: { name: PERK_NAMES.launchPad, text: tr('골키퍼가 막아 내면 4초 동안 팀 전체가 빨라집니다. 역습 기회입니다.', 'After a save the whole team is faster for 4 seconds: time to counter.') },
-  lateHero: { name: PERK_NAMES.lateHero, text: tr('후반 마지막 40초와 연장전에 지치지 않고 슛이 정확해집니다.', 'In the last 40 seconds and in extra time nobody tires and shots are truer.') },
-  soloist: { name: PERK_NAMES.soloist, text: tr('개인기를 쓰면 2.5초 동안 공을 뺏기기 어렵고 조금 빨라집니다.', 'Do a trick and for 2.5 seconds you are hard to tackle and a little faster.') },
-  longShot: { name: PERK_NAMES.longShot, text: tr('골대에서 9m 넘게 떨어진 슛이 강하고 정확해집니다.', 'Shots from more than 9 metres out are harder and truer.') },
-  daredevil: { name: PERK_NAMES.daredevil, text: tr('모든 슛이 강하고 정확해지지만, 태클에 공을 더 잘 뺏깁니다.', 'Every shot is harder and truer, but tackles win the ball from you more often.') },
-  pairs: { name: tr('단짝 사진', 'Photo of two friends'), text: tr('2대1로 만든 골의 배수 +1 (×2 → ×3)', 'Goals from a one-two: multiplier +1 (×2 → ×3)') },
-  passbook: { name: tr('패스 적금', 'Pass savings book'), text: tr('골 정산에서 패스 하나당 +15 (10 → 25)', 'Every pass before a goal pays 15 more (10 → 25)') },
-  goldenBall: { name: tr('금빛 공', 'Golden ball'), text: tr('모든 골의 정산 ×1.3', 'Every goal pays ×1.3') },
-  piggyBank: { name: tr('돼지 저금통', 'Piggy bank'), text: tr('경기가 끝날 때 가진 코인의 15%를 이자로 받습니다 (최대 200).', 'After every match, 15% interest on your coins (200 at most).') },
-  sponsor: { name: tr('유니폼 스폰서', 'Shirt sponsor'), text: tr('이길 때마다 코인 +150', 'Every win pays 150 more') },
-  showman: { name: tr('쇼맨 선글라스', "Showman's shades"), text: tr('논스톱, 개인기, 공중전 골의 배수 +0.5', 'First-time, trick and aerial goals: multiplier +0.5') },
+  scarf: { name: tr('서포터 머플러', 'Supporter scarf'), text: tr('팀컬러 인원을 한 명 더 쳐 줌', 'Team colours count one more player') },
+  gloves: { name: tr('황금 장갑', 'Golden gloves'), text: tr('골키퍼 능력치 +11', 'Your keeper +11') },
+  boots: { name: tr('번개 축구화', 'Lightning boots'), text: tr('전원 PAC +9', 'Everybody: PAC +9') },
+  umbrella: { name: tr('노란 장화', 'Yellow wellies'), text: tr('비 오는 경기에서 전원 +9', 'In the rain, everybody +9') },
+  armband: { name: tr('주장 완장', "Captain's armband"), text: tr('주장 능력치 +11', 'Your captain +11') },
+  coin: { name: tr('행운의 동전', 'Lucky coin'), text: tr('상점마다 새 물건 1번 무료', 'One free restock in every shop') },
+  lunchbox: { name: tr('엄마 도시락', "Mum's lunchbox"), text: tr('전원 STA +14, REA +6', 'Everybody: STA +14, REA +6') },
+  underdog: { name: tr('언더독 정신', 'Underdog spirit'), text: tr('♥ 하나 남으면 전원 +10', 'Last ♥: everybody +10') },
+  shinpads: { name: tr('강철 정강이받이', 'Iron shin pads'), text: tr('전원 DEF +9', 'Everybody: DEF +9') },
+  notebook: { name: tr('전술 노트', 'Tactics notebook'), text: tr('전원 PAS +6, FTC +6', 'Everybody: PAS +6, FTC +6') },
+  oneTwo: { name: PERK_NAMES.oneTwo, text: tr('2대1 성공 → 3초간 속도·슛 ▲', 'One-two → 3 s of speed and shooting ▲') },
+  tikiTaka: { name: PERK_NAMES.tikiTaka, text: tr('패스 4번 연속 → 5초간 패스·슛 ▲', '4 passes in a row → 5 s of passing and shooting ▲') },
+  comeback: { name: PERK_NAMES.comeback, text: tr('지고 있으면 속도·슛 파워 ▲', 'While behind: speed and shot power ▲') },
+  nonStop: { name: PERK_NAMES.nonStop, text: tr('논스톱 슛 정확도·파워 ▲', 'First-time shots: accuracy and power ▲') },
+  hyena: { name: PERK_NAMES.hyena, text: tr('태클 성공 → 3초간 속도·패스 ▲', 'Win a tackle → 3 s of speed and passing ▲') },
+  launchPad: { name: PERK_NAMES.launchPad, text: tr('키퍼 선방 → 4초간 팀 전체 가속', 'A save → the whole team faster for 4 s') },
+  lateHero: { name: PERK_NAMES.lateHero, text: tr('마지막 40초·연장전에 안 지치고 슛 ▲', 'Last 40 s and extra time: no tiring, shooting ▲') },
+  soloist: { name: PERK_NAMES.soloist, text: tr('개인기 → 2.5초간 안 뺏기고 가속', 'A trick → 2.5 s faster and hard to tackle') },
+  longShot: { name: PERK_NAMES.longShot, text: tr('9m 밖 슛 정확도·파워 ▲', 'Shots from beyond 9 m: accuracy and power ▲') },
+  daredevil: { name: PERK_NAMES.daredevil, text: tr('모든 슛 ▲, 대신 공을 잘 뺏김', 'Every shot ▲, but you lose the ball more') },
+  pairs: { name: tr('단짝 사진', 'Photo of two friends'), text: tr('2대1 골 ×2 → ×3', 'One-two goals ×2 → ×3') },
+  passbook: { name: tr('패스 적금', 'Pass savings book'), text: tr('골 정산: 패스당 10 → 25', 'Goals: 10 → 25 per pass') },
+  goldenBall: { name: tr('금빛 공', 'Golden ball'), text: tr('모든 골 코인 ×1.3', 'Every goal pays ×1.3') },
+  piggyBank: { name: tr('돼지 저금통', 'Piggy bank'), text: tr('경기마다 이자 15% (최대 200)', '15% interest a match (200 at most)') },
+  sponsor: { name: tr('유니폼 스폰서', 'Shirt sponsor'), text: tr('이길 때마다 +150', '+150 for every win') },
+  showman: { name: tr('쇼맨 선글라스', "Showman's shades"), text: tr('논스톱·개인기·공중전 골 +0.5배', 'First-time, trick and aerial goals +0.5') },
 };
 export const COIN_RELICS: readonly CoinRelicId[] = ['pairs', 'passbook', 'goldenBall', 'piggyBank', 'sponsor', 'showman'];
 export const PLAY_RELICS: readonly PlayRelicId[] = ['oneTwo', 'tikiTaka', 'comeback', 'nonStop', 'hyena', 'launchPad', 'lateHero', 'soloist', 'longShot', 'daredevil'];
@@ -63,12 +65,12 @@ export const PLAY_RELICS: readonly PlayRelicId[] = ['oneTwo', 'tikiTaka', 'comeb
 export type BossTraitId = 'press' | 'passers' | 'cannons' | 'wall' | 'ambush' | 'drama';
 /** What each boss is known for, and a word on how to deal with it. */
 export const BossTraits: Readonly<Record<BossTraitId, { readonly name: string; readonly text: string; readonly tip: string; readonly perks: readonly PerkId[] }>> = {
-  press: { name: tr('질식 압박', 'Suffocating press'), text: tr('쉴 새 없이 달려들고 태클 성공률이 높습니다.', 'They never stop running at you, and win more tackles.'), tip: tr('끌지 말고 한두 번 만에 패스하세요.', 'Do not hold the ball: pass within a touch or two.'), perks: ['suffocate'] },
-  passers: { name: tr('패스 마스터', 'Pass masters'), text: tr('패스를 네 번 이으면 패스와 슛이 날카로워집니다.', 'After four passes in a row they pass and shoot sharply.'), tip: tr('패스가 쌓이기 전에 끊으세요. 공을 뺏으면 처음부터 다시 셉니다.', 'Break it up early: win the ball and their count starts again.'), perks: ['tikiTaka'] },
-  cannons: { name: tr('대포 군단', 'Cannon battery'), text: tr('먼 거리에서도 강하고 정확하게 때립니다.', 'They shoot hard and true from far out.'), tip: tr('공 가진 선수에게 붙어 슛 길을 막으세요.', 'Get close to the ball and block the way to goal.'), perks: ['longShot', 'nonStop'] },
-  wall: { name: tr('거미손 골키퍼', 'Spider-hands keeper'), text: tr('골키퍼 반응이 훨씬 빠르고, 막으면 바로 역습합니다.', 'Their keeper reacts far quicker, and a save starts a counter.'), tip: tr('골키퍼를 끌어낸 뒤 옆으로 내주세요.', 'Draw the keeper out, then square it.'), perks: ['ironHands', 'launchPad'] },
-  ambush: { name: tr('역습 사냥꾼', 'Counter hunters'), text: tr('공을 뺏는 순간 빨라집니다.', 'The moment they win the ball they are faster.'), tip: tr('공격할 때 한 명은 뒤에 남겨 두세요.', 'Keep a man back when you attack.'), perks: ['hyena', 'launchPad'] },
-  drama: { name: tr('극장 전문', 'Late-show experts'), text: tr('지고 있을 때와 마지막 40초에 강해집니다.', 'They get stronger when behind and in the last 40 seconds.'), tip: tr('한 골 차로 앞서도 방심하지 마세요.', 'A one-goal lead is not safe.'), perks: ['comeback', 'lateHero'] },
+  press: { name: tr('질식 압박', 'Suffocating press'), text: tr('끊임없이 달려들고 태클이 강함', 'They never stop running at you, and tackle well'), tip: tr('한두 번 만에 패스', 'Pass within a touch or two'), perks: ['suffocate'] },
+  passers: { name: tr('패스 마스터', 'Pass masters'), text: tr('패스 4번을 이으면 날카로워짐', 'After four passes they turn sharp'), tip: tr('패스가 쌓이기 전에 끊기', 'Break it up early'), perks: ['tikiTaka'] },
+  cannons: { name: tr('대포 군단', 'Cannon battery'), text: tr('멀리서도 강하고 정확한 슛', 'They shoot hard and true from far out'), tip: tr('공 가진 선수에게 바로 붙기', 'Get close to the ball'), perks: ['longShot', 'nonStop'] },
+  wall: { name: tr('거미손 골키퍼', 'Spider-hands keeper'), text: tr('키퍼 반응이 빠르고 선방 뒤 역습', 'A quick keeper, and saves start counters'), tip: tr('키퍼를 끌어낸 뒤 옆으로', 'Draw the keeper out, then square it'), perks: ['ironHands', 'launchPad'] },
+  ambush: { name: tr('역습 사냥꾼', 'Counter hunters'), text: tr('공을 뺏으면 빨라짐', 'Faster the moment they win the ball'), tip: tr('공격할 때 한 명은 뒤에', 'Keep a man back'), perks: ['hyena', 'launchPad'] },
+  drama: { name: tr('극장 전문', 'Late-show experts'), text: tr('지고 있거나 마지막 40초에 강해짐', 'Stronger when behind and in the last 40 s'), tip: tr('한 골 차에 방심 금지', 'A one-goal lead is not safe'), perks: ['comeback', 'lateHero'] },
 };
 const BOSS_IDS = Object.keys(BossTraits) as BossTraitId[];
 const RELIC_IDS = Object.keys(Relics) as RelicId[];
@@ -87,14 +89,14 @@ interface Plan {
 }
 /** The plan for one match: every one gives something and costs something, and one has to be chosen. */
 export const Plans: Readonly<Record<PlanId, Plan>> = {
-  press: { name: tr('전방 압박', 'High press'), good: tr('태클이 잘 들어가고 조금 빨라짐', 'More tackles won, a little faster'), bad: tr('체력 소모 +35%', 'Tires 35% more'), perks: ['suffocate'], tiring: 1.35 },
-  save: { name: tr('체력 안배', 'Save the legs'), good: tr('체력 소모 -45%', 'Tires 45% less'), bad: tr('전원 주요 능력치 -3', 'Everybody: main ratings -3'), tiring: 0.55 },
-  allIn: { name: tr('닥공', 'All-out attack'), good: tr('골 정산 ×1.4', 'Goals pay ×1.4'), bad: tr('상대 주요 능력치 +3', 'Opponent: main ratings +3'), pay: 1.4 },
-  lockUp: { name: tr('빗장 수비', 'Bolt the door'), good: tr('DEF +8, 골키퍼 +6', 'DEF +8, keeper +6'), bad: tr('골 정산 ×0.6', 'Goals pay ×0.6'), pay: 0.6 },
-  passing: { name: tr('패스 축제', 'Passing party'), good: tr('패스 4번을 이으면 패스와 슛이 정확해짐', 'Four passes in a row: truer passes and shots'), bad: tr('전원 PAC -4', 'Everybody: PAC -4'), perks: ['tikiTaka'] },
-  waiting: { name: tr('역습 대기', 'Lie in wait'), good: tr('뺏거나 막은 직후 빨라짐', 'Faster right after a tackle or a save'), bad: tr('전원 PAS -5', 'Everybody: PAS -5'), perks: ['hyena', 'launchPad'] },
-  star: { name: tr('에이스 몰빵', 'Give it to the star'), good: tr('주장 주요 능력치 +10', 'Captain: main ratings +10'), bad: tr('주장 체력 소모 +60%, 나머지 -2', 'Captain tires 60% more, the others -2') },
-  wager: { name: tr('저녁 내기', 'Dinner bet'), good: tr('이기면 코인 +300', 'Win: 300 more coins'), bad: tr('지면 가진 코인의 절반을 잃음', 'Lose: half of your coins gone') },
+  press: { name: tr('전방 압박', 'High press'), good: tr('태클 ▲ 속도 ▲', 'Tackling ▲ speed ▲'), bad: tr('체력 소모 +35%', 'Tires 35% more'), perks: ['suffocate'], tiring: 1.35 },
+  save: { name: tr('체력 안배', 'Save the legs'), good: tr('체력 소모 -45%', 'Tires 45% less'), bad: tr('전원 -4', 'Everybody -4'), tiring: 0.55 },
+  allIn: { name: tr('닥공', 'All-out attack'), good: tr('골 코인 ×1.4', 'Goals pay ×1.4'), bad: tr('상대 +5', 'Opponent +5'), pay: 1.4 },
+  lockUp: { name: tr('빗장 수비', 'Bolt the door'), good: tr('DEF +12, 키퍼 +9', 'DEF +12, keeper +9'), bad: tr('골 코인 ×0.6', 'Goals pay ×0.6'), pay: 0.6 },
+  passing: { name: tr('패스 축제', 'Passing party'), good: tr('패스 4번 → 패스·슛 ▲', '4 passes → passing and shooting ▲'), bad: tr('전원 PAC -6', 'Everybody: PAC -6'), perks: ['tikiTaka'] },
+  waiting: { name: tr('역습 대기', 'Lie in wait'), good: tr('뺏거나 막으면 바로 가속', 'Faster after a tackle or a save'), bad: tr('전원 PAS -7', 'Everybody: PAS -7'), perks: ['hyena', 'launchPad'] },
+  star: { name: tr('에이스 몰빵', 'Give it to the star'), good: tr('주장 +14', 'Captain +14'), bad: tr('주장 체력 소모 +60%, 나머지 -3', 'Captain tires 60% more, others -3') },
+  wager: { name: tr('저녁 내기', 'Dinner bet'), good: tr('이기면 +300코인', 'Win: +300 coins'), bad: tr('지면 코인 절반', 'Lose: half your coins') },
 };
 const PLAN_IDS = Object.keys(Plans) as PlanId[];
 
@@ -107,14 +109,12 @@ export const Condition = {
   /** One treatment in the shop. */
   physio: 45,
   /** Below this he is tired: this much less on the main ratings for every point. */
-  tired: 60, perPoint: 0.22,
+  tired: 60, perPoint: 0.3,
   /** Below this he cannot start, as long as somebody else can. */
   spent: 15,
 } as const;
 /** Players you may have besides the five on the pitch. */
 export const BENCH = 3;
-
-export type Tier = 'bronze' | 'silver' | 'gold';
 
 export type Offer =
   | { readonly kind: 'card'; readonly origin: string }
@@ -129,6 +129,9 @@ export interface Ware {
   readonly price: number;
   readonly sold: boolean;
 }
+
+/** What a win pays against this opponent. */
+export const winPay = (o: Opponent): number => (o.boss ? Prices.bossWin : o.elite ? Prices.eliteWin : Prices.win);
 
 /** What the last match paid. */
 export interface Payslip {
@@ -200,34 +203,16 @@ export const STAGES: ReadonlyArray<{ readonly difficulty: DifficultyId; readonly
 export const HEARTS = 3;
 const MAIN: readonly Key[] = ['pac', 'sho', 'pas', 'dri', 'def'];
 const KEEPER: readonly Key[] = ['ref', 'han', 'pos'];
-const BOSS_BONUS = 4;
+const BOSS_BONUS = 7;
 /** What an upgrade adds to the main ratings, and what each one costs. */
-export const UPGRADE = { points: 4, prices: [340, 540, 800] } as const;
+export const UPGRADE = { points: 6, prices: [340, 540, 800] } as const;
 export const Prices = {
-  bronze: 260, silver: 420, gold: 680, statRelic: 340, coinRelic: 380, playRelic: 420, heart: 650,
+  bronze: 260, silver: 420, gold: 680, legend: 1100, statRelic: 340, coinRelic: 380, playRelic: 420, heart: 650,
   physio: 200, restock: 80, win: 150, eliteWin: 250, bossWin: 350, cleanSheet: 80,
 } as const;
 
 const mainKeys = (p: PlayerSetup): readonly Key[] => (p.role === 'GK' ? KEEPER : MAIN);
 
-/** One number for how good a card is at his own job. */
-export const cardRating = (p: PlayerSetup): number => {
-  const a = p.attributes;
-  const v =
-    p.role === 'GK' ? (a.ref + a.han + a.pos) / 3
-    : p.role === 'FIX' ? a.def * 0.55 + a.pac * 0.15 + a.pas * 0.2 + a.dri * 0.1
-    : p.role === 'PIV' ? a.sho * 0.45 + a.pac * 0.2 + a.dri * 0.2 + a.pas * 0.15
-    : a.dri * 0.3 + a.pas * 0.3 + a.pac * 0.2 + a.sho * 0.2;
-  return Math.round(v);
-};
-
-const tiers = new Map<string, Tier>();
-for (const role of ['GK', 'FIX', 'ALA', 'PIV']) {
-  // Within a position: the best quarter is gold, the next two fifths silver.
-  const cards = PlayerPool.filter((c) => c.player.role.startsWith(role)).sort((a, b) => cardRating(b.player) - cardRating(a.player));
-  cards.forEach((c, i) => tiers.set(c.player.origin!, i < cards.length * 0.25 ? 'gold' : i < cards.length * 0.65 ? 'silver' : 'bronze'));
-}
-export const tierOf = (origin: string): Tier => tiers.get(origin) ?? 'bronze';
 export const cardByOrigin = (origin: string): PoolPlayer => PlayerPool.find((c) => c.player.origin === origin)!;
 
 /** Every side that can be met: the clubs and the season teams. */
@@ -249,7 +234,7 @@ const drawCards = (rng: SeededRandom, team: { readonly players: readonly PlayerS
   for (let i = 0; i < count; i++) {
     const free = PlayerPool.filter((c) => !(outfield && c.player.role === 'GK') && !team.players.some((p) => samePerson(p, c.player)) && !out.some((o) => samePerson(o.player, c.player)));
     const roll = rng.next();
-    const tier: Tier = roll < chances.gold ? 'gold' : roll < chances.gold + chances.silver ? 'silver' : 'bronze';
+    const tier: Tier = roll < chances.legend ? 'legend' : roll < chances.legend + chances.gold ? 'gold' : roll < chances.legend + chances.gold + chances.silver ? 'silver' : 'bronze';
     const ofTier = free.filter((c) => tierOf(c.player.origin!) === tier);
     const friends = linked && i === 0 ? ofTier.filter((c) => (c.colour && clubs.has(c.colour)) || (c.nation && nations.has(c.nation))) : [];
     out.push(pickOne(rng, friends.length > 0 ? friends : ofTier));
@@ -259,8 +244,8 @@ const drawCards = (rng: SeededRandom, team: { readonly players: readonly PlayerS
 
 const REELS: ReadonlyArray<'GK' | 'FIX' | 'ALA_L' | 'ALA_R' | 'PIV'> = ['GK', 'FIX', 'ALA_L', 'ALA_R', 'PIV'];
 export const SPINS = 2;
-/** What a reel can stop on: mostly the neighbourhood, now and then a real card. */
-const REEL_LUCK = { silver: 0.04, bronze: 0.16 } as const;
+/** What a reel can stop on: the neighbourhood, and now and then a bronze card. The big names come later, in the shop. */
+const REEL_LUCK = 0.12;
 
 /** One player for each reel that is not held. */
 const spin = (rng: SeededRandom, team: TeamSetup, held: ReadonlySet<number>, again: boolean): TeamSetup => {
@@ -269,7 +254,7 @@ const spin = (rng: SeededRandom, team: TeamSetup, held: ReadonlySet<number>, aga
     if (held.has(i)) return;
     const others = players.filter((_, j) => j !== i);
     const roll = rng.next();
-    const tier = roll < REEL_LUCK.silver ? 'silver' : roll < REEL_LUCK.silver + REEL_LUCK.bronze ? 'bronze' : null;
+    const tier = roll < REEL_LUCK ? 'bronze' : null;
     const from = tier ? PlayerPool.filter((c) => c.player.role === role && tierOf(c.player.origin!) === tier) : StreetPool.filter((c) => c.player.role === role);
     // On another spin somebody new, and nobody twice.
     const drawn = pickOne(rng, from.filter((c) => !(again && samePerson(c.player, players[i]!)) && !others.some((p) => samePerson(p, c.player)))).player;
@@ -277,6 +262,9 @@ const spin = (rng: SeededRandom, team: TeamSetup, held: ReadonlySet<number>, aga
   });
   return { ...team, players };
 };
+
+/** Your captain is a step above the neighbourhood, no more. */
+const CAPTAINS = { legend: 0, gold: 0, silver: 0.25, bronze: 1 } as const;
 
 /** Pull the lever: every reel turns. */
 export const newRun = (seed: number): Run => {
@@ -293,16 +281,32 @@ export const respin = (run: Run, held: ReadonlySet<number>): Run =>
 
 /** Happy with the five: on to the captain. */
 export const keepFive = (run: Run): Run =>
-  run.phase !== 'draw' ? run : { ...run, draws: run.draws + 1, phase: 'captain', offers: drawCards(rngOf(run), run.team, { gold: 0.15, silver: 0.85, bronze: 0 }, 3, false, true) };
+  run.phase !== 'draw' ? run : { ...run, draws: run.draws + 1, phase: 'captain', offers: drawCards(rngOf(run), run.team, CAPTAINS, 3, false, true) };
+
+/** Every side from the weakest to the strongest, as it takes the pitch. */
+const LADDER = [...SIDES].map((id): [string, number] => [id, teamOverall(withColours(sideOf(id).team))]).sort((a, b) => a[1] - b[1]).map(([id]) => id);
+/** Opponents are drawn from this many neighbours on that ladder, further up with every stage. */
+const REACH = 12;
+/** What the ratings of the first opponents lack (bosses get theirs back with BOSS_BONUS): a run starts among equals. */
+const EASED: readonly number[] = [15, 12, 13, 8, 12, 6, 1];
+const ELITE_EASED = 4;
+const easedAt = (stage: number, elite: boolean): number => {
+  const points = EASED[stage] ?? 0;
+  return elite && points > 0 ? Math.max(0, points - ELITE_EASED) : points;
+};
 
 /** Two opponents nobody has met this run. The second is a level harder and pays better. */
 const drawRoute = (run: Run): Run => {
   const rng = rngOf(run);
   // Far into an endless run everybody has been met: then they come again.
   const unmet = SIDES.filter((id) => !run.met.includes(id));
-  const fresh = unmet.length >= 6 ? unmet : SIDES.filter((id) => !run.met.slice(-6).includes(id));
-  const first = pickOne(rng, fresh);
-  const second = pickOne(rng, fresh.filter((id) => id.slice(0, 3) !== first.slice(0, 3)));
+  const open = unmet.length >= 6 ? unmet : SIDES.filter((id) => !run.met.slice(-6).includes(id));
+  const from = Math.round((Math.min(1, run.stage / (STAGES.length - 1))) * (LADDER.length - REACH));
+  const near = open.filter((id) => LADDER.indexOf(id) >= from && LADDER.indexOf(id) < from + REACH);
+  const fresh = near.some((a) => near.some((b) => a.slice(0, 3) !== b.slice(0, 3))) ? near : open;
+  const one = pickOne(rng, fresh);
+  const other = pickOne(rng, fresh.filter((id) => id.slice(0, 3) !== one.slice(0, 3)));
+  const [first, second] = LADDER.indexOf(one) <= LADDER.indexOf(other) ? [one, other] : [other, one];
   const plans: PlanId[] = [];
   while (plans.length < 3) plans.push(pickOne(rng, PLAN_IDS.filter((id) => !plans.includes(id))));
   return { ...run, draws: run.draws + 1, phase: 'route', offers: [], shelf: [], restocked: 0, route: [first, second], plans, plan: null };
@@ -365,6 +369,8 @@ export interface Opponent {
   /** What a boss is known for; in an endless run everybody has something, later two things. */
   readonly traits: readonly BossTraitId[];
   readonly elite: boolean;
+  /** Points his players lack on their main ratings, early in a run. */
+  readonly eased: number;
   readonly session: 'day' | 'night';
   readonly weather: Weather;
 }
@@ -397,7 +403,7 @@ export const opponentAt = (run: Run, index: number): Opponent => {
   const level = Math.min(DIFFICULTY_ORDER.length - 1, DIFFICULTY_ORDER.indexOf(stage.difficulty) + (elite ? 1 : 0));
   const rng = new SeededRandom((run.seed ^ Math.imul(run.draws * 2 + index + 1, 0x85ebca6b)) >>> 0);
   return {
-    id, season, elite, boss: stage.boss, traits: traitsAt(run, index), difficulty: DIFFICULTY_ORDER[level]!,
+    id, season, elite, eased: easedAt(run.stage, elite), boss: stage.boss, traits: traitsAt(run, index), difficulty: DIFFICULTY_ORDER[level]!,
     team: kitsClash(team, run.team) ? changeStrip(team, run.team) : team,
     session: rng.next() < 0.5 ? 'day' : 'night',
     weather: rng.next() < 0.3 ? 'rain' : 'clear',
@@ -420,19 +426,19 @@ export const colourExtra = (run: Run): number => (run.relics.includes('scarf') ?
 export const runTeam = (run: Run, weather: Weather, plan: PlanId | null = run.plan): TeamSetup => {
   let team = withColours(run.team, colourExtra(run));
   const has = (id: RelicId): boolean => run.relics.includes(id);
-  if (has('gloves')) team = raise(team, (p) => (p.role === 'GK' ? all(KEEPER, 8) : {}));
-  if (has('boots')) team = raise(team, () => ({ pac: 6 }));
-  if (has('umbrella') && weather === 'rain') team = raise(team, (p) => all(mainKeys(p), 6));
-  if (has('armband')) team = raise(team, (p) => (p.shirtNumber === run.captain ? all(mainKeys(p), 8) : {}));
-  if (has('lunchbox')) team = raise(team, () => ({ sta: 10, rea: 4 }));
-  if (has('underdog') && run.hearts === 1) team = raise(team, (p) => all(mainKeys(p), 7));
-  if (has('shinpads')) team = raise(team, () => ({ def: 6 }));
-  if (has('notebook')) team = raise(team, () => ({ pas: 4, ftc: 4 }));
-  if (plan === 'save') team = raise(team, (p) => all(mainKeys(p), -3));
-  if (plan === 'lockUp') team = raise(team, (p) => (p.role === 'GK' ? all(KEEPER, 6) : { def: 8 }));
-  if (plan === 'passing') team = raise(team, () => ({ pac: -4 }));
-  if (plan === 'waiting') team = raise(team, () => ({ pas: -5 }));
-  if (plan === 'star') team = raise(team, (p) => all(mainKeys(p), p.shirtNumber === run.captain ? 10 : -2));
+  if (has('gloves')) team = raise(team, (p) => (p.role === 'GK' ? all(KEEPER, 11) : {}));
+  if (has('boots')) team = raise(team, () => ({ pac: 9 }));
+  if (has('umbrella') && weather === 'rain') team = raise(team, (p) => all(mainKeys(p), 9));
+  if (has('armband')) team = raise(team, (p) => (p.shirtNumber === run.captain ? all(mainKeys(p), 11) : {}));
+  if (has('lunchbox')) team = raise(team, () => ({ sta: 14, rea: 6 }));
+  if (has('underdog') && run.hearts === 1) team = raise(team, (p) => all(mainKeys(p), 10));
+  if (has('shinpads')) team = raise(team, () => ({ def: 9 }));
+  if (has('notebook')) team = raise(team, () => ({ pas: 6, ftc: 6 }));
+  if (plan === 'save') team = raise(team, (p) => all(mainKeys(p), -4));
+  if (plan === 'lockUp') team = raise(team, (p) => (p.role === 'GK' ? all(KEEPER, 9) : { def: 12 }));
+  if (plan === 'passing') team = raise(team, () => ({ pac: -6 }));
+  if (plan === 'waiting') team = raise(team, () => ({ pas: -7 }));
+  if (plan === 'star') team = raise(team, (p) => all(mainKeys(p), p.shirtNumber === run.captain ? 14 : -3));
   return raise(team, (p) => all(mainKeys(p), -tiredBy(conditionOf(run, p))));
 };
 
@@ -442,8 +448,8 @@ export const tiredBy = (condition: number): number => Math.round(Math.max(0, Con
 export const opponentTeam = (o: Opponent, plan: PlanId | null = null): TeamSetup => {
   const team = withColours(o.team);
   // The harder one of two at the top level is raised instead.
-  const extra = (o.boss ? BOSS_BONUS : 0) + (o.elite && o.difficulty === 'pro' ? 2 : 0) + (plan === 'allIn' ? 3 : 0);
-  return extra > 0 ? raise(team, (p) => all(mainKeys(p), extra)) : team;
+  const extra = (o.boss ? BOSS_BONUS : 0) + (o.elite && o.difficulty === 'pro' ? 3 : 0) + (plan === 'allIn' ? 5 : 0) - o.eased;
+  return extra !== 0 ? raise(team, (p) => all(mainKeys(p), extra)) : team;
 };
 
 /** The perks your relics bring into the match. */
@@ -475,7 +481,8 @@ const stock = (run: Run): Run => {
   const boss = run.stage > 0 && stageAt(run.stage - 1).boss;
   const luck = Math.min(1, run.stage / STAGES.length);
   const better = run.eliteWin || boss ? 0.15 : 0;
-  const chances = { gold: 0.08 + 0.32 * luck + better, silver: 0.47, bronze: Math.max(0, 0.45 - 0.32 * luck - better) };
+  // Bronze and silver at first; gold from the first boss on, legends from the second.
+  const chances = run.stage < 3 ? { legend: 0, gold: better / 3, silver: 0.25 + 0.4 * luck + better, bronze: 1 } : { legend: run.stage < 5 ? 0 : 0.06 + better / 2, gold: 0.1 + 0.25 * luck + better, silver: 0.45, bronze: 1 };
   const ware = (offer: Offer, price: number): Ware => ({ offer, price, sold: false });
   const cards = drawCards(rng, { players: squadOf(run) }, chances, 3, true).map((o) => ware(o, Prices[tierOf((o as { origin: string }).origin)]));
   const relics: Ware[] = [];
@@ -497,7 +504,7 @@ const after = (run: Run, work: readonly number[]): Record<string, number> => {
   const plan = run.plan ? (Plans[run.plan].tiring ?? 1) : 1;
   const out: Record<string, number> = {};
   run.team.players.forEach((p, i) => {
-    const legs = 1.35 - 0.7 * (p.attributes.sta / 99);
+    const legs = 1.35 - 0.7 * ability01(p.attributes.sta);
     const cost = p.role === 'GK' ? c.keeper : (c.match + c.running * Math.min(1.6, work[i] ?? 1)) * legs * (run.plan === 'star' && p.shirtNumber === run.captain ? 1.6 : 1);
     out[p.shirtNumber] = Math.max(0, Math.round(conditionOf(run, p) - cost * plan));
   });
@@ -662,7 +669,7 @@ const COINS_FOR_OLD = 500;
 /** Reads a stored run. Anything that does not add up means there is none. */
 export const readRun = (raw: unknown): Run | null => {
   if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2) || !isRecord(raw.team)) return null;
-  const { team: saved, repaired } = repairTeam(raw.team, LocalTeam);
+  const { team: saved, repaired } = repairTeam(raw.version === 1 ? rerated(raw.team) : raw.team, LocalTeam);
   if (repaired) return null;
   const team = { ...saved, players: saved.players.map(properName) };
   const strings = (v: unknown, known: readonly string[]): string[] => (Array.isArray(v) ? v.filter((x): x is string => known.includes(x as string)) : []);

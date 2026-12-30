@@ -99,11 +99,11 @@ export class Game {
   private readonly careerScreen: CareerScreen;
   private readonly runScreen: RunScreen;
   private readonly profileScreen: ProfileScreen;
-  private readonly careerSlot = new JsonSlot(browserStore(), 'five-side.career-seasons');
-  /** Where careers were kept before there were seasons. Read once, and left as it was. */
-  private readonly oldCareerSlot = new JsonSlot(browserStore(), 'five-side.career');
+  private readonly careerSlot = new JsonSlot(browserStore(), 'five-side.career-3');
+  /** Where careers were kept before the ratings were spread out, and before there were seasons. Read once, and left as they were. */
+  private readonly oldCareerSlots = [new JsonSlot(browserStore(), 'five-side.career-seasons'), new JsonSlot(browserStore(), 'five-side.career')];
   private readonly profileSlot = new JsonSlot(browserStore(), 'five-side.profile');
-  private career: Career | null = readCareer(this.careerSlot.read() ?? this.oldCareerSlot.read());
+  private career: Career | null = readCareer(this.careerSlot.read() ?? this.oldCareerSlots[0]!.read() ?? this.oldCareerSlots[1]!.read());
   private profile: Profile = readProfile(this.profileSlot.read());
   /** The match on the pitch is the career's next one. */
   private careerMatch = false;
@@ -216,7 +216,7 @@ export class Game {
       load: () => this.career,
       save: (career) => {
         this.career = career;
-        if (!career) this.oldCareerSlot.write(null); // given up: it must not come back
+        if (!career) for (const slot of this.oldCareerSlots) slot.write(null); // given up: it must not come back
         return this.careerSlot.write(career);
       },
       myTeam: () => this.teams.home,

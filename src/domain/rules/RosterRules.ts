@@ -1,6 +1,6 @@
 import type { TeamKit } from '../entities/Team';
 import { Formations } from '../models/Formation';
-import { PlayerAttributes, type AttributePresetId, type AttributeValues } from '../models/PlayerAttributes';
+import { PlayerAttributes, toRatings, type AttributePresetId, type AttributeValues } from '../models/PlayerAttributes';
 import type { PlayerSetup, TeamSetup } from '../models/TeamSetup';
 import type { PlayerRole } from '../models/Types';
 import { tr } from '../../i18n/Language';
@@ -196,6 +196,10 @@ const canonical = (v: unknown): string =>
   JSON.stringify(v, (_k, value: unknown) =>
     isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map((k) => [k, value[k]])) : value,
   );
+
+/** A team saved when ratings were still on the scale rosters are written on: the same team on today's scale. */
+export const rerated = (raw: unknown): unknown =>
+  isRecord(raw) && Array.isArray(raw.players) ? { ...raw, players: raw.players.map((p: unknown) => (isRecord(p) && isRecord(p.attributes) ? { ...p, attributes: toRatings(p.attributes) } : p)) } : raw;
 
 /** Ratings for a play style (keeps the goalkeeper ratings sensible for keepers). */
 export const presetAttributes = (style: AttributePresetId): AttributeValues => {

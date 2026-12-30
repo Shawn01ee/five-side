@@ -3,7 +3,7 @@ import { DefaultAwayTeam, DefaultHomeTeam } from '../src/application/DefaultRost
 import { cardOf, ClubPool, PlayerPool, samePerson, SeasonPool } from '../src/application/PlayerPool';
 import type { PlayerSetup, TeamSetup } from '../src/domain/models/TeamSetup';
 import { isRetiredTeam, isUntouchedRetiredTeam } from '../src/domain/rules/RetiredTeams';
-import { checkTeam, isSamePlayer, presetAttributes, repairTeam, signPlayer } from '../src/domain/rules/RosterRules';
+import { checkTeam, isSamePlayer, presetAttributes, repairTeam, rerated, signPlayer } from '../src/domain/rules/RosterRules';
 import { LocalRosterRepository, type KeyValueStore } from '../src/infrastructure/LocalRosterRepository';
 
 const defaults = { home: DefaultHomeTeam, away: DefaultAwayTeam };
@@ -14,8 +14,8 @@ const withPlayer = (team: TeamSetup, index: number, player: PlayerSetup): TeamSe
 });
 const memory = (stored: unknown): KeyValueStore & { text: string | null } => ({
   text: JSON.stringify(stored),
-  getItem() {
-    return this.text;
+  getItem(key) {
+    return key === 'five-side.rosters' ? this.text : null;
   },
   setItem(_key, value) {
     this.text = value;
@@ -66,8 +66,9 @@ describe('Signing a club player', () => {
 
   it('never shares ratings with the pool', () => {
     const signed = signPlayer(DefaultHomeTeam.players, 4, from('BSD-10'));
+    const before = from('BSD-10').attributes.sho;
     (signed.attributes as { sho: number }).sho = 1;
-    expect(from('BSD-10').attributes.sho).toBe(98);
+    expect(from('BSD-10').attributes.sho).toBe(before);
   });
 
   it('recognises a player already in the team, and not one who was renamed', () => {
@@ -130,7 +131,7 @@ describe('Dissolved example teams', () => {
       expect(isUntouchedRetiredTeam(home)).toBe(false);
       expect(isRetiredTeam(home)).toBe(true);
       const loaded = new LocalRosterRepository(memory({ version: 1, teams: { home, away: harbour } }), defaults).load();
-      expect(loaded.rosters.home).toEqual(home);
+      expect(loaded.rosters.home).toEqual(rerated(home));
       expect(loaded.rosters.away).toBe(DefaultAwayTeam);
     }
   });
