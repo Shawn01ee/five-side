@@ -18,6 +18,7 @@ import {
 } from '../domain/rules/RosterRules';
 import type { Rosters } from '../infrastructure/LocalRosterRepository';
 import { HAIR_COLORS, HAIR_STYLE_NAMES, SKIN_TONES } from '../rendering/views/PlayerLooks';
+import { colourChips } from './ColourChips';
 import { el, hex } from './dom';
 import { PlayerPicker } from './PlayerPicker';
 import { portrait } from './Portrait';
@@ -259,7 +260,7 @@ export class TeamEditor extends Screen {
 
   private playersPanel(team: DraftTeam): HTMLElement {
     const p = el('section', 'ed-players panel');
-    p.append(el('h3', '', 'PLAYERS'));
+    p.append(el('h3', '', 'PLAYERS'), colourChips(team.players as unknown as readonly PlayerSetup[]));
     const order = [...team.players].sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role));
     for (const player of order) {
       const index = team.players.indexOf(player);

@@ -35,10 +35,13 @@ import {
 } from '../presentation/Screens';
 import { TeamEditor } from '../presentation/TeamEditor';
 import { CareerScreen } from '../presentation/CareerScreen';
+import { RunScreen } from '../presentation/RunScreen';
 import { ProfileScreen } from '../presentation/ProfileScreen';
 import { JsonSlot } from '../infrastructure/JsonSlot';
 import { afterMatch, nextMatch, readCareer, seasonOver, yourPlace, type Career } from './Career';
 import { sumOf, type Showing } from './Growth';
+import { withColours } from './TeamColour';
+import { addRun, finishMatch, kickOff, opponentAt, opponentTeam, readRecord, readRun, runTeam, STAGES, type Run, type RunRecord } from './Run';
 import { ordinal } from './Season';
 import { addMatch, analyse, matchesPlayed, readProfile, type Profile } from './Profile';
 import { PlayTally } from './PlayTally';
@@ -48,7 +51,7 @@ import { createMatch, type MatchRuntime } from './MatchFactory';
 import type { TeamSide } from '../domain/models/Types';
 import { tr } from '../i18n/Language';
 
-type Mode = 'title' | 'menu' | 'setup' | 'career' | 'teams' | 'profile' | 'settings' | 'howto' | 'prologue' | 'playing' | 'replay' | 'paused' | 'results';
+type Mode = 'title' | 'menu' | 'setup' | 'run' | 'career' | 'teams' | 'profile' | 'settings' | 'howto' | 'prologue' | 'playing' | 'replay' | 'paused' | 'results';
 
 /** The same track moves from the front end to the prologue without restarting. */
 const MUSIC_LEVEL = { off: 0, menu: 0.42, story: 1, lesson: 0.6 } as const;
@@ -91,6 +94,7 @@ export class Game {
   private readonly setup: SetupScreen;
   private readonly editor: TeamEditor;
   private readonly careerScreen: CareerScreen;
+  private readonly runScreen: RunScreen;
   private readonly profileScreen: ProfileScreen;
   private readonly careerSlot = new JsonSlot(browserStore(), 'five-side.career-seasons');
   /** Where careers were kept before there were seasons. Read once, and left as it was. */
@@ -100,6 +104,14 @@ export class Game {
   private profile: Profile = readProfile(this.profileSlot.read());
   /** The match on the pitch is the career's next one. */
   private careerMatch = false;
+  private readonly runSlot = new JsonSlot(browserStore(), 'five-side.run');
+  private readonly runRecordSlot = new JsonSlot(browserStore(), 'five-side.run-record');
+  private run: Run | null = readRun(this.runSlot.read());
+  private runRecord: RunRecord = readRecord(this.runRecordSlot.read());
+  /** The teams of the last quick match as chosen, before their team colours: for a rematch. */
+  private quickTeams: Rosters | null = null;
+  /** The match on the pitch belongs to the run. */
+  private runMatch = false;
   /** How sharp the CPU is in the match on the pitch. */
   private matchDifficulty: DifficultyId = DEFAULT_DIFFICULTY;
   /** What the user does in the current match. */
@@ -171,6 +183,7 @@ export class Game {
       teams: () => this.teams,
       settingsSummary: () => this.settingsSummary(),
       careerSummary: () => this.careerSummary(),
+      runSummary: () => this.runSummary(),
       profileSummary: () => this.profileSummary(),
       choose: (id) => this.chooseMenu(id),
       back: () => this.go('title'),
@@ -186,6 +199,13 @@ export class Game {
       load: () => this.teams,
       save: (rosters) => this.saveTeams(rosters),
       defaults: () => this.deps.rosters.defaults,
+      onBack: () => this.go('menu'),
+    });
+    this.runScreen = new RunScreen(ui, {
+      load: () => this.run,
+      save: (run) => this.saveRun(run),
+      record: () => this.runRecord,
+      play: (index) => this.startRunMatch(index),
       onBack: () => this.go('menu'),
     });
     this.careerScreen = new CareerScreen(ui, {
@@ -214,7 +234,7 @@ export class Game {
     this.pauseMenu = new PauseMenu(ui, { onResume: () => this.resume(), onRestart: () => this.restart(), onQuit: () => this.toMenu() }, pauseSettings);
     // A rematch is a fresh match (new seed) with the same choices.
     this.results = new ResultsScreen(ui, {
-      onRematch: () => this.startMatch(this.choice, this.runtime.setups),
+      onRematch: () => this.startMatch(this.choice, this.quickTeams ?? this.teams),
       onMenu: () => this.toMenu(),
     });
 
@@ -252,12 +272,12 @@ export class Game {
   // ---------------------------------------------------------------------------
 
   private get frontScreens(): readonly Screen[] {
-    return [this.title, this.menu, this.setup, this.careerScreen, this.editor, this.profileScreen, this.settingsScreen, this.howto, this.prologue];
+    return [this.title, this.menu, this.setup, this.runScreen, this.careerScreen, this.editor, this.profileScreen, this.settingsScreen, this.howto, this.prologue];
   }
 
   /** The side the user plays in the match on the pitch. */
   private get humanSide(): TeamSide {
-    return this.careerMatch ? 'home' : this.choice.humanSide;
+    return this.careerMatch || this.runMatch ? 'home' : this.choice.humanSide;
   }
 
   private screenFor(mode: Mode): Screen | null {
@@ -268,6 +288,8 @@ export class Game {
         return this.menu;
       case 'setup':
         return this.setup;
+      case 'run':
+        return this.runScreen;
       case 'career':
         return this.careerScreen;
       case 'teams':
@@ -360,7 +382,7 @@ export class Game {
     const t = e.target;
     // Let the browser focus and activate individual formation and lineup controls.
     const activatingButton = t instanceof HTMLButtonElement && (e.code === 'Enter' || e.code === 'Space');
-    const hasControls = this.mode === 'setup' || this.mode === 'teams' || this.mode === 'career' || this.mode === 'profile';
+    const hasControls = this.mode === 'setup' || this.mode === 'teams' || this.mode === 'career' || this.mode === 'run' || this.mode === 'profile';
     if (hasControls && (e.code === 'Tab' || activatingButton)) {
       e.stopPropagation();
       return;
@@ -423,8 +445,9 @@ export class Game {
   private startMatch(choice: MatchChoice, teams: Rosters = this.teams): void {
     this.choice = choice;
     this.rememberDifficulty(choice.difficulty);
-    this.careerMatch = false;
-    this.play(choice, teams);
+    this.careerMatch = this.runMatch = false;
+    this.quickTeams = teams;
+    this.play(choice, { home: withColours(teams.home), away: withColours(teams.away) });
   }
 
   /** The next match of the career. Its terms are its own and leave the quick-match choices alone. */
@@ -433,7 +456,31 @@ export class Game {
     const next = career && nextMatch(career);
     if (!career || !next) return;
     this.careerMatch = true;
-    this.play({ humanSide: 'home', halfMinutes: career.halfMinutes, session: next.session, weather: next.weather, difficulty: next.difficulty }, { home: career.team, away: next.team });
+    this.runMatch = false;
+    this.play({ humanSide: 'home', halfMinutes: career.halfMinutes, session: next.session, weather: next.weather, difficulty: next.difficulty }, { home: withColours(career.team), away: withColours(next.team) });
+  }
+
+  private startRunMatch(index: number): void {
+    if (!this.run || this.run.phase !== 'route') return;
+    const o = opponentAt(this.run, index);
+    const home = runTeam(this.run, o.weather);
+    // From the kick-off on, walking out is a defeat.
+    this.saveRun(kickOff(this.run, index));
+    this.runMatch = true;
+    this.careerMatch = false;
+    this.play({ humanSide: 'home', halfMinutes: 2, session: o.session, weather: o.weather, difficulty: o.difficulty }, { home, away: opponentTeam(o) });
+  }
+
+  /** Keeps the run, and counts it once it has ended. */
+  private saveRun(run: Run | null): void {
+    const before = this.run;
+    const ended = (r: Run | null): boolean => r !== null && (r.phase === 'over' || r.phase === 'won');
+    if (run && ended(run) && !ended(before)) {
+      this.runRecord = addRun(this.runRecord, run);
+      this.runRecordSlot.write(this.runRecord);
+    }
+    this.run = run;
+    this.runSlot.write(run);
   }
 
   private play(choice: MatchChoice, teams: Rosters): void {
@@ -500,6 +547,7 @@ export class Game {
       play: { ...this.tally.counts },
     });
     this.profileSlot.write(this.profile);
+    if (this.runMatch && this.run) this.saveRun(finishMatch(this.run, goalsFor, goalsAgainst));
     if (!this.careerMatch || !this.career) return;
     // Your five are on the pitch in the order of the career's team.
     const showings = this.runtime.coordinator.world.players.filter((p) => p.side === side).map((p): Showing => {
@@ -532,6 +580,27 @@ export class Game {
     const back = { label: 'MAIN MENU', run: () => this.toMenu() };
     const label = won ? tr('선수 영입 ▶', 'SIGN A PLAYER ▶') : seasonOver(career) ? tr('시즌 결산 ▶', 'SEASON REVIEW ▶') : tr('커리어로 ▶', 'CAREER ▶');
     return { note, growth, back, next: { label, run: () => this.toCareer() } };
+  }
+
+  private runResults(won: boolean, level: boolean): ResultsData['career'] {
+    const run = this.run;
+    if (!this.runMatch || !run) return undefined;
+    const note =
+      run.phase === 'won' ? tr('일곱 팀 전부 격파! 끝까지 갔습니다.', 'All seven beaten! You went all the way.')
+      : run.phase === 'over' ? tr(`하트를 모두 잃었습니다. ${run.stage}승으로 끝났습니다.`, `No hearts left. The run ends after ${run.stage} wins.`)
+      : won ? tr(`${run.stage}번째 승리! 보상을 고르세요.`, `Win number ${run.stage}! Choose your reward.`)
+      : level ? tr('비겼습니다. 하트는 그대로, 다른 상대를 만납니다.', 'A draw. No heart lost, but you meet somebody else.')
+      : tr(`졌습니다. 하트가 ${run.hearts}개 남았습니다.`, `Beaten. Hearts left: ${run.hearts}.`);
+    const label = run.phase === 'reward' ? tr('보상 고르기 ▶', 'REWARDS ▶') : run.phase === 'route' ? tr('다음 상대 ▶', 'NEXT ▶') : tr('결과 보기 ▶', 'THE END ▶');
+    return { note, growth: [], back: { label: 'MAIN MENU', run: () => this.toMenu() }, next: { label, run: () => { this.toMenu(); this.go('run'); } } };
+  }
+
+  private runSummary(): ReadonlyArray<readonly [string, string]> {
+    const r = this.runRecord;
+    const record: readonly [string, string] = [tr('기록', 'Record'), r.runs > 0 ? tr(`${r.runs}번 도전 · 최고 ${r.best}승 · 완주 ${r.cleared}번`, `${r.runs} runs · best ${r.best} wins · cleared ${r.cleared}`) : tr('아직 없음', 'None yet')];
+    const run = this.run;
+    if (!run || run.phase === 'over' || run.phase === 'won') return [[tr('방식', 'How'), tr('두 상대 중 하나를 골라 이기고, 보상 셋 중 하나를 고릅니다', 'Pick one of two opponents, win, pick one of three rewards')], record];
+    return [[tr('진행', 'Progress'), tr(`${STAGES.length}팀 중 ${run.stage}팀 격파`, `${run.stage} of ${STAGES.length} beaten`)], [tr('하트', 'Hearts'), '♥'.repeat(run.hearts)], record];
   }
 
   private careerSummary(): ReadonlyArray<readonly [string, string]> {
@@ -820,7 +889,7 @@ export class Game {
     const c = this.runtime.coordinator;
     const mine = c.match.score[this.humanSide];
     const theirs = c.match.score[this.humanSide === 'home' ? 'away' : 'home'];
-    const career = this.careerResults(mine > theirs, mine === theirs);
+    const career = this.careerResults(mine > theirs, mine === theirs) ?? this.runResults(mine > theirs, mine === theirs);
     this.setMode('results');
     this.results.show({
       teams: this.runtime.setups,

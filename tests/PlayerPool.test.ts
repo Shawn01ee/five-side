@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DefaultAwayTeam, DefaultHomeTeam } from '../src/application/DefaultRosters';
-import { PlayerPool } from '../src/application/PlayerPool';
+import { cardOf, ClubPool, PlayerPool, samePerson, SeasonPool } from '../src/application/PlayerPool';
 import type { PlayerSetup, TeamSetup } from '../src/domain/models/TeamSetup';
 import { isRetiredTeam, isUntouchedRetiredTeam } from '../src/domain/rules/RetiredTeams';
 import { checkTeam, isSamePlayer, presetAttributes, repairTeam, signPlayer } from '../src/domain/rules/RosterRules';
@@ -24,8 +24,18 @@ const memory = (stored: unknown): KeyValueStore & { text: string | null } => ({
 
 describe('Player pool', () => {
   it('holds every club player once, each recognisable by origin', () => {
-    expect(PlayerPool).toHaveLength(40);
-    expect(new Set(PlayerPool.map((p) => p.player.origin)).size).toBe(40);
+    expect(ClubPool).toHaveLength(40);
+    expect(SeasonPool.length).toBeGreaterThanOrEqual(100);
+    expect(new Set(PlayerPool.map((p) => p.player.origin)).size).toBe(PlayerPool.length);
+    for (const c of PlayerPool) expect(cardOf({ ...c.player, name: 'another language' })).toBe(c);
+  });
+
+  it('knows a man in every season, and never puts him beside himself', () => {
+    expect(samePerson(from('MKU-7'), from('RML15-7'))).toBe(true);
+    expect(samePerson(from('BSD-10'), from('ARG22-10'))).toBe(true);
+    expect(samePerson(from('RML15-7'), from('RML15-9'))).toBe(false);
+    expect(cardOf(DefaultHomeTeam.players[2]!)!.from).toBe('MKU');
+    expect(cardOf({ ...DefaultHomeTeam.players[2]!, name: '민수' })).toBeNull();
   });
 
   it('every player can be saved and read back without being changed', () => {

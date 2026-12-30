@@ -17,7 +17,7 @@ export interface PlayerSetup {
   readonly attributes: AttributeValues;
   /** The preset the ratings came from, or 'custom' once edited by hand. */
   readonly playStyle?: AttributePresetId | 'custom';
-  /** Which club player this is ('THS-7'), when picked from a club. Gone once renamed: then it is someone else. */
+  /** Which card this is ('THS-7', or 'RML15-7' for a season's), when picked from a team. Gone once renamed: then it is someone else. */
   readonly origin?: string;
 }
 

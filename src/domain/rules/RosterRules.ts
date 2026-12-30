@@ -167,7 +167,7 @@ const repairPlayer = (raw: unknown, fallback: PlayerSetup): PlayerSetup => {
     preferredFoot: r.preferredFoot === 'left' || r.preferredFoot === 'right' ? r.preferredFoot : fallback.preferredFoot,
     attributes: repairAttributes(r.attributes, fallback.attributes, style),
     ...(style ? { playStyle: style } : {}),
-    ...(typeof r.origin === 'string' && /^[A-Z]{3}-\d{1,2}$/.test(r.origin) ? { origin: r.origin } : {}),
+    ...(typeof r.origin === 'string' && /^[A-Z]{3}(\d{2})?-\d{1,2}$/.test(r.origin) ? { origin: r.origin } : {}),
   };
 };
 

@@ -1,4 +1,6 @@
 import { TeamCatalogue } from '../application/ClubRosters';
+import { changeStrip } from '../application/Career';
+import { SeasonTeams } from '../application/SeasonTeams';
 import { CameraConfig, type CameraPresetId } from '../config/CameraConfig';
 import { DIFFICULTY_ORDER, Difficulty, type DifficultyId } from '../config/DifficultyConfig';
 import { GraphicsLimits, QualityPresets, RenderModes, ScreenStyles, type GraphicsSettings, type QualityPresetId, type RenderModeId, type ScreenStyleId } from '../config/GraphicsConfig';
@@ -187,12 +189,13 @@ export class TitleScreen extends Screen {
 // Main menu
 // ---------------------------------------------------------------------------
 
-export type MenuItemId = 'play' | 'career' | 'teams' | 'profile' | 'settings' | 'howto';
+export type MenuItemId = 'play' | 'run' | 'career' | 'teams' | 'profile' | 'settings' | 'howto';
 
 export interface MainMenuContext {
   readonly teams: () => Readonly<Record<TeamSide, TeamSetup>>;
   readonly settingsSummary: () => ReadonlyArray<readonly [string, string]>;
   readonly careerSummary: () => ReadonlyArray<readonly [string, string]>;
+  readonly runSummary: () => ReadonlyArray<readonly [string, string]>;
   readonly profileSummary: () => ReadonlyArray<readonly [string, string]>;
   readonly choose: (id: MenuItemId) => void;
   readonly back: () => void;
@@ -200,7 +203,8 @@ export interface MainMenuContext {
 
 const MENU_ITEMS: ReadonlyArray<readonly [MenuItemId, string, string]> = [
   ['play', 'QUICK MATCH', tr('친구들과 CPU를 상대로 한 판. 전후반, 하프타임, 결과까지.', 'One match with friends against the CPU. Two halves, half-time, and the result.')],
-  ['career', 'CAREER', tr('동네 팀으로 시작해 클럽을 하나씩 꺾고 선수를 영입합니다.', 'Beat the clubs one by one and sign their players.')],
+  ['run', 'ROGUE RUN', tr('하트 세 개로 일곱 팀에 도전. 이길 때마다 카드를 골라 팀을 만듭니다.', 'Three hearts, seven opponents. Build your team from the cards you win.')],
+  ['career', 'CAREER', tr('동네 팀으로 시작해 시즌을 치르며 선수를 키우고 영입합니다.', 'Take a local team through the seasons: grow players and sign new ones.')],
   ['teams', 'EDIT TEAMS', tr('친구 이름, 등번호, 포지션, 외모와 능력치를 넣고 저장합니다.', 'Enter your friends\' names, numbers, positions, looks and stats, then save.')],
   ['profile', 'PROFILE', tr('내 전적과 여섯 가지 경기력 그래프, 강점과 보완할 점.', 'Your record, a chart of how you play, and what to work on.')],
   ['settings', 'SETTINGS', tr('픽셀 렌더링, 카메라, 그래픽 품질.', 'Pixel rendering, camera, graphics quality.')],
@@ -311,10 +315,10 @@ export class MainMenu extends Screen {
         ul.append(li);
         side.append(faces, ul);
       }
-    } else if (id === 'settings' || id === 'career' || id === 'profile') {
-      side.append(el('h3', '', id === 'settings' ? 'CURRENT' : id === 'career' ? 'CAREER' : 'PROFILE'));
+    } else if (id === 'settings' || id === 'career' || id === 'profile' || id === 'run') {
+      side.append(el('h3', '', id === 'settings' ? 'CURRENT' : id === 'career' ? 'CAREER' : id === 'run' ? 'ROGUE RUN' : 'PROFILE'));
       const ul = el('ul');
-      for (const [k, v] of id === 'settings' ? this.ctx.settingsSummary() : id === 'career' ? this.ctx.careerSummary() : this.ctx.profileSummary()) {
+      for (const [k, v] of id === 'settings' ? this.ctx.settingsSummary() : id === 'career' ? this.ctx.careerSummary() : id === 'run' ? this.ctx.runSummary() : this.ctx.profileSummary()) {
         const li = el('li');
         li.append(el('b', '', k), v);
         ul.append(li);
@@ -340,9 +344,12 @@ export interface MatchChoice {
   readonly difficulty: DifficultyId;
 }
 
+/** A club ('RML') or a season team ('RML15'). */
+const readyMade = (id: string): TeamSetup => TeamCatalogue.find((t) => t.abbreviation === id) ?? SeasonTeams.find((t) => t.id === id)!.team;
+
 export class SetupScreen extends Screen {
   private lineups!: Record<TeamSide, LineupPicker>;
-  /** Which team each side plays as: 'mine' (the saved one) or a club from the catalogue. */
+  /** Which team each side plays as: 'mine' (the saved one), a club or a season team. */
   private pick: Record<TeamSide, string> = { home: 'mine', away: 'mine' };
   private choice: MatchChoice;
   private readonly body = el('div', 's-body');
@@ -388,7 +395,12 @@ export class SetupScreen extends Screen {
   }
 
   private kickOff(): void {
-    this.onStart(this.choice, { home: this.lineups.home.team, away: this.lineups.away.team });
+    let home = this.lineups.home.team;
+    let away = this.lineups.away.team;
+    // A ready-made side wears other colours when the two look alike; your own kits are left as they are.
+    if (this.pick.away !== 'mine') away = changeStrip(away, home);
+    else if (this.pick.home !== 'mine') home = changeStrip(home, away);
+    this.onStart(this.choice, { home, away });
   }
 
   private resetLineups(): void {
@@ -417,11 +429,20 @@ export class SetupScreen extends Screen {
       chooser.setAttribute('aria-label', `${side === 'home' ? 'HOME' : 'AWAY'} TEAM`);
       const mine = this.teams()[side];
       chooser.append(new Option(tr(`내 팀 · ${mine.name}`, `My team · ${mine.name}`), 'mine'));
-      TeamCatalogue.forEach((t, i) => chooser.append(new Option(t.name, String(i))));
+      const group = (label: string, teams: ReadonlyArray<readonly [string, string]>): void => {
+        const g = document.createElement('optgroup');
+        g.label = label;
+        for (const [id, name] of teams) g.append(new Option(name, id));
+        chooser.append(g);
+      };
+      const seasons = (national: boolean): Array<readonly [string, string]> => SeasonTeams.filter((t) => (t.colour === t.nations[0] && t.nations.every((n) => n === t.colour)) === national).map((t) => [t.id, `${t.team.name} ${t.season}`] as const);
+      group(tr('클럽', 'Clubs'), TeamCatalogue.map((t) => [t.abbreviation, t.name] as const));
+      group(tr('시즌', 'Seasons'), seasons(false));
+      group(tr('국가대표', 'National teams'), seasons(true));
       chooser.value = this.pick[side];
       chooser.addEventListener('change', () => {
         this.pick[side] = chooser.value;
-        this.lineups[side] = new LineupPicker(chooser.value === 'mine' ? mine : TeamCatalogue[Number(chooser.value)]!);
+        this.lineups[side] = new LineupPicker(chooser.value === 'mine' ? mine : readyMade(chooser.value));
         this.render();
       });
       c.append(header, chooser, lineup.root);
