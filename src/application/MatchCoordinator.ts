@@ -198,7 +198,7 @@ export class MatchCoordinator {
   stageBall(x: number, z: number, ownerId: PlayerId | null, toss: { readonly vy: number } | null = null): void {
     const { world, match, restarts, dribbling } = this.sys;
     if (match.phase !== 'inPlay') {
-      match.startPlay();
+      match.stagePlay();
       restarts.complete();
     }
     world.ball.placeAt(x, z);

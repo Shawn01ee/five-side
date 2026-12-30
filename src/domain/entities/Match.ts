@@ -149,6 +149,12 @@ export class Match {
     this._restart = null;
   }
 
+  /** Scenario setup (tutorial, training): play goes on at once, also in the middle of a goal celebration. */
+  stagePlay(): void {
+    if (this._phase === 'goal') this._phase = 'inPlay';
+    this.startPlay();
+  }
+
   /** Records a goal. Returns false (and changes nothing) unless the ball was live. */
   recordGoal(side: TeamSide, scorerId: number | null, scorerName: string, ownGoal: boolean): boolean {
     if (this._phase !== 'inPlay' || this._paused) return false;
