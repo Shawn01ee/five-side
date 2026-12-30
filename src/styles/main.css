@@ -1861,6 +1861,136 @@ details.howto summary {
   display: none;
 }
 
+/* A penalty: the aim, the power and two keys. Everything else would be in the way. */
+.hud.duel :is(.ptag, .minimap, .keybar, .combo),
+.hud.covered .pen,
+.pen [hidden] {
+  display: none;
+}
+
+.pen-aim {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.pen-aim::before,
+.pen-aim::after {
+  content: '';
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.pen-aim::before {
+  width: calc(var(--r) * 2);
+  height: calc(var(--r) * 2);
+  margin: calc(var(--r) * -1) 0 0 calc(var(--r) * -1);
+  border: 4px solid var(--ball);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--ink), inset 0 0 0 2px var(--ink);
+}
+
+.pen-aim::after {
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  background: var(--ball);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.pen-aim.hard::before {
+  border-color: var(--coral);
+}
+
+.pen-aim.hard::after {
+  background: var(--coral);
+}
+
+.pen-bar {
+  position: absolute;
+  bottom: calc(78px + var(--safe-bottom, 0px));
+  left: 50%;
+  width: min(300px, 40vw);
+  height: 18px;
+  background: var(--ink);
+  border: 3px solid var(--chalk);
+  box-shadow: 0 0 0 2px var(--ink);
+  transform: translateX(-50%);
+}
+
+.pen-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--ball);
+}
+
+.pen-bar.hard i {
+  background: var(--coral);
+}
+
+/* The hardest strike that still goes where it is aimed. */
+.pen-bar u {
+  position: absolute;
+  top: -8px;
+  bottom: -8px;
+  width: 4px;
+  margin-left: -2px;
+  background: var(--chalk);
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.pen-cue {
+  position: absolute;
+  bottom: calc(26px + var(--safe-bottom, 0px));
+  left: 50%;
+  display: flex;
+  padding: 7px 14px;
+  font: 700 17px/1.2 var(--hangul);
+  white-space: nowrap;
+  background: #091013cc;
+  transform: translateX(-50%);
+}
+
+.pen-cue span {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+
+.pen-cue kbd ~ kbd,
+.pen-cue b ~ b {
+  margin-left: 10px;
+}
+
+.pen-cue b {
+  color: var(--ball);
+}
+
+.pen-cue .on-touch,
+.touch-device .pen-cue .on-keys {
+  display: none;
+}
+
+.touch-device .pen-cue .on-touch {
+  display: flex;
+}
+
+.touch-device .pen-cue {
+  bottom: calc(var(--safe-bottom, 0px) + 10px);
+  padding: 5px 10px;
+  font-size: 14px;
+}
+
+.touch-device .pen-bar {
+  bottom: calc(var(--safe-bottom, 0px) + 50px);
+  width: min(220px, 30vw);
+  height: 14px;
+}
+
+.t-btn.idle {
+  visibility: hidden;
+}
+
 .debug {
   position: absolute;
   top: 16px;
@@ -5772,6 +5902,11 @@ details.howto summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+}
+
+/* Free practice has no medals: it closes the list with a row of its own. */
+.tr-card:last-child {
+  grid-column: 1 / -1;
 }
 
 .tr-card {

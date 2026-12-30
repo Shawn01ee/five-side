@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { InputManager, type SystemCommand } from '../src/infrastructure/InputManager';
-import { PadPress, TOUCH_PAD, type TouchContext } from '../src/presentation/TouchPad';
+import { bindingOf, PadPress, TOUCH_PAD, type TouchContext } from '../src/presentation/TouchPad';
 
 const setup = () => {
   const input = new InputManager(new EventTarget() as Window);
   const commands: SystemCommand[] = [];
   input.onSystem((command) => commands.push(command));
   const press = (context: TouchContext, label: string) => {
-    const binding = TOUCH_PAD.find((slot) => slot[context].label === label)![context];
+    const binding = bindingOf(TOUCH_PAD.find((slot) => slot[context]?.label === label)!, context);
     return new PadPress(input, binding, 100, 100, 20);
   };
   return { input, commands, press };
@@ -19,6 +19,21 @@ describe('four-button touch pad', () => {
     for (const context of ['attack', 'defend', 'keeper'] as const) {
       const labels = TOUCH_PAD.map((slot) => slot[context].label);
       expect(new Set(labels.filter(Boolean)).size).toBe(4);
+    }
+  });
+
+  it('leaves one button in a penalty: shoot from the spot, dive on the line', () => {
+    for (const [context, label] of [['spot', '슛'], ['dive', '다이빙']] as const) {
+      const shown = TOUCH_PAD.filter((slot) => slot[context]);
+      expect(shown.map((slot) => slot[context]!.label)).toEqual([label]);
+      expect(shown[0]!.cls).toBe('b-shoot');
+      const { input, press } = setup();
+      const held = press(context, label);
+      input.beginStep();
+      expect(input.isHeld('shoot')).toBe(true);
+      held.end(false);
+      input.beginStep();
+      expect(input.isHeld('shoot')).toBe(false);
     }
   });
 

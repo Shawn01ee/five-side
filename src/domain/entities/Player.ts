@@ -187,6 +187,11 @@ export class Player {
     return true;
   }
 
+  /** Mid-dive he adjusts to the ball (see `ActionStateMachine.steerDive`). */
+  steerDive(height: number, share: number, stop: boolean): void {
+    this.actions.steerDive(height, share, stop);
+  }
+
   startSkill(move: SkillMove, dirX: number, dirZ: number, timings: PhaseTimings): boolean {
     if (!this.canStartAction()) return false;
     this.actions.startSkill(move, dirX, dirZ, timings);

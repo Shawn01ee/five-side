@@ -30,6 +30,7 @@ const CONTROLS: ReadonlyArray<readonly [string, string] | string> = [
   ['A', tr('로빙 패스 · 크로스', 'Lofted pass · cross')],
   [tr('S · W · A 길게', 'Hold S · W · A'), tr('뗄 때 나갑니다. 톡 치면 알아서 맞는 세기, 길게 누를수록 세게(너무 세면 지나감)', 'Goes on release. A tap picks the right pace; the longer you hold, the harder (too hard and it runs past)')],
   ['D', tr('슛 (누른 만큼 파워) · Z+D 감아차기 · Q+D 칩슛', 'Shot (power builds while held) · Z+D curler · Q+D chip')],
+  [tr('페널티', 'Penalty'), tr('방향키 조준 + D · 막을 땐 방향 + D', 'Arrows aim + D · to save: direction + D')],
   ['D → S', tr('페이크 슛', 'Fake shot')],
   ['SHIFT', tr('스텝오버 · 두 번: 바디 페인트', 'Step-over · twice: body feint')],
   [tr('SHIFT + 방향', 'SHIFT + direction'), tr('앞: 치고 달리기(수비가 바로 앞이면 알까기) · 뒤: 드래그백 · 옆: 사이드스텝', 'Forward: burst (nutmeg if a defender is right ahead) · Back: drag-back · Side: side-step')],

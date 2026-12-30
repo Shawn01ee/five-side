@@ -24,6 +24,7 @@ const MEDAL_NAMES = { bronze: tr('동메달', 'Bronze'), silver: tr('은메달',
 /** Each drill as a few strokes on a 40 x 28 pitch: you are the yellow square. */
 const PICTURES: Readonly<Record<DrillId, string>> = {
   shooting: '<path class="g" d="M34 8V20"/><rect class="y" x="33" y="8" width="4" height="4"/><path class="l" d="M13 17L31 10"/><rect class="m" x="7" y="15" width="5" height="5"/>',
+  penalty: '<path class="g" d="M8 23V5H32V23"/><rect class="f" x="17" y="9" width="5" height="9"/><rect class="y" x="26" y="8" width="4" height="4"/><path class="l" d="M20 26L27 12"/>',
   solo: '<path class="g" d="M36 8V20"/><rect class="f" x="20" y="11" width="5" height="5"/><path class="l" d="M10 14C16 14 17 22 23 21L33 15"/><rect class="m" x="5" y="11" width="5" height="5"/>',
   rondo: '<path class="l" d="M8 14L20 5L32 14L20 23Z"/><rect class="f" x="16" y="12" width="4" height="4"/><rect class="f" x="22" y="12" width="4" height="4"/><rect class="m" x="5" y="11" width="5" height="5"/><rect class="w" x="18" y="2" width="5" height="5"/><rect class="w" x="30" y="11" width="5" height="5"/><rect class="w" x="18" y="21" width="5" height="5"/>',
   defending: '<path class="g" d="M4 8V20"/><rect class="m" x="13" y="11" width="5" height="5"/><path class="l r" d="M30 14H20"/><rect class="f" x="30" y="11" width="5" height="5"/>',

@@ -984,11 +984,14 @@ export class Game {
     this.hud.root.classList.toggle('results', this.mode === 'results');
     this.hud.root.classList.toggle('paused', this.mode === 'paused');
     const replay = this.replay;
+    const penalty = replay || this.mode === 'results' ? null : this.runtime.coordinator.penaltyView;
+    this.deps.renderer.penalty = penalty;
     if (replay) {
       const p = replay.player;
       p.advance(frameSeconds);
       this.replayEvents.length = 0;
       p.takeEvents(this.replayEvents);
+      this.hud.setPenalty(null, this.locate);
       for (const e of this.replayEvents) replay.bus.publish(e.type, e.payload as never);
       replay.bus.flush();
       this.deps.renderer.render(p.previous, p.current, p.alpha, frameSeconds, this.snapCamera);
@@ -1001,9 +1004,10 @@ export class Game {
     }
     this.deps.renderer.render(this.previous, snapshot, alpha, frameSeconds, this.snapCamera);
     this.snapCamera = false;
+    this.hud.setPenalty(penalty, this.locate);
     if (this.judge) this.hud.setProspect(this.mode === 'playing' && snapshot.phase === 'inPlay' ? this.judge.prospect : null);
     if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results') this.hud.update(snapshot, frameSeconds);
-    if (this.deps.touch && this.mode === 'playing') this.deps.touch.setContext(touchContext(snapshot));
+    if (this.deps.touch && this.mode === 'playing') this.deps.touch.setContext(penalty ? (penalty.role === 'taker' ? 'spot' : 'dive') : touchContext(snapshot));
     this.updateAudio(snapshot);
     if (this.finishedAt >= 0 && this.mode === 'playing' && this.clock - this.finishedAt > RESULTS_DELAY) this.showResults();
     if (this.debug.visible) this.writeDebug();
@@ -1068,6 +1072,8 @@ export class Game {
     const half = m.phase === 'halfTime' ? (m.half === 2 ? tr('연장 전', 'EXTRA TIME') : 'HALF TIME') : m.phase === 'fullTime' ? 'FULL TIME' : periods[m.half];
     return { half, time: `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` };
   }
+
+  private readonly locate = (x: number, y: number, z: number): { x: number; y: number } => this.deps.renderer.project(x, y, z, this.point);
 
   private locateHead(id: number): { x: number; y: number } | null {
     const view = this.deps.renderer.playerViews[id];

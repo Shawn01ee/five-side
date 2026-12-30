@@ -374,7 +374,7 @@ export class ActionResolver {
     if (intent.kind === 'pass') {
       this.passing.execute(player, intent.style, intent.aim, intent.targetId, snapshot, time, aerial, intent.power ?? null);
     } else {
-      this.shooting.execute(player, intent.style, intent.power, intent.aim, snapshot, time, sideVolley ? 'sideVolley' : aerial);
+      this.shooting.execute(player, intent.style, intent.power, intent.aim, snapshot, time, sideVolley ? 'sideVolley' : aerial, intent.spot ?? null);
     }
     const technique: AerialShotKind | null = sideVolley ? 'sideVolley' : aerial;
     if (technique) this.world.events.publish('TechniqueUsed', { playerId: player.id, technique });

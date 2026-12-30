@@ -1,3 +1,4 @@
+import { PenaltyTuning } from '../Penalty';
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { ControllerContext, ControllerKind, IPlayerController } from '../../domain/interfaces/IPlayerController';
 import type { IRandom } from '../../domain/math/SeededRandom';
@@ -39,6 +40,8 @@ export class GoalkeeperAIController implements IPlayerController {
   readonly kind: ControllerKind = 'goalkeeper';
   private readonly cmd = new PlayerCommand();
   private readonly cfg: KeeperTuning;
+  /** The side he has picked at the penalty being struck, and when he goes (never, if he waits to see it). */
+  private guess: { readonly side: 1 | -1 | 0; at: number } | null = null;
   private shotSeenAt = -1;
   private crossSeenAt = -1;
   private reaction = 0.2;
@@ -83,9 +86,11 @@ export class GoalkeeperAIController implements IPlayerController {
       return cmd;
     }
     if (s.phase !== 'inPlay') {
+      if (s.phase === 'penalty' && this.guessPenalty(s, self, time, cmd)) return cmd;
       this.position(s, self, goalX, goalSign, cmd);
       return cmd;
     }
+    if (this.guess && this.guessPenalty(s, self, time, cmd)) return cmd;
     if (this.handleShot(s, self, goalX, goalSign, time, cmd)) return cmd;
     this.shotSeenAt = -1;
     if (this.biteOnFakeShot(s, self, goalX, time, cmd)) return cmd;
@@ -94,6 +99,26 @@ export class GoalkeeperAIController implements IPlayerController {
     if (this.rush(s, self, goalX, goalSign, cmd)) return cmd;
     this.position(s, self, goalX, goalSign, cmd);
     return cmd;
+  }
+
+  /**
+   * At a penalty he often makes up his mind as the leg swings, before he can see where it goes,
+   * and goes then or a moment later.
+   */
+  private guessPenalty(s: MatchSnapshot, self: PlayerSnapshot, time: number, cmd: PlayerCommand): boolean {
+    const t = PenaltyTuning;
+    const { rng } = this.params;
+    if (s.phase === 'penalty') {
+      const taker = s.restart.takerId === null ? undefined : s.players[s.restart.takerId];
+      if (!taker || taker.side === self.side || taker.action !== 'kick') this.guess = null;
+      else if (!this.guess) this.guess = rng.chance(t.guess) ? { side: rng.chance(0.5) ? 1 : -1, at: time + t.guessLate * rng.next() } : { side: 0, at: Infinity };
+    } else if (s.possession.state !== 'shot') this.guess = null;
+    const g = this.guess;
+    if (!g || time < g.at) return false;
+    g.at = Infinity;
+    if (self.action !== 'none') return false;
+    cmd.action = { kind: 'dive', target: new Vec2(self.x, self.z + g.side * t.guessAcross), height: rng.chance(t.guessHigh) ? 1.2 + 0.5 * rng.next() : 0.25 + 0.4 * rng.next() };
+    return true;
   }
 
   private handleShot(s: MatchSnapshot, self: PlayerSnapshot, goalX: number, goalSign: 1 | -1, time: number, cmd: PlayerCommand): boolean {

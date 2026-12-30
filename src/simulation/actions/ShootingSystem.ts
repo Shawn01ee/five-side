@@ -1,3 +1,4 @@
+import { PenaltyTuning, penaltySpread } from '../Penalty';
 import { traitOf } from '../../domain/rules/PlayStyleTraits';
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { Player } from '../../domain/entities/Player';
@@ -28,7 +29,7 @@ export class ShootingSystem {
     private readonly cfg: ShootingTuning = GameplayConfig.shooting,
   ) {}
 
-  execute(shooter: Player, style: ShotStyle, rawPower: number, aim: ReadonlyVec2 | null, snapshot: MatchSnapshot, time: number, aerial: AerialShotKind | null = null): void {
+  execute(shooter: Player, style: ShotStyle, rawPower: number, aim: ReadonlyVec2 | null, snapshot: MatchSnapshot, time: number, aerial: AerialShotKind | null = null, spot: { readonly z: number; readonly y: number } | null = null): void {
     const { ball, pitch, possession, rng, events } = this.world;
     const cfg = this.cfg;
     const goalSign = this.world.attackDirection(shooter.side);
@@ -76,6 +77,11 @@ export class ShootingSystem {
       targetZ *= 0.6;
       targetY = pitch.goalHeight - 0.35;
     }
+    if (spot) {
+      targetZ = spot.z;
+      targetY = spot.y;
+      if (style !== 'chip') speed *= lerp(PenaltyTuning.softPace, 1, clamp((power - cfg.minPower) / (PenaltyTuning.hardFrom - cfg.minPower), 0, 1));
+    }
 
     // Error model.
     const tgx = goalX - ball.position.x;
@@ -122,6 +128,7 @@ export class ShootingSystem {
     const firstTime = !possession.isOwner(shooter.id);
     errorDeg *= this.world.perks.shotError(shooter, tgl, firstTime);
     speed *= this.world.perks.shotPace(shooter, tgl, firstTime);
+    if (spot) errorDeg += penaltySpread(power, targetY, pitch.goalHeight);
     const errorRad = (errorDeg * Math.PI) / 180;
 
     this.from.copy(ball.position);
