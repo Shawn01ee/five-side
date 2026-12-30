@@ -53,18 +53,16 @@ export interface RunSituation {
   readonly busy: ReadonlySet<PlayerId>;
 }
 
-/**
- * A runner is offered the ball only when the lane to him is at least this clear (risk 0 to 1): strict for
- * a ball in behind, easier for the short ones (the return of a give-and-go, a pocket, a change of lanes).
- */
-const OPEN_LANE = 0.4;
-const OPEN_LANE_SHORT = 0.6;
+/** The return of a give-and-go is offered only when the lane is at least this clear (risk 0 to 1). */
+const OPEN_LANE = 0.55;
 /** × a run that ends right in front of their goal is worth this much more than one that ends far from it. */
 const DANGER = 0.8;
 /** Below this nobody bothers: a run that does not suit the man is not made for want of a better one. */
 const WORTH_IT = 0.27;
+/** From this share of the half length on, the ball is close enough to attack the goal. */
+const ARRIVE_FROM = 0.32;
 const LINK: ReadonlySet<RunKind> = new Set<RunKind>(['pocket', 'swap']);
-const PLANNED: readonly RunKind[] = ['behind', 'diagonal', 'checkSpin', 'overlap', 'underlap', 'pocket', 'swap'];
+const PLANNED: readonly RunKind[] = ['arrive', 'behind', 'diagonal', 'checkSpin', 'overlap', 'underlap', 'pocket', 'swap'];
 const PASS_SPEED = 11;
 /** Having won the ball the team finds its shape for this long before anybody runs (s). */
 const SETTLE = 0.6;
@@ -162,7 +160,7 @@ export class RunBook {
       if (run.leg < run.legs.length - 1) run.leg++;
       else if (run.arrivedAt < 0) run.arrivedAt = k.time;
       // In a pocket he waits a moment for the ball; anywhere else he is gone.
-      else if (k.time - run.arrivedAt > (run.kind === 'pocket' ? 0.9 : 0.35)) this.runs.delete(id);
+      else if (k.time - run.arrivedAt > (run.kind === 'pocket' ? 0.9 : run.kind === 'arrive' ? 1.2 : 0.35)) this.runs.delete(id);
     }
   }
 
@@ -207,7 +205,12 @@ export class RunBook {
     const deep = k.time >= this.nextDeep && this.count('deep') === 0 && carrier.x * k.dir > -this.pitch.halfLength * 0.55;
     // Near their goal it is time to arrive in the area, not to come away from it.
     const link = k.time >= this.nextLink && this.count('link') === 0 && carrier.x * k.dir < this.pitch.halfLength * 0.45;
-    if ((!deep && !link) || this.fixoAway(k)) return;
+    // With the ball near their goal somebody is always on his way into the area (one is enough: a man
+    // already up there on another errand, such as the far post, counts).
+    const there = k.mine.some((p) => k.busy.has(p.id) && p.id !== carrier.id && p.x * k.dir > this.pitch.halfLength - 7);
+    const arrive = this.count('deep') === 0 && !there && carrier.x * k.dir > this.pitch.halfLength * ARRIVE_FROM;
+    if ((!deep && !link && !arrive) || this.fixoAway(k)) return;
+    const spearhead = this.spearhead(k);
     let best: Idea | null = null;
     let top = WORTH_IT;
     for (const p of k.mine) {
@@ -215,9 +218,11 @@ export class RunBook {
       const style = this.styleOf(p);
       for (const kind of PLANNED) {
         const isLink = LINK.has(kind);
-        if (style.runs[kind] <= 0 || (isLink ? !link : !deep)) continue;
-        // The fixo leaves his post only to come round the outside.
-        if (p.role === 'FIX' && (kind !== 'overlap' || this.runs.size > 0 || !this.sitter(k, p.id))) continue;
+        if (style.runs[kind] <= 0 || (kind === 'arrive' ? !arrive : isLink ? !link : !deep)) continue;
+        // The fixo leaves his post only to come round the outside, and only in their half.
+        if (p.role === 'FIX' && (kind !== 'overlap' || carrier.x * k.dir < 0 || this.runs.size > 0 || !this.sitter(k, p.id))) continue;
+        // Somebody keeps their last line busy: the man furthest forward comes short only while another goes long.
+        if (isLink && p.id === spearhead && this.count('deep') === 0) continue;
         const idea = this.imagine(k, carrier, p, kind);
         if (!idea) continue;
         const end = idea.legs[idea.legs.length - 1]!;
@@ -250,6 +255,20 @@ export class RunBook {
     const idea = (...legs: Leg[]): Idea => ({ player: p, kind, slot: LINK.has(kind) ? 'link' : 'deep', legs });
 
     switch (kind) {
+      case 'arrive': {
+        let spot: Leg | null = null;
+        let most = 0.2;
+        for (const s of [{ u: deepest, v: -flank * 1.7 }, { u: deepest, v: flank * 1.5 }, { u: L - 5.5, v: -flank * 1.2 }, { u: L - 5.5, v: flank * 2.6 }]) {
+          const move = Math.hypot(s.u - pu, s.v - pv);
+          if (Math.hypot(s.u - cu, s.v - cv) < 3 || move > 9) continue;
+          const value = this.control(k, s.u, s.v) - 0.5 * this.lane(k, carrier, s.u, s.v) - 0.03 * move;
+          if (value > most) {
+            most = value;
+            spot = s;
+          }
+        }
+        return spot ? idea(spot) : null;
+      }
       case 'behind': {
         const u = Math.min(Math.max(pu + 5, k.lineU + 2.5), deepest);
         return pu < cu - 2 || u - pu < 3 ? null : idea({ u, v: across(pv * 0.85) });
@@ -325,32 +344,26 @@ export class RunBook {
     else this.nextLink = k.time + k.linkEvery * (0.75 + 0.5 * this.rng.next());
   }
 
-  /** The runner who is on his way with room in front of him and a lane from the carrier. */
+  /**
+   * The return of a give-and-go, once he is on his way with room in front of him and a clear lane. Only
+   * that: the carrier sees every other runner anyway, and pressing him to use them lost the ball in midfield.
+   */
   private offer(k: RunSituation): { carrierId: PlayerId; pass: PatternPass } | null {
     const carrier = k.carrier;
     if (!carrier || carrier.isGoalkeeper) return null;
-    let best: { carrierId: PlayerId; pass: PatternPass } | null = null;
-    let most = 0.3;
     for (const [id, run] of this.runs) {
-      if (id === carrier.id || run.leg < run.legs.length - 1 || (run.from !== null && run.from !== carrier.id)) continue;
+      if (run.kind !== 'giveGo' || run.from !== carrier.id) continue;
       const p = k.mine.find((m) => m.id === id)!;
       const end = run.legs[run.leg]!;
       const left = Math.hypot(end.u - p.x * k.dir, end.v - p.z * k.dir);
-      if (run.kind === 'pocket' && left > 1.6) continue;
       // Only for a man who is really on his way: his speed toward the spot, in m/s.
       const toward = left > 0.1 ? ((end.u - p.x * k.dir) * p.vx * k.dir + (end.v - p.z * k.dir) * p.vz * k.dir) / left : 0;
       if (left > 1.6 && toward < 2.5) continue;
-      const risk = this.lane(k, carrier, end.u, end.v);
-      const short = run.kind === 'giveGo' || LINK.has(run.kind);
-      if (risk > (short ? OPEN_LANE_SHORT : OPEN_LANE)) continue;
-      const value = this.control(k, end.u, end.v) - risk * 0.7;
-      if (value <= most) continue;
-      most = value;
+      if (this.lane(k, carrier, end.u, end.v) > OPEN_LANE || this.control(k, end.u, end.v) < 0.45) continue;
       // Into the space while he still has it ahead of him, to feet once he is there.
-      const style = left > 2.5 && end.u > carrier.x * k.dir + 2 && run.slot === 'deep' ? 'through' : 'ground';
-      best = { carrierId: carrier.id, pass: { receiverId: id, style } };
+      return { carrierId: carrier.id, pass: { receiverId: id, style: left > 2.5 && end.u > carrier.x * k.dir + 2 ? 'through' : 'ground' } };
     }
-    return best;
+    return null;
   }
 
   /** With the fixo gone forward, the team-mate nearest our goal (not running himself) sits in for him. */
@@ -364,6 +377,16 @@ export class RunBook {
 
   private fixoAway(k: RunSituation): boolean {
     return k.mine.some((p) => p.role === 'FIX' && this.runs.has(p.id));
+  }
+
+  /** Our man furthest forward (not the carrier). */
+  private spearhead(k: RunSituation): PlayerId | null {
+    let first: PlayerSnapshot | null = null;
+    for (const p of k.mine) {
+      if (p.isGoalkeeper || p.id === k.carrier?.id) continue;
+      if (!first || p.x * k.dir > first.x * k.dir) first = p;
+    }
+    return first?.id ?? null;
   }
 
   private canSit(k: RunSituation, p: PlayerSnapshot, fixoId: PlayerId): boolean {
@@ -389,6 +412,7 @@ export class RunBook {
 
   /** 1 for something not seen lately, down to about a seventh for what he has only just done. */
   private fresh(time: number, id: PlayerId, kind: RunKind): number {
+    if (kind === 'arrive') return 1; // attacking the goal never gets old
     const since = (key: string, over: number): number => clamp((time - (this.usedAt.get(key) ?? -99)) / over, 0, 1);
     return (0.55 + 0.45 * since(kind, 8)) * (0.25 + 0.75 * since(`${id}:${kind}`, 15));
   }

@@ -459,7 +459,7 @@ export const GameplayConfig = {
     /** Seconds between runs that offer something short (a pocket, a change of lanes). */
     linkEvery: 2.4,
     /** × each style's chance of going for the return after a pass. */
-    giveAndGo: 1,
+    giveAndGo: 1.6,
   },
 
   ai: {
