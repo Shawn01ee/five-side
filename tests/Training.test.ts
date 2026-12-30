@@ -95,6 +95,23 @@ describe('Training drills', () => {
     expect(b.finished()).toBe(before);
   });
 
+  it('a goal does not cost the next ball: it is live as soon as it is put down', () => {
+    const b = bench('shooting', 17);
+    b.run(0.2);
+    b.rt.coordinator.stageBall(19.5, 0, null);
+    b.rt.world.ball.kick({ x: 14, y: 0, z: 0 } as never);
+    b.run(0.4);
+    expect(b.d.state.flash?.text).toBe('+1');
+    expect(b.rt.coordinator.match.phase).toBe('goal');
+    b.run(1.3);
+    expect(b.d.state.round).toBe(2);
+    expect(b.rt.coordinator.match.phase).toBe('inPlay');
+    // The celebration that was cut short does not come back as a kick-off.
+    b.run(3);
+    expect(b.d.state.round).toBe(2);
+    expect(b.d.state.flash?.id).toBe(1);
+  });
+
   it('defending: standing still wins nothing extra, and eight attacks end it', () => {
     const b = bench('defending');
     b.run(200);

@@ -159,7 +159,7 @@ export const Drills: readonly Drill[] = [
     id: 'solo',
     name: tr('1대1', 'One on one'),
     text: tr('제치고 골! 개인기로 넣으면 2점', 'Beat him and score. With a trick: 2'),
-    medals: [2, 4, 7],
+    medals: [3, 6, 9],
     unit: tr('점', 'pts'),
     rounds: 8,
     roundSeconds: 10,
