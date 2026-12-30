@@ -69,20 +69,19 @@ const share = (runs: Map<RunKind, number>, ...kinds: RunKind[]): number =>
   kinds.reduce((n, k) => n + (runs.get(k) ?? 0), 0) / Math.max(1, [...runs.values()].reduce((a, b) => a + b, 0));
 
 describe('Off-ball runs by play style', () => {
-  const runs = new Map((['speedster', 'playmaker', 'finisher', 'dribbler'] as const).map((id) => [id, runsOf(id)] as const));
+  const runs = new Map(([['speedster', 'ALA_L'], ['playmaker', 'ALA_L'], ['dribbler', 'ALA_L'], ['finisher', 'PIV']] as const).map(([id, role]) => [id, runsOf(id, role)] as const));
   const of = (id: 'speedster' | 'playmaker' | 'finisher' | 'dribbler', ...kinds: RunKind[]): number => share(runs.get(id)!, ...kinds);
 
-  it('the same position is played differently: long runs, the pocket, or across and round the marker', () => {
+  it('each style has its own game: long runs, the pocket, or across and round the marker', () => {
     expect(of('speedster', 'behind')).toBeGreaterThan(2 * of('playmaker', 'behind'));
     expect(of('playmaker', 'pocket')).toBeGreaterThan(2 * of('speedster', 'pocket'));
     expect(of('finisher', 'diagonal', 'checkSpin')).toBeGreaterThan(2 * of('playmaker', 'diagonal', 'checkSpin'));
   });
 
-  // One test each: every one of them plays several matches.
-  it.each([['speedster', 'ALA_L'], ['playmaker', 'ALA_L'], ['dribbler', 'ALA_L'], ['finisher', 'PIV']] as const)(
-    'and in his usual position the %s (%s) does not do one thing only',
-    (id, role) => {
-      const seen = role === 'PIV' ? runs.get(id)! : runsOf(id, role);
+  it.each(['speedster', 'playmaker', 'dribbler', 'finisher'] as const)(
+    'and in his usual position the %s does not do one thing only',
+    (id) => {
+      const seen = runs.get(id)!;
       expect(seen.size).toBeGreaterThanOrEqual(3);
       expect(Math.max(...seen.values()) / [...seen.values()].reduce((a, b) => a + b, 0)).toBeLessThan(0.8);
     },
@@ -104,6 +103,45 @@ describe('Off-ball runs by play style', () => {
     }
     expect(fixoAway).toBeGreaterThan(40);
     expect(covered / fixoAway).toBeGreaterThan(0.8);
+  });
+
+  it('keeps a man up front: he comes short only while somebody else goes long', () => {
+    let short = 0;
+    for (const seed of [9, 10]) {
+      const was = new Map<number, RunKind | null>();
+      watch({}, 100, seed, (s, t) => {
+        const dir = s.attackDirection.home;
+        const mates = s.players.filter((p) => p.side === 'home' && !p.isGoalkeeper && p.id !== s.possession.ownerId);
+        const first = mates.reduce((a, b) => (b.x * dir > a.x * dir ? b : a));
+        for (const p of mates) {
+          const run = t.runOf(p.id);
+          if (run === 'pocket' && was.get(p.id) !== 'pocket') {
+            short++;
+            if (p.id === first.id) expect(mates.some((m) => m.id !== p.id && t.runOf(m.id) !== null)).toBe(true);
+          }
+          was.set(p.id, run);
+        }
+      });
+    }
+    expect(short).toBeGreaterThan(5);
+  });
+
+  it('with the ball near their goal somebody goes into the area for it', () => {
+    let arrived = 0;
+    for (const seed of [11, 12, 13]) {
+      let was = false;
+      watch({}, 100, seed, (s, t) => {
+        const runner = s.players.find((p) => p.side === 'home' && t.runOf(p.id) === 'arrive');
+        if (runner && !was) {
+          arrived++;
+          const to = t.assignment(runner.id);
+          expect(pitch.halfLength - to.x * s.attackDirection.home).toBeLessThan(6);
+          expect(Math.abs(to.z)).toBeLessThan(3);
+        }
+        was = runner !== undefined;
+      });
+    }
+    expect(arrived).toBeGreaterThan(3);
   });
 
   it('gives and goes: having passed, he runs on ahead, and now and then he is the pass back', () => {

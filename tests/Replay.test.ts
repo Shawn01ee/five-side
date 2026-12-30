@@ -40,6 +40,8 @@ const recordGoal = (before: number, seed = 2): { clip: ReplayClip | null; record
   // Nobody between the shot and the goal: the test is about the replay, not about the defence.
   for (const p of world.away.getPlayers()) if (!p.isGoalkeeper) p.placeAt(-dir * 8, -6 + p.id, 0);
   staged = true;
+  // Out of anybody's hands or feet first (the keeper may be holding it).
+  coordinator.stageBall(dir * (world.pitch.halfLength - 0.6), 0, null);
   world.possession.recordTouch(home.id, 'home');
   world.ball.placeAt(dir * (world.pitch.halfLength - 0.6), 0);
   world.ball.kick({ x: dir * 18, y: 0.4, z: 0 } as never);
