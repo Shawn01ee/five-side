@@ -20,6 +20,8 @@ import type { Rosters } from '../infrastructure/LocalRosterRepository';
 import { HAIR_COLORS, HAIR_STYLE_NAMES, SKIN_TONES } from '../rendering/views/PlayerLooks';
 import { colourChips } from './ColourChips';
 import { el, hex } from './dom';
+import { overall } from '../domain/rules/Overall';
+import { ovrBadge, pentagon } from './PlayerCard';
 import { PlayerPicker } from './PlayerPicker';
 import { portrait } from './Portrait';
 import { traitOf } from '../domain/rules/PlayStyleTraits';
@@ -278,7 +280,7 @@ export class TeamEditor extends Screen {
     const pick = this.button('', () => this.pick(team, index), 'pl-pick');
     pick.dataset.player = String(index);
     pick.setAttribute('aria-label', tr(`${player.name} 대신 다른 선수 고르기`, `Pick another player for ${player.name}`));
-    pick.append(face, el('span', '', tr('교체', 'PICK')));
+    pick.append(face, ovrBadge(overall(player)), el('span', 'pl-swap', tr('교체', 'PICK')));
     const number = this.number(tr('번호', 'Number'), player.shirtNumber, 1, 99, (v) => {
       player.shirtNumber = v;
     });
@@ -353,6 +355,9 @@ export class TeamEditor extends Screen {
     describe();
     d.append(trait);
     const attrs = el('div', 'attrs');
+    const chart = el('div', 'pl-chart');
+    const draw = (): void => chart.replaceChildren(pentagon(player as unknown as PlayerSetup));
+    draw();
     const keys = player.role === 'GK' ? ATTRIBUTE_KEYS : OUTFIELD_ATTRIBUTE_KEYS;
     for (const key of keys) {
       const a = el('label', 'attr');
@@ -368,12 +373,15 @@ export class TeamEditor extends Screen {
         player.playStyle = 'custom';
         describe();
         out.textContent = input.value;
+        const badge = d.closest('.pl-row')?.querySelector('.pl-pick .ovr');
+        if (badge) badge.textContent = String(overall(player));
+        draw();
         this.touch();
       });
       a.append(el('b', '', ATTR_LABELS[key]), input, out);
       attrs.append(a);
     }
-    d.append(attrs);
+    d.append(chart, attrs);
     return d;
   }
 

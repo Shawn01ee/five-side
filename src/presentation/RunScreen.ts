@@ -1,18 +1,19 @@
 import { Difficulty } from '../config/DifficultyConfig';
 import { StreetPool, PlayerPool, cardOf } from '../application/PlayerPool';
 import {
-  BENCH, BossTraits, buy, cardByOrigin, cardRating, chooseCaptain, colourExtra, COIN_RELICS, coloursWith, Condition, conditionOf, goOn, HEARTS, keepFive, leaveShop, levelOf, mustRest, newRun, opponentAt, placesFor, PLAY_RELICS, Plans, priceOf, Relics, respin,
-  restock, restockPrice, settle, squadOf, stageAt, STAGES, swap, tierOf, tiredBy, UPGRADE, upgradePrice, type PlanId, type RelicId, type Run, type RunRecord,
+  BENCH, BossTraits, buy, cardByOrigin, chooseCaptain, colourExtra, COIN_RELICS, coloursWith, Condition, conditionOf, goOn, HEARTS, keepFive, leaveShop, levelOf, mustRest, newRun, opponentAt, opponentTeam, placesFor, PLAY_RELICS, Plans, priceOf, Relics, respin,
+  restock, restockPrice, runTeam, settle, squadOf, stageAt, STAGES, swap, tiredBy, UPGRADE, upgradePrice, winPay, type PlanId, type RelicId, type Run, type RunRecord,
 } from '../application/Run';
 import { teamColours } from '../application/TeamColour';
-import type { AttributeValues } from '../domain/models/PlayerAttributes';
+import { tierOf } from '../application/Tiers';
 import { FormationList } from '../domain/models/Formation';
 import type { PlayerSetup } from '../domain/models/TeamSetup';
 import { RoleLabels } from '../domain/models/Types';
-import { PLAY_STYLE_NAMES } from '../domain/rules/RosterRules';
+import { overall, teamOverall } from '../domain/rules/Overall';
 import { tr } from '../i18n/Language';
 import { colourChips } from './ColourChips';
-import { button, el, hex } from './dom';
+import { button, el } from './dom';
+import { cardFace } from './PlayerCard';
 import { portraitImg } from './Portrait';
 import { btn, header, kit, Screen } from './Screens';
 
@@ -27,9 +28,6 @@ export interface RunContext {
   readonly onBack: () => void;
 }
 
-const TIER_NAMES = { bronze: tr('브론즈', 'BRONZE'), silver: tr('실버', 'SILVER'), gold: tr('골드', 'GOLD') } as const;
-const OUTFIELD: ReadonlyArray<keyof AttributeValues> = ['pac', 'sho', 'pas', 'dri', 'def'];
-const KEEPER: ReadonlyArray<keyof AttributeValues> = ['ref', 'han', 'pos', 'pas'];
 const calm = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coins = (n: number): string => n.toLocaleString('en-US');
 
@@ -42,6 +40,8 @@ export class RunScreen extends Screen {
   /** Reels held for the next spin. */
   private held = new Set<number>();
   private spinning = false;
+  /** The numbers of the five before this spin, to show what it brought. */
+  private before: readonly number[] | null = null;
   private foe: number | null = null;
   private plan: PlanId | null = null;
   /** The first of two players about to change places. */
@@ -89,6 +89,7 @@ export class RunScreen extends Screen {
 
   private forget(): void {
     this.held.clear();
+    this.before = null;
     this.spinning = false;
     this.foe = this.plan = this.moving = this.pending = null;
     this.quitArmed = false;
@@ -134,18 +135,18 @@ export class RunScreen extends Screen {
   private start(): HTMLElement[] {
     const panel = el('section', 'rn-start panel');
     const rules = el('ul');
-    for (const [head, text] of [
-      [tr('뽑기', 'THE DRAW'), tr('레버를 당겨 첫 다섯 명을 뽑습니다. 마음에 드는 자리는 고정하고 두 번 더 돌릴 수 있습니다.', 'Pull the lever for your first five. Hold the ones you like and spin the rest twice more.')],
-      [tr('골이 곧 돈', 'GOALS ARE MONEY'), tr('패스를 많이 잇고 2대1, 논스톱, 역습으로 넣을수록 골 하나가 비싸집니다. 코인으로 선수, 강화, 유물을 삽니다.', 'More passes, a one-two, a first-time finish, a counter: the better the goal, the more it pays. Coins buy players, upgrades and relics.')],
-      [tr('컨디션', 'CONDITION'), tr('뛴 만큼 지치고, 벤치에서 쉬면 회복합니다. 아무리 좋은 선수도 계속 뛸 수는 없습니다.', 'Players tire by how much they run and recover on the bench. Not even the best can play every match.')],
-      [tr('하트 세 개', 'THREE HEARTS'), tr('지면 하나를 잃고, 다 잃으면 처음부터입니다. 경기 중간에 나가도 패배로 칩니다.', 'A defeat costs one, and without hearts it is over. Walking out counts as a defeat.')],
+    for (const [mark, head, text] of [
+      ['▦', tr('뽑기', 'DRAW'), tr('레버로 다섯 명', 'Five from the lever')],
+      ['◎', tr('골 = 코인', 'GOALS = COINS'), tr('멋지게 넣을수록 비싸다', 'The better the goal, the more it pays')],
+      ['▲', tr('영입 · 강화', 'BUILD'), tr('코인으로 팀을 키운다', 'Coins make the team')],
+      ['♥', tr('하트 셋', 'THREE HEARTS'), tr('지면 하나씩 사라진다', 'Every defeat costs one')],
     ] as const) {
       const li = el('li');
-      li.append(el('b', '', head), el('span', '', text));
+      li.append(el('i', '', mark), el('b', '', head), el('span', '', text));
       rules.append(li);
     }
     const r = this.ctx.record();
-    panel.append(rules, el('p', 'rn-record', r.runs > 0 ? tr(`지금까지 ${r.runs}번 도전 · 최고 ${r.best}승 · 완주 ${r.cleared}번`, `${r.runs} runs so far · best ${r.best} wins · cleared ${r.cleared}`) : tr('아직 도전한 적이 없습니다.', 'No runs yet.')));
+    panel.append(rules, el('p', 'rn-record', r.runs > 0 ? tr(`도전 ${r.runs} · 최고 ${r.best}승 · 완주 ${r.cleared}`, `Runs ${r.runs} · best ${r.best} wins · cleared ${r.cleared}`) : tr('첫 도전!', 'Your first run!')));
     const acts = el('div', 'su-acts');
     acts.append(btn(tr('레버 당기기 ▶', 'PULL THE LEVER ▶'), () => this.pull(), 'btn go'));
     return [panel, acts];
@@ -157,32 +158,47 @@ export class RunScreen extends Screen {
     this.spin(new Set());
   }
 
-  /** Shows the machine with every reel not in `still` turning until it stops on the player drawn. */
+  /**
+   * Every reel not in `still` turns, and they stop one after another. The one moment that counts is
+   * a real card: its reel turns on alone while the others go dark, and then it lands.
+   */
   private spin(still: ReadonlySet<number>): void {
     this.spinning = !calm();
     this.show(true);
     if (!this.spinning) return;
-    const reels = [...this.root.querySelectorAll<HTMLElement>('.rn-reel')];
+    const machine = this.root.querySelector<HTMLElement>('.rn-machine')!;
+    const reels = [...machine.querySelectorAll<HTMLElement>('.rn-reel')];
     const turning = reels.filter((_, i) => !still.has(i));
-    const run = this.ctx.load()!;
+    machine.classList.add('running');
+    let stop = 0.45;
     turning.forEach((reel, n) => {
       const strip = reel.querySelector<HTMLElement>('.rn-strip')!;
-      const seconds = 0.9 + n * 0.32;
+      const lucky = reel.classList.contains('hit');
+      const alone = stop * 1000;
+      stop += lucky ? 1.15 : 0.24;
+      const seconds = stop;
       reel.classList.add('turning');
       strip.style.transition = 'none';
       strip.style.transform = `translateY(-${((strip.childElementCount - 1) / strip.childElementCount) * 100}%)`;
       void strip.offsetHeight;
       strip.style.transition = `transform ${seconds}s cubic-bezier(0.16, 0.84, 0.3, 1.04)`;
       strip.style.transform = 'translateY(0)';
-      for (let k = 0; k < 7 + n * 2; k++) window.setTimeout(() => reel.isConnected && this.ctx.sound('tick', 0.5), (seconds * 1000 * k * k) / (7 + n * 2) ** 2);
+      const ticks = 7 + n * 2;
+      for (let k = 0; k < ticks; k++) window.setTimeout(() => reel.isConnected && this.ctx.sound('tick', 0.5), (seconds * 1000 * k * k) / ticks ** 2);
+      if (lucky) window.setTimeout(() => {
+        machine.classList.add('hush');
+        reel.classList.add('alone');
+      }, alone);
       window.setTimeout(() => {
         if (!reel.isConnected) return;
-        reel.classList.remove('turning');
+        machine.classList.remove('hush');
+        reel.classList.remove('turning', 'alone');
         reel.classList.add('landed');
-        const lucky = !cardOf(run.team.players[reels.indexOf(reel)]!)?.player.origin?.startsWith('DNG');
         this.ctx.sound(lucky ? 'lucky' : 'card', 0.8);
         if (n < turning.length - 1) return;
         this.spinning = false;
+        machine.classList.remove('running');
+        this.root.querySelector('.rn-sum')?.classList.add('landed');
         for (const b of this.root.querySelectorAll<HTMLButtonElement>('.rn-machine button, .rn-draw button')) b.disabled = b.dataset.off === 'yes';
       }, seconds * 1000);
     });
@@ -205,16 +221,18 @@ export class RunScreen extends Screen {
       window_.append(strip);
       const text = el('div', 'rn-reel-text');
       text.append(
+        el('span', 'rn-role', RoleLabels[p.role]),
+        this.number(overall(p), this.held.has(i) ? undefined : this.before?.[i]),
         el('b', '', p.name),
-        el('span', 'rn-role', `${RoleLabels[p.role]} · ${cardRating(p)}`),
-        el('small', '', street ? tr('동네 선수', 'Local') : card?.season ? `${card.club.name} ${card.season}` : (card?.club.name ?? '')),
+        el('small', '', street ? '' : card?.season ? `${card.club.name} ${card.season}` : (card?.club.name ?? '')),
       );
-      const hold = btn(this.held.has(i) ? tr('고정됨', 'HELD') : tr('고정', 'HOLD'), () => {
+      const hold = btn(this.held.has(i) ? tr('■ 고정됨', '■ HELD') : tr('고정', 'HOLD'), () => {
         if (this.held.has(i)) this.held.delete(i);
         else this.held.add(i);
         this.ctx.sound('tick', 1);
         this.show(false);
       }, 'btn rn-hold');
+      window_.addEventListener('click', () => hold.click()); // the face is the easy target
       hold.setAttribute('aria-pressed', String(this.held.has(i)));
       hold.disabled = this.spinning || run.spins <= 0;
       if (run.spins <= 0) hold.dataset.off = 'yes';
@@ -224,6 +242,7 @@ export class RunScreen extends Screen {
     const acts = el('div', 'su-acts rn-draw');
     const again = btn(tr(`다시 돌리기 (${run.spins})`, `SPIN AGAIN (${run.spins})`), () => {
       const still = new Set(this.held);
+      this.before = run.team.players.map(overall);
       this.ctx.save(respin(run, still));
       this.held = still;
       this.spin(still);
@@ -233,8 +252,18 @@ export class RunScreen extends Screen {
     again.disabled = this.spinning || none;
     const go = btn(tr('이 다섯으로 ▶', 'THESE FIVE ▶'), () => this.go(keepFive(this.ctx.load()!)), 'btn go');
     go.disabled = this.spinning;
-    acts.append(again, go);
-    return [el('p', 'ca-intro', run.spins > 0 ? tr('남기고 싶은 자리를 고정하고 나머지를 다시 돌리세요. 가끔 진짜 카드가 터집니다.', 'Hold the ones you want to keep and spin the others. Now and then a real card turns up.') : tr('더 돌릴 수 없습니다. 이 다섯 명과 시작합니다.', 'No spins left: these are your five.')), machine, acts, colourChips(run.team.players)];
+    const sum = el('div', `rn-sum${this.spinning ? '' : ' still'}`);
+    const was = this.before ? Math.round(this.before.reduce((a, b) => a + b, 0) / this.before.length) : undefined;
+    sum.append(el('small', '', tr('팀 OVR', 'TEAM OVR')), this.number(teamOverall(run.team), was));
+    acts.append(sum, again, go);
+    return [el('p', 'ca-intro', run.spins > 0 ? tr('남길 선수를 고정하고 다시 돌리세요.', 'Hold who you want, spin the rest.') : tr('이 다섯 명과 시작!', 'These are your five!')), machine, acts, colourChips(run.team.players)];
+  }
+
+  /** A rating as a big number, with what changed since `was`. */
+  private number(now: number, was?: number): HTMLElement {
+    const box = el('span', 'rn-big', String(now));
+    if (was !== undefined && was !== now) box.append(el('em', now > was ? 'up' : 'down', `${now > was ? '▲' : '▼'}${Math.abs(now - was)}`));
+    return box;
   }
 
   private captain(run: Run): HTMLElement[] {
@@ -242,7 +271,7 @@ export class RunScreen extends Screen {
     run.offers.forEach((o, i) => {
       if (o.kind === 'card') list.append(this.card(o.origin, run, null, () => this.go(chooseCaptain(run, i))));
     });
-    return [el('p', 'ca-intro', tr('주장을 고르세요. 그 자리에 있던 선수는 벤치로 갑니다. 주장과 같은 클럽이나 나라 선수를 모으면 팀컬러가 켜집니다.', 'Choose your captain. Whoever had his position goes to the bench. Team-mates of his club or country will light up a team colour.')), list];
+    return [el('p', 'ca-intro', tr('주장을 고르세요. 같은 클럽·나라를 모으면 팀컬러가 켜집니다.', 'Choose your captain. Collect his club or country for a team colour.')), list];
   }
 
   // ---------------------------------------------------------------------------
@@ -301,7 +330,7 @@ export class RunScreen extends Screen {
   private squad(run: Run, title: string, pick: (place: number) => { readonly note?: string; readonly run: () => void } | null): HTMLElement {
     const panel = el('section', 'rn-squad panel');
     const head = el('div', 'su-heading');
-    head.append(kit(run.team), el('span', 'tname', title), el('span', 'rn-count', tr(`${squadOf(run).length}명 (최대 ${5 + BENCH}명)`, `${squadOf(run).length} players (${5 + BENCH} at most)`)));
+    head.append(kit(run.team), el('span', 'tname', title), el('span', 'rn-count', `${squadOf(run).length}/${5 + BENCH}`));
     panel.append(head);
     const spent = new Set(mustRest(run));
     const row = (label: string, from: number, players: readonly PlayerSetup[]): void => {
@@ -319,16 +348,16 @@ export class RunScreen extends Screen {
         const less = tiredBy(condition);
         b.append(
           portraitImg(cardOf(p)?.club ?? run.team, p), name,
-          el('span', 'rn-role', `${RoleLabels[p.role]} ${cardRating(p)}${level > 0 ? ` +${level}` : ''}`),
+          el('span', 'rn-role', `${RoleLabels[p.role]} ${overall(p)}${level > 0 ? ` +${level}` : ''}`),
           bar,
-          el('small', less > 0 ? 'low' : '', choice?.note ?? (condition < Condition.spent ? tr('탈진', 'Spent') : less > 0 ? tr(`${condition}% · 능력 -${less}`, `${condition}% · -${less}`) : `${condition}%`)),
+          el('small', less > 0 ? 'low' : '', choice?.note ?? (condition < Condition.spent ? tr('탈진', 'Spent') : less > 0 ? `${condition}% · -${less}` : `${condition}%`)),
         );
         list.append(b);
       });
       panel.append(el('h4', '', label), list);
     };
     row(tr('주전', 'STARTING FIVE'), 0, run.team.players);
-    if (run.bench.length > 0) row(tr(`벤치 · 쉬면 한 경기에 +${Condition.rest}`, `BENCH · a match off gives +${Condition.rest}`), 5, run.bench);
+    if (run.bench.length > 0) row(tr(`벤치 · 쉬면 +${Condition.rest}%`, `BENCH · rest +${Condition.rest}%`), 5, run.bench);
     panel.append(colourChips(run.team.players, colourExtra(run)));
     return panel;
   }
@@ -336,7 +365,8 @@ export class RunScreen extends Screen {
   private route(run: Run): HTMLElement[] {
     const stage = stageAt(run.stage);
     const last = run.stage === STAGES.length - 1;
-    const intro = el('p', 'ca-intro', `${run.walkedOut ? tr('중간에 나온 경기는 패배로 칩니다. ', 'The match you left counts as a defeat. ') : ''}${last ? tr('마지막 보스입니다. 상대를 고르고, 작전을 고르고, 누구를 쉬게 할지 정하세요.', 'The last boss. Choose him, choose a plan, and decide who rests.') : stage.boss ? tr('보스전입니다. 두 보스의 특징을 비교하고 작전을 고르세요. 이기면 하트 하나를 되찾습니다.', 'A boss match. Compare what the two are known for and choose a plan. A win gives back a heart.') : tr('상대를 고르고, 작전을 고르고, 누구를 쉬게 할지 정하세요.', 'Choose an opponent, choose a plan, and decide who rests.')}`);
+    const say_ = `${run.walkedOut ? tr('중간에 나와 패배 처리됐습니다. ', 'Walking out counted as a defeat. ') : ''}${last ? tr('마지막 보스!', 'The last boss!') : stage.boss ? tr('보스전! 이기면 ♥ +1', 'Boss match! Win for ♥ +1') : ''}`;
+    const intro = say_ ? [el('p', 'ca-intro', say_)] : [];
     const list = el('div', 'rn-foes');
     run.route.forEach((_, i) => {
       const o = opponentAt(run, i);
@@ -347,7 +377,7 @@ export class RunScreen extends Screen {
       }, `rn-foe ca-foe panel${o.elite ? ' elite' : ''}${this.foe === i ? ' chosen' : ''}`);
       c.setAttribute('aria-pressed', String(this.foe === i));
       const title = el('div', 'su-heading');
-      title.append(kit(o.team), el('span', 'tname', o.season ? `${o.team.name} ${o.season}` : o.team.name), el('span', 'tag', o.boss ? tr('보스', 'BOSS') : o.elite ? tr('강적', 'ELITE') : tr('일반', 'NORMAL')));
+      title.append(kit(o.team), el('span', 'tname', o.season ? `${o.team.name} ${o.season}` : o.team.name), this.number(teamOverall(opponentTeam(o, this.plan))), el('span', 'tag', o.boss ? tr('보스', 'BOSS') : o.elite ? tr('강적', 'ELITE') : tr('일반', 'NORMAL')));
       const faces = el('div', 'ms-faces');
       for (const p of o.team.players) {
         const f = el('div');
@@ -358,11 +388,13 @@ export class RunScreen extends Screen {
       for (const id of o.traits) {
         const trait = BossTraits[id];
         const box = el('div', 'rn-trait');
-        box.append(el('b', '', `★ ${trait.name}`), el('span', '', trait.text), el('small', '', tr(`공략: ${trait.tip}`, `Tip: ${trait.tip}`)));
+        box.append(el('b', '', `★ ${trait.name}`), el('span', '', trait.text), el('small', '', `→ ${trait.tip}`));
         c.append(box);
       }
       const terms = [Difficulty[o.difficulty].name, o.session === 'day' ? tr('낮', 'Day') : tr('밤', 'Night'), o.weather === 'rain' ? tr('비', 'Rain') : tr('맑음', 'Clear')];
-      c.append(el('p', 'ca-terms', terms.join(' · ')));
+      const line = el('p', 'ca-terms', terms.join(' · '));
+      line.append(el('b', 'rn-win', tr(`승리 +${winPay(o)}`, `Win +${winPay(o)}`)));
+      c.append(line);
       list.append(c);
     });
 
@@ -379,7 +411,7 @@ export class RunScreen extends Screen {
       plans.append(b);
     }
 
-    const board = this.squad(run, tr('누가 뛰고 누가 쉴까요?', 'Who plays, who rests?'), (place) => ({
+    const board = this.squad(run, tr('3. 선수', '3. PLAYERS'), (place) => ({
       run: () => {
         if (this.moving === null) this.moving = place;
         else {
@@ -396,42 +428,39 @@ export class RunScreen extends Screen {
       b.setAttribute('aria-pressed', String(f.id === run.team.formationId));
       shapes.append(b);
     }
-    board.append(el('p', 'rn-hint', this.moving === null ? tr('두 선수를 차례로 누르면 자리를 바꿉니다.', 'Press two players in turn to swap them.') : tr('바꿀 선수를 누르세요.', 'Now the one to swap with.')), shapes);
+    board.append(el('p', 'rn-hint', this.moving === null ? tr('두 명을 눌러 교체', 'Press two to swap') : tr('누구와 바꿀까요?', 'Swap with whom?')), shapes);
 
     const spent = mustRest(run);
-    const missing = this.foe === null && this.plan === null ? tr('상대와 작전을 고르세요.', 'Choose an opponent and a plan.') : this.foe === null ? tr('상대를 고르세요.', 'Choose an opponent.') : this.plan === null ? tr('작전을 고르세요.', 'Choose a plan.') : '';
+    const missing = this.foe === null && this.plan === null ? tr('상대와 작전을 고르세요', 'Choose an opponent and a plan') : this.foe === null ? tr('상대를 고르세요', 'Choose an opponent') : this.plan === null ? tr('작전을 고르세요', 'Choose a plan') : '';
     const foot = el('footer', 'ed-foot ca-foot');
     const acts = el('div', 'su-acts ca-acts');
-    const say = spent.length > 0 ? tr(`${run.team.players[spent[0]!]!.name} 선수는 탈진했습니다. 벤치와 바꾸세요.`, `${run.team.players[spent[0]!]!.name} is spent: bring somebody on.`) : missing;
+    const say = spent.length > 0 ? tr(`${run.team.players[spent[0]!]!.name} 탈진! 벤치와 바꾸세요`, `${run.team.players[spent[0]!]!.name} is spent: swap him`) : missing;
     const go = btn('KICK OFF ▶', () => this.ctx.play(this.foe!, this.plan!), 'btn go');
     go.disabled = say !== '';
     acts.append(this.quit(), go);
-    foot.append(el('div', 'ed-msg warn', say), acts);
-    return [this.status(run), intro, list, el('h3', 'rn-h', tr('이번 경기 작전', 'THE PLAN FOR THIS MATCH')), plans, board, foot];
+    foot.append(...(say ? [el('div', 'ed-msg warn', say)] : [this.versus(run)]), acts);
+    return [this.status(run), ...intro, el('h3', 'rn-h', tr('1. 상대', '1. OPPONENT')), list, el('h3', 'rn-h', tr('2. 작전', '2. PLAN')), plans, board, foot];
+  }
+
+  /** Your side against theirs as they would kick off now: plan, colours, relics and tired legs included. */
+  private versus(run: Run): HTMLElement {
+    const o = opponentAt(run, this.foe!);
+    const us = teamOverall(runTeam(run, o.weather, this.plan));
+    const them = teamOverall(opponentTeam(o, this.plan));
+    const box = el('div', 'rn-versus');
+    box.append(el('small', '', tr('우리', 'US')), el('b', us >= them ? 'up' : 'down', String(us)), el('i', '', 'VS'), el('b', '', String(them)), el('small', '', o.team.abbreviation));
+    return box;
   }
 
   private card(origin: string, run: Run, price: number | null, onPick: () => void): HTMLButtonElement {
     const c = cardByOrigin(origin);
     const tier = tierOf(origin);
-    const b = button('', onPick, `rn-card ${tier}`);
-    const from = el('span', 'pp-from');
-    const dot = el('i');
-    dot.style.background = hex(c.club.kit.primary);
-    from.append(dot, c.season ? `${c.club.name} ${c.season}` : c.club.name);
-    const style = c.player.playStyle && c.player.playStyle !== 'custom' ? PLAY_STYLE_NAMES[c.player.playStyle] : '';
-    const top = el('span', 'rn-top');
-    top.append(el('b', 'rn-ovr', String(cardRating(c.player))), el('span', 'rn-tier', TIER_NAMES[tier]));
-    const stats = el('div', 'pp-stats');
-    for (const key of c.player.role === 'GK' ? KEEPER : OUTFIELD) {
-      const s = el('span');
-      s.append(el('small', '', key.toUpperCase()), el('b', '', String(c.player.attributes[key])));
-      stats.append(s);
-    }
-    b.append(top, portraitImg(c.club, c.player), el('b', 'rn-name', c.player.name), from, el('span', 'rn-role', `${RoleLabels[c.player.role]} · ${style}`), stats);
+    const b = button('', onPick, `rn-card player ${tier}`);
+    b.append(cardFace(c));
     // What he would light up or strengthen, in the place where he does it best.
     const now = new Map(teamColours(run.team.players, colourExtra(run)).map((x) => [`${x.kind}${x.id}`, x.bonus]));
     const gain = coloursWith(run, origin).filter((x) => x.kind !== 'complete' && x.bonus > (now.get(`${x.kind}${x.id}`) ?? 0));
-    if (gain.length > 0) b.append(el('span', 'rn-link', tr(`팀컬러 ${gain.map((x) => `${x.name} +${x.bonus}`).join(', ')}`, `Team colour ${gain.map((x) => `${x.name} +${x.bonus}`).join(', ')}`)));
+    if (gain.length > 0) b.append(el('span', 'rn-link', `▲ ${gain.map((x) => `${x.name} +${x.bonus}`).join(', ')}`));
     if (price !== null) b.append(this.tag(run, price));
     return b;
   }
@@ -455,9 +484,9 @@ export class RunScreen extends Screen {
       else {
         const [mark, name, kind, text] =
           o.kind === 'relic' ? ['◆', Relics[o.id].name, relicKind(o.id), Relics[o.id].text] as const
-          : o.kind === 'heart' ? ['♥', tr('하트', 'Heart'), tr('회복', 'RECOVERY'), tr('하트 하나를 되찾습니다.', 'Get one heart back.')] as const
-          : o.kind === 'physio' ? ['✚', tr('집중 치료', 'Treatment'), tr('컨디션', 'CONDITION'), tr(`선수 한 명의 컨디션 +${Condition.physio}. 여러 번 살 수 있습니다.`, `One player: condition +${Condition.physio}. Can be bought again.`)] as const
-          : ['▲', tr('선수 강화', 'Upgrade'), tr('강화', 'UPGRADE'), tr(`선수 한 명의 주요 능력치 +${UPGRADE.points}. 한 명당 세 번까지.`, `One player: main ratings +${UPGRADE.points}. Three times each at most.`)] as const;
+          : o.kind === 'heart' ? ['♥', tr('하트', 'Heart'), tr('회복', 'RECOVERY'), tr('♥ +1', '♥ +1')] as const
+          : o.kind === 'physio' ? ['✚', tr('집중 치료', 'Treatment'), tr('컨디션', 'CONDITION'), tr(`한 명 +${Condition.physio}%`, `One player +${Condition.physio}%`)] as const
+          : ['▲', tr('선수 강화', 'Upgrade'), tr('강화', 'UPGRADE'), tr(`한 명 +${UPGRADE.points} (최대 3번)`, `One player +${UPGRADE.points} (3 times at most)`)] as const;
         c = button('', () => (o.kind === 'relic' || o.kind === 'heart' ? this.purchase(run, i) : this.choose(i)), `rn-card ware ${o.kind}${o.kind === 'relic' ? ` ${relicClass(o.id)}` : ''}`);
         c.append(el('span', 'rn-mark', mark), el('b', 'rn-name', name), el('span', 'rn-kind', kind), el('span', 'rn-text', text), this.tag(run, price));
       }
@@ -492,7 +521,7 @@ export class RunScreen extends Screen {
       [tr('골', 'Goals'), p.goals], [tr('승리', 'Win'), p.win], [tr('무실점', 'Clean sheet'), p.cleanSheet], [tr('이자', 'Interest'), p.interest], [tr('내기', 'Bet'), p.wager],
     ] as const;
     const shown = parts.filter(([, n]) => n !== 0);
-    if (shown.length === 0) line.textContent = tr('이번 경기에서는 번 코인이 없습니다.', 'That match brought no coins.');
+    if (shown.length === 0) line.textContent = tr('이번엔 코인 0', 'No coins this time');
     for (const [name, n] of shown) {
       const s = el('span', n < 0 ? 'minus' : '');
       s.append(el('small', '', name), el('b', '', `${n > 0 ? '+' : ''}${coins(n)}`));
@@ -519,9 +548,9 @@ export class RunScreen extends Screen {
   private choosing(run: Run, ware: number): HTMLElement[] {
     const o = run.shelf[ware]!.offer;
     const [title, text] =
-      o.kind === 'card' ? [tr('누구를 내보낼까요?', 'Who leaves?'), tr(`벤치가 꽉 찼습니다. ${cardByOrigin(o.origin).player.name} 대신 한 명이 떠나고, 강화한 능력치도 함께 떠납니다.`, `The bench is full. One player leaves for ${cardByOrigin(o.origin).player.name}, and his upgrades go with him.`)]
-      : o.kind === 'physio' ? [tr('누구를 치료할까요?', 'Whom to treat?'), tr(`컨디션이 ${Condition.physio} 오릅니다.`, `Condition goes up by ${Condition.physio}.`)]
-      : [tr('누구를 강화할까요?', 'Whom to upgrade?'), tr(`주요 능력치가 모두 ${UPGRADE.points}씩 오릅니다. 단계가 오를수록 비싸집니다.`, `All main ratings go up by ${UPGRADE.points}. Every further step costs more.`)];
+      o.kind === 'card' ? [tr('누구를 내보낼까요?', 'Who leaves?'), tr(`벤치가 꽉 찼습니다. ${cardByOrigin(o.origin).player.name} 대신 한 명이 떠납니다.`, `The bench is full: one player leaves for ${cardByOrigin(o.origin).player.name}.`)]
+      : o.kind === 'physio' ? [tr('누구를 치료할까요?', 'Whom to treat?'), tr(`컨디션 +${Condition.physio}%`, `Condition +${Condition.physio}%`)]
+      : [tr('누구를 강화할까요?', 'Whom to upgrade?'), tr(`능력치 +${UPGRADE.points}. 할수록 비싸집니다.`, `Ratings +${UPGRADE.points}. Each step costs more.`)];
     const board = this.squad(run, title, (place) => {
       if (o.kind === 'card') return placesFor(run, o.origin).includes(place) ? { note: tr('내보내기', 'Leaves'), run: () => this.purchase(run, ware, place) } : null;
       if (o.kind === 'physio') return conditionOf(run, squadOf(run)[place]!) < 100 ? { run: () => this.purchase(run, ware, place) } : null;
@@ -550,9 +579,9 @@ export class RunScreen extends Screen {
     const r = this.ctx.record();
     panel.append(
       el('h2', '', won ? tr('일곱 팀 전부 격파!', 'ALL SEVEN BEATEN!') : tr(`${run.stage}승에서 멈췄습니다`, `STOPPED AFTER ${run.stage} WINS`)),
-      el('p', '', won ? tr('여기서 끝내도 완주입니다. 더 가면 모든 상대가 보스의 특징을 달고 나옵니다.', 'You have cleared the run. Go on, and every opponent will have a boss speciality.') : tr('하트를 모두 잃었습니다. 다음 판에는 다른 선수가 나옵니다.', 'No hearts left. Next time other players will turn up.')),
+      el('p', '', won ? tr('완주! 더 가면 모두가 보스급입니다.', 'Cleared! From here on, everybody plays like a boss.') : tr('하트를 모두 잃었습니다.', 'No hearts left.')),
       faces, colourChips(run.team.players, colourExtra(run)),
-      el('p', 'ca-record', tr(`${r.runs}번 도전 · 최고 ${r.best}승 · 완주 ${r.cleared}번`, `${r.runs} runs · best ${r.best} wins · cleared ${r.cleared}`)),
+      el('p', 'ca-record', tr(`도전 ${r.runs} · 최고 ${r.best}승 · 완주 ${r.cleared}`, `Runs ${r.runs} · best ${r.best} wins · cleared ${r.cleared}`)),
     );
     const acts = el('div', 'su-acts');
     if (won) acts.append(btn(tr('새로 도전', 'NEW RUN'), () => this.pull()), btn(tr('무한 도전 ▶', 'GO ON ▶'), () => this.go(goOn(run)), 'btn go'));

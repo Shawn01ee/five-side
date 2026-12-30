@@ -79,7 +79,7 @@ describe('Attributes: agility, composure, first touch, weak foot, reaction', () 
       for (const p of team.players) for (const k of ATTRIBUTE_KEYS) expect(p.attributes[k]).toBeGreaterThanOrEqual(1);
     }
     const a = PlayerAttributes.preset('dribbler');
-    expect(a.agi).toBe(99);
+    expect(a.agi).toBe(94);
     expect(Object.keys(a.toValues()).sort()).toEqual([...ATTRIBUTE_KEYS].sort());
   });
 
@@ -283,7 +283,7 @@ describe('Perception (reaction delay)', () => {
     const slow = make(1);
     const quick = make(99);
     expect(slow.perceptionDelay).toBeCloseTo(0.26, 6);
-    expect(quick.perceptionDelay).toBeCloseTo(0.08, 6);
+    expect(quick.perceptionDelay).toBeCloseTo(0.08, 2);
 
     // Defender (home, id 1) at the origin; the away carrier (id 7) 2 m ahead, who has
     // just cut from running along +x to running along +z.

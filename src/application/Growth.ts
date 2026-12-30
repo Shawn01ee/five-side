@@ -47,11 +47,11 @@ export interface Showing {
 
 export const GrowthTuning = {
   /** Rating points an average showing is worth before `room` takes its share. */
-  base: 14,
+  base: 16,
   /** Share that goes to the chosen training; the rest follows what he did in the match. */
   focusShare: 0.5,
   /** A rating this far below 99 grows at full speed; closer to the top it slows down. */
-  room: 20,
+  room: 35,
   max: 99,
 } as const;
 

@@ -47,9 +47,9 @@ const NATIONS: Readonly<Record<string, Colour>> = {
 };
 
 /** Points on each of the colour's three ratings, by how many of the five share it. */
-export const COLOUR_BONUS: Readonly<Record<number, number>> = { 2: 2, 3: 4, 4: 7, 5: 10 };
+export const COLOUR_BONUS: Readonly<Record<number, number>> = { 2: 3, 3: 6, 4: 9, 5: 13 };
 /** All five from the very same side (one season of one club, or a ready-made team): this much more on the main ratings. */
-export const COMPLETE_BONUS = 3;
+export const COMPLETE_BONUS = 5;
 const MAIN: readonly Key[] = ['pac', 'sho', 'pas', 'dri', 'def'];
 const KEEPER: readonly Key[] = ['ref', 'han', 'pos'];
 

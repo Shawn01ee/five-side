@@ -25,8 +25,34 @@ export interface AttributeValues {
 
 export type AttributePresetId = 'balanced' | 'playmaker' | 'finisher' | 'dribbler' | 'defender' | 'speedster' | 'goalkeeper';
 
+type Knot = readonly [number, number];
+const along = (knots: readonly Knot[], v: number): number => {
+  let i = 1;
+  while (i < knots.length - 1 && v > knots[i]![0]) i++;
+  const [x0, y0] = knots[i - 1]!;
+  const [x1, y1] = knots[i]!;
+  return y0 + ((y1 - y0) * Math.min(Math.max(v, knots[0]![0]) - x0, x1 - x0)) / (x1 - x0);
+};
+
 /**
- * Play-style presets. The baseline is "maxed" (what the user found plays like a real
+ * Two scales. The rosters in the code are written on the first one, where good players all sit
+ * between 90 and 99. What a player has, what is shown and what bonuses add to is the second one:
+ * a local is in the sixties, a legend's best rating is 94, and the way to 99 is left to team
+ * colours, relics and training.
+ */
+const RATING_OF: readonly Knot[] = [[1, 1], [30, 30], [60, 42], [70, 50], [80, 60], [85, 65], [90, 72], [93, 78], [95, 83], [97, 88], [99, 94]];
+/** How good a rating is on the pitch, on the first scale. About the way back for good players; below them it falls off faster, so that a tier is felt and not only read. */
+const WORTH: readonly Knot[] = [[1, 1], [30, 30], [42, 60], [50, 70], [60, 79], [65, 83.5], [72, 86.5], [78, 90], [83, 94], [88, 97], [94, 98.8], [99, 99]];
+
+/** From the scale rosters are written on (and used to be saved on) to the one players have. */
+export const toRating = (written: number): number => Math.round(along(RATING_OF, written));
+export const toRatings = <T extends Partial<AttributeValues>>(written: T): T =>
+  Object.fromEntries(Object.entries(written).map(([k, v]) => [k, typeof v === 'number' ? toRating(v) : v])) as T;
+/** 0 to 1: what a rating is worth on the pitch. */
+export const ability01 = (rating: number): number => rating01(along(WORTH, rating));
+
+/**
+ * Play-style presets, as written (see RATING_OF). The baseline is "maxed" (what the user found plays like a real
  * player); each style keeps 99 in its speciality and gives a little elsewhere.
  */
 const PRESETS: Record<AttributePresetId, AttributeValues> = {
@@ -76,13 +102,14 @@ export class PlayerAttributes implements AttributeValues {
     this.pos = clampRating(values.pos);
   }
 
+  /** `variation` is on the scale the presets are written on. */
   static preset(id: AttributePresetId, variation: Partial<AttributeValues> = {}): PlayerAttributes {
-    return new PlayerAttributes({ ...PRESETS[id], ...variation });
+    return new PlayerAttributes(toRatings({ ...PRESETS[id], ...variation }));
   }
 
-  /** Raw preset values, for rosters and the editor. */
+  /** The ratings of a preset, for repairs and the editor. */
   static presetValues(id: AttributePresetId): AttributeValues {
-    return { ...PRESETS[id] };
+    return toRatings(PRESETS[id]);
   }
 
   /** A plain copy of every rating, for serialisation (no getters). */
@@ -95,37 +122,37 @@ export class PlayerAttributes implements AttributeValues {
   }
 
   get pace01(): number {
-    return rating01(this.pac);
+    return ability01(this.pac);
   }
   get shooting01(): number {
-    return rating01(this.sho);
+    return ability01(this.sho);
   }
   get passing01(): number {
-    return rating01(this.pas);
+    return ability01(this.pas);
   }
   get dribbling01(): number {
-    return rating01(this.dri);
+    return ability01(this.dri);
   }
   get defending01(): number {
-    return rating01(this.def);
+    return ability01(this.def);
   }
   get stamina01(): number {
-    return rating01(this.sta);
+    return ability01(this.sta);
   }
   get agility01(): number {
-    return rating01(this.agi);
+    return ability01(this.agi);
   }
   get composure01(): number {
-    return rating01(this.cmp);
+    return ability01(this.cmp);
   }
   get firstTouch01(): number {
-    return rating01(this.ftc);
+    return ability01(this.ftc);
   }
   get weakFoot01(): number {
-    return rating01(this.wkf);
+    return ability01(this.wkf);
   }
   get reaction01(): number {
-    return rating01(this.rea);
+    return ability01(this.rea);
   }
   /**
    * How much of the usual pressure penalty this player suffers: 1.6x at composure 1,
@@ -135,13 +162,13 @@ export class PlayerAttributes implements AttributeValues {
     return 1.6 - 0.8 * this.composure01;
   }
   get reflexes01(): number {
-    return rating01(this.ref);
+    return ability01(this.ref);
   }
   get handling01(): number {
-    return rating01(this.han);
+    return ability01(this.han);
   }
   get positioning01(): number {
-    return rating01(this.pos);
+    return ability01(this.pos);
   }
 }
 

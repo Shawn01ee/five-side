@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { cardOf, PlayerPool, samePerson, StreetPool } from '../src/application/PlayerPool';
 import {
   addRun, BENCH, BossTraits, buy, cardByOrigin, chooseCaptain, COIN_RELICS, Condition, conditionOf, extendRun, finishMatch, goOn, HEARTS, income, keepFive, kickOff, leaveShop, levelOf, mustRest, newRun, NO_RECORD, opponentAt, opponentPerks, opponentTeam, payRules,
-  placesFor, PLAY_RELICS, Plans, priceOf, readRecord, readRun, Relics, respin, restock, restockPrice, runPerks, runTeam, settle, SPINS, squadOf, stageAt, STAGES, swap, tierOf, tiredBy, upgradePrice, type Offer, type PlanId, type RelicId, type Run,
+  placesFor, PLAY_RELICS, Plans, priceOf, readRecord, readRun, Relics, respin, restock, restockPrice, runPerks, runTeam, settle, SPINS, squadOf, stageAt, STAGES, swap, tiredBy, upgradePrice, type Offer, type PlanId, type RelicId, type Run,
 } from '../src/application/Run';
 import { DIFFICULTY_ORDER } from '../src/config/DifficultyConfig';
 import type { PlayerSetup } from '../src/domain/models/TeamSetup';
+import { tierOf } from '../src/application/Tiers';
+import { StreetPlayers } from '../src/application/LocalTeam';
+import { overall } from '../src/domain/rules/Overall';
 import { checkTeam, kitsClash } from '../src/domain/rules/RosterRules';
 
 const started = (seed = 1): Run => chooseCaptain(keepFive(newRun(seed)), 0);
@@ -388,6 +391,27 @@ describe('A stored run', () => {
   });
 
   it('knows a tier for every card', () => {
-    for (const c of PlayerPool) expect(['bronze', 'silver', 'gold']).toContain(tierOf(c.player.origin!));
+    for (const c of PlayerPool) expect(['bronze', 'silver', 'gold', 'legend']).toContain(tierOf(c.player.origin!));
+  });
+
+  it('has the number say the tier: the neighbourhood below bronze, then silver, gold and legends', () => {
+    const of = (tier: string) => PlayerPool.filter((c) => tierOf(c.player.origin!) === tier).map((c) => overall(c.player));
+    const [bronze, silver, gold, legend] = ['bronze', 'silver', 'gold', 'legend'].map(of) as [number[], number[], number[], number[]];
+    const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+    const street = StreetPlayers.map(overall);
+    expect(Math.max(...street)).toBeLessThan(mean(bronze));
+    expect(Math.max(...bronze)).toBeLessThan(Math.min(...silver));
+    expect(Math.max(...silver)).toBeLessThan(Math.min(...gold));
+    expect(mean(legend)).toBeGreaterThan(mean(gold));
+    // Room for team colours, relics and training.
+    expect(Math.max(...legend)).toBeLessThan(95);
+  });
+
+  it('starts with the neighbourhood and at most a bronze card, and a captain below gold', () => {
+    for (let seed = 1; seed <= 60; seed++) {
+      const r = newRun(seed);
+      for (const p of r.team.players) if (!p.origin!.startsWith('DNG')) expect(tierOf(p.origin!)).toBe('bronze');
+      for (const o of keepFive(r).offers) expect(['bronze', 'silver']).toContain(tierOf((o as { origin: string }).origin));
+    }
   });
 });

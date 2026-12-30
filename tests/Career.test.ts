@@ -124,8 +124,8 @@ describe('A stored career', () => {
   it('from before seasons goes on where it was: beaten clubs are wins, the team and the record stay', () => {
     const old = { version: 1, team: LocalTeam, clubs: LADDER.map((r) => r.club), beaten: 3, signing: true, played: 7, won: 3, halfMinutes: 2 };
     const c = readCareer(stored(old))!;
-    expect(c).toMatchObject({ version: 2, season: 1, played: 7, won: 3, halfMinutes: 2, signing: 'MCT' });
-    expect(c.team).toEqual(LocalTeam);
+    expect(c).toMatchObject({ version: 3, season: 1, played: 7, won: 3, halfMinutes: 2, signing: 'MCT' });
+    expect(c.team.players.map((p) => p.name)).toEqual(LocalTeam.players.map((p) => p.name));
     expect(nextMatch(c)!.club).toBe(LADDER[3]!.club);
     expect(standings(c).find((r) => r.club === YOU)).toMatchObject({ played: 3, won: 3, points: 9 });
     expect(standings(c).find((r) => r.club === 'ASN')!.lost).toBeGreaterThan(0);
@@ -138,10 +138,20 @@ describe('A stored career', () => {
 
   it('that makes no sense is no career, and odd values are put right', () => {
     const c = sign(afterMatch(startCareer(LocalTeam), 3, 0, five()), from('ASN-29'));
-    for (const bad of [null, 1, 'x', {}, { ...c, version: 3 }, { ...c, clubs: [] }, { ...c, clubs: ['XXX'] }, { ...c, clubs: ['ASN', 'ASN'] }, { ...c, team: null }]) expect(readCareer(bad)).toBeNull();
+    for (const bad of [null, 1, 'x', {}, { ...c, version: 4 }, { ...c, clubs: [] }, { ...c, clubs: ['XXX'] }, { ...c, clubs: ['ASN', 'ASN'] }, { ...c, team: null }]) expect(readCareer(bad)).toBeNull();
     const odd = readCareer({ ...c, season: -3, halfMinutes: 'x', signing: 'RML', results: [{ goalsFor: 'a', goalsAgainst: -2 }, 7], growth: { 4: { focus: 'juggling', carry: { sho: 9 }, gained: { sho: 1.5, pas: 4 } }, 55: {} }, history: 'none' })!;
     expect(odd).toMatchObject({ season: 1, halfMinutes: 3, signing: null, results: [{ goalsFor: 0, goalsAgainst: 0 }], history: [] });
     expect(odd.growth).toEqual({ 4: { focus: 'defending', carry: {}, gained: { pas: 4 } } });
+  });
+});
+
+describe('Ratings saved on the old scale', () => {
+  it('are read on the new one, once', () => {
+    const c = startCareer(LocalTeam);
+    const old = (pac: number) => ({ ...c, version: 2, team: { ...c.team, players: c.team.players.map((p) => ({ ...p, attributes: { ...p.attributes, pac } })) } });
+    const now = readCareer(JSON.parse(JSON.stringify(old(95))))!;
+    expect(now.team.players.map((p) => p.attributes.pac)).toEqual(Array(5).fill(83));
+    expect(readCareer(JSON.parse(JSON.stringify(now)))).toEqual(now);
   });
 });
 

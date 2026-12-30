@@ -1,7 +1,7 @@
 import { DIFFICULTY_ORDER, type DifficultyId } from '../config/DifficultyConfig';
 import type { Weather } from '../config/WeatherConfig';
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
-import { kitsClash, repairTeam, signPlayer } from '../domain/rules/RosterRules';
+import { kitsClash, repairTeam, rerated, signPlayer } from '../domain/rules/RosterRules';
 import { TeamCatalogue } from './ClubRosters';
 import { LocalTeam, properName } from './LocalTeam';
 import { focusesFor, grow, newGrowth, readGains, readGrowth, type FocusId, type Gains, type PlayerGrowth, type Showing } from './Growth';
@@ -44,7 +44,7 @@ export interface SeasonRecord {
 }
 
 export interface Career {
-  readonly version: 2;
+  readonly version: 3;
   readonly team: TeamSetup;
   /** The other clubs of the league, in the order you meet them (your own club, if you play as one, is left out). */
   readonly clubs: readonly string[];
@@ -70,7 +70,7 @@ export interface Career {
 const clubOf = (abbreviation: string): TeamSetup => TeamCatalogue.find((t) => t.abbreviation === abbreviation)!;
 
 export const startCareer = (team: TeamSetup, seed = 1): Career => ({
-  version: 2,
+  version: 3,
   team,
   clubs: LADDER.map((r) => r.club).filter((c) => !(c === team.abbreviation && clubOf(c).name === team.name)),
   seed,
@@ -202,11 +202,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 
 /** Reads a stored career, from this version or the one before seasons. Anything that does not add up means there is none. */
 export const readCareer = (raw: unknown): Career | null => {
-  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2) || !isRecord(raw.team) || !Array.isArray(raw.clubs)) return null;
+  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 3) || !isRecord(raw.team) || !Array.isArray(raw.clubs)) return null;
   const known = LADDER.map((x) => x.club);
   const clubs = raw.clubs.filter((x): x is string => typeof x === 'string' && known.includes(x));
   if (clubs.length === 0 || clubs.length !== raw.clubs.length || new Set(clubs).size !== clubs.length) return null;
-  const saved = repairTeam(raw.team, LocalTeam).team;
+  const saved = repairTeam(raw.version === 3 ? raw.team : rerated(raw.team), LocalTeam).team; // before version 3 the ratings were on the old scale
   const team = { ...saved, players: saved.players.map(properName) };
   const base: Career = {
     ...startCareer(team),

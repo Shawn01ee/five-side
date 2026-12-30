@@ -1,38 +1,20 @@
 import { ClubPool, PlayerPool, samePerson, SeasonPool, type PoolPlayer } from '../application/PlayerPool';
-import type { AttributeValues } from '../domain/models/PlayerAttributes';
 import type { PlayerSetup } from '../domain/models/TeamSetup';
-import { RoleLabels, type PlayerRole } from '../domain/models/Types';
-import { PLAY_STYLE_NAMES, ROLE_NAMES } from '../domain/rules/RosterRules';
+import type { PlayerRole } from '../domain/models/Types';
+import { ROLE_NAMES } from '../domain/rules/RosterRules';
 import { tr } from '../i18n/Language';
-import { button, el, hex } from './dom';
-import { portraitImg } from './Portrait';
+import { button, el } from './dom';
+import { cardFace } from './PlayerCard';
 
 type Place = 'all' | 'GK' | 'FIX' | 'ALA' | 'PIV';
 const PLACES: readonly Place[] = ['all', 'GK', 'FIX', 'ALA', 'PIV'];
 const placeOf = (role: PlayerRole): Place => (role === 'ALA_L' || role === 'ALA_R' ? 'ALA' : role);
 
-const OUTFIELD: ReadonlyArray<keyof AttributeValues> = ['pac', 'sho', 'pas', 'dri', 'def'];
-const KEEPER: ReadonlyArray<keyof AttributeValues> = ['ref', 'han', 'pos', 'pas'];
-
-/** A club player as a card: face, club, style, and his ratings coloured against the player he would replace. */
+/** A player to choose, as a card. His ratings are drawn against the player he would replace. */
 export const playerCard = (choice: PoolPlayer, leaving: PlayerSetup, note: string | null, onPick: () => void): HTMLButtonElement => {
-  const { club, player } = choice;
   const card = button('', onPick, 'pp-card');
-  const who = el('div', 'pp-who');
-  const clubLine = el('span', 'pp-from');
-  const dot = el('i');
-  dot.style.background = hex(club.kit.primary);
-  clubLine.append(dot, choice.season ? `${club.name} ${choice.season}` : club.name);
-  const style = player.playStyle && player.playStyle !== 'custom' ? PLAY_STYLE_NAMES[player.playStyle] : '';
-  who.append(el('b', '', player.name), clubLine, el('span', 'pp-role', note ?? `${RoleLabels[player.role]} · ${style}`));
-  const stats = el('div', 'pp-stats');
-  for (const key of leaving.role === 'GK' ? KEEPER : OUTFIELD) {
-    const diff = player.attributes[key] - leaving.attributes[key];
-    const stat = el('span', diff > 0 ? 'up' : diff < 0 ? 'down' : '');
-    stat.append(el('small', '', key.toUpperCase()), el('b', '', String(player.attributes[key])));
-    stats.append(stat);
-  }
-  card.append(portraitImg(club, player), who, stats);
+  card.append(cardFace(choice, { than: leaving }));
+  if (note !== null) card.append(el('span', 'pp-note', note));
   return card;
 };
 

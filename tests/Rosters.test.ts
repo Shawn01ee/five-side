@@ -62,8 +62,21 @@ describe('Roster storage', () => {
     expect(p[0]?.name).toBe('민수');
     expect(p[1]?.shirtNumber).toBe(DefaultHomeTeam.players[1]?.shirtNumber);
     expect(p[1]?.height).toBeLessThanOrEqual(1.95);
-    expect(p[1]?.attributes.pac).toBe(99);
+    expect(p[1]?.attributes.pac).toBe(94); // 99 on the scale of version 1
     expect(loaded.rosters.home.formationId).toBe(DefaultHomeTeam.formationId);
+  });
+
+  it('reads teams from the old scale once, and leaves what was stored alone', () => {
+    const store = new MemoryStore();
+    const players = DefaultHomeTeam.players.map((p) => ({ ...p, attributes: { ...p.attributes, pac: 95, sho: 80 } }));
+    const text = JSON.stringify({ version: 1, teams: { home: { ...DefaultHomeTeam, players }, away: DefaultAwayTeam } });
+    store.setItem(KEY, text);
+    const repo = new LocalRosterRepository(store, defaults);
+    const first = repo.load().rosters;
+    expect(first.home.players.map((p) => [p.attributes.pac, p.attributes.sho])).toEqual(Array(5).fill([83, 60]));
+    repo.save(first);
+    expect(repo.load()).toEqual({ rosters: first, recovered: false });
+    expect(store.getItem(KEY)).toBe(text);
   });
 
   it('never throws when storage is unavailable', () => {
