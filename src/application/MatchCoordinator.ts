@@ -1,3 +1,4 @@
+import type { PerkSystem } from '../simulation/PerkSystem';
 import type { Match } from '../domain/entities/Match';
 import type { EventBus, IEventSubscriber } from '../domain/events/EventBus';
 import type { IMatchRules } from '../domain/interfaces/IMatchRules';
@@ -44,6 +45,7 @@ export interface MatchSystems {
   readonly goalkeeperSaves: GoalkeeperSaveSystem;
   readonly actions: ActionResolver;
   readonly tactics: Readonly<Record<TeamSide, TeamTactics>>;
+  readonly perks?: PerkSystem;
   readonly restarts: RestartSystem;
   readonly switcher: PlayerSwitcher;
   readonly human: HumanController | null;
@@ -167,6 +169,7 @@ export class MatchCoordinator {
     this.sys.tactics.away.reset();
     this.sys.restarts.reset();
     this.sys.discipline.reset();
+    this.sys.perks?.reset();
     this.advantage = null;
     this.sys.stats.reset();
     this.sys.events.clear();
@@ -222,6 +225,7 @@ export class MatchCoordinator {
   private buildPipeline(): SystemScheduler {
     const { world, match } = this.sys;
     return new SystemScheduler()
+      .add(system('perks', (c) => this.sys.perks?.update(c.time, { score: match.score, half: match.half, left: match.currentHalfDuration - match.clockSeconds })))
       .add(
         system('tactics', (c) => {
           this.sys.tactics.home.update(c.snapshot, c.time);

@@ -1,3 +1,4 @@
+import { NO_PERKS, type PerkEffects } from '../PerkSystem';
 import { traitOf } from '../../domain/rules/PlayStyleTraits';
 import { GameplayConfig } from '../../config/GameplayConfig';
 import { PhysicsConfig } from '../../config/PhysicsConfig';
@@ -54,6 +55,7 @@ export class MovementSystem {
     private readonly playerRadius: number = PhysicsConfig.player.radius,
     private readonly skills: SkillTuning = GameplayConfig.skills,
     private readonly ownerTurnBoost: number = GameplayConfig.dribble.ownerTurnBoost,
+    private readonly perks: PerkEffects = NO_PERKS,
   ) {}
 
   /**
@@ -147,7 +149,7 @@ export class MovementSystem {
 
     // Normal locomotion.
     const baseProfile = speedProfile(attrs, this.cfg);
-    const burst = traitOf(player.playStyle).sprint;
+    const burst = traitOf(player.playStyle).sprint * this.perks.sprint(player);
     const profile = burst === 1 ? baseProfile : { ...baseProfile, sprint: baseProfile.sprint * burst };
     const magnitude = clamp(cmd.move.length(), 0, 1);
     let speed: number;
@@ -186,7 +188,7 @@ export class MovementSystem {
     // Stamina.
     const sta = attrs.stamina01;
     if (sprinting && player.speed > profile.jog * 0.9) {
-      player.consumeStamina(this.staminaCfg.sprintDrainBase * (1.3 - 0.6 * sta) * dt);
+      player.consumeStamina(this.staminaCfg.sprintDrainBase * (1.3 - 0.6 * sta) * this.perks.drain(player) * dt);
     } else {
       const rest = player.speed < 1 ? this.staminaCfg.restRecoverMultiplier : 1;
       player.recoverStamina((this.staminaCfg.recoverBase + this.staminaCfg.recoverStamina * sta) * rest * dt);

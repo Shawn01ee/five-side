@@ -17,7 +17,9 @@ export type SoundCue =
   | { readonly kind: 'tackle'; readonly intensity: number }
   | { readonly kind: 'whistle'; readonly intensity: number; readonly blasts: readonly number[] }
   | { readonly kind: 'roar'; readonly intensity: number }
-  | { readonly kind: 'ooh'; readonly intensity: number };
+  | { readonly kind: 'ooh'; readonly intensity: number }
+  /** Menus of the rogue run: a reel clicking past, a card laid down, coins, a lucky draw. */
+  | { readonly kind: 'tick' | 'card' | 'coin' | 'lucky'; readonly intensity: number };
 
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 

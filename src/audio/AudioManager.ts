@@ -176,6 +176,20 @@ export class AudioManager implements IGameAudio {
       case 'ooh':
         this.swell(t, 0.35 * k, 0.9);
         break;
+      case 'tick':
+        this.slap(t, 2600, 0.012, 0.12 + 0.1 * k);
+        break;
+      case 'card':
+        this.slap(t, 1500, 0.03, 0.16 + 0.1 * k);
+        this.thump(t, 190, 110, 0.05, 0.14);
+        break;
+      case 'coin':
+        this.ring(t, 1320 * (1 + 0.5 * k), 0.12, 0.07);
+        this.ring(t + 0.06, 1760 * (1 + 0.5 * k), 0.2, 0.07);
+        break;
+      case 'lucky':
+        for (let i = 0; i < 5; i++) this.ring(t + i * 0.07, 660 * 2 ** (i / 4), 0.35, 0.08 + 0.02 * k);
+        break;
     }
   }
 

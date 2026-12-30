@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { StreetPlayers, properName } from '../src/application/LocalTeam';
 import {
   LADDER, LocalTeam, afterMatch, growthOf, nextMatch, nextSeason, readCareer, rungAt, seasonOver, seasonRecord, setFocus, sign, signingFrom, standings, startCareer, yourPlace, type Career,
 } from '../src/application/Career';
@@ -141,5 +142,20 @@ describe('A stored career', () => {
     const odd = readCareer({ ...c, season: -3, halfMinutes: 'x', signing: 'RML', results: [{ goalsFor: 'a', goalsAgainst: -2 }, 7], growth: { 4: { focus: 'juggling', carry: { sho: 9 }, gained: { sho: 1.5, pas: 4 } }, 55: {} }, history: 'none' })!;
     expect(odd).toMatchObject({ season: 1, halfMinutes: 3, signing: null, results: [{ goalsFor: 0, goalsAgainst: 0 }], history: [] });
     expect(odd.growth).toEqual({ 4: { focus: 'defending', carry: {}, gained: { pas: 4 } } });
+  });
+});
+
+describe('names of the local players', () => {
+  it('are all different', () => {
+    expect(new Set(StreetPlayers.map((p) => p.name)).size).toBe(StreetPlayers.length);
+  });
+
+  it('replace the old nicknames in a saved career, and leave a name you gave yourself', () => {
+    const c = startCareer(LocalTeam);
+    const named = (i: number, name: string, nickname: string) => ({ ...c.team.players[i]!, name, nickname });
+    const players = [named(0, '다막아', '다막아'), named(1, 'Budgeless', '캡틴'), named(2, '우리형', '우리형'), c.team.players[3]!, c.team.players[4]!];
+    const now = readCareer(JSON.parse(JSON.stringify({ ...c, team: { ...c.team, players } })))!.team.players;
+    expect(now.slice(0, 3).map((p) => [p.name, p.nickname])).toEqual([[LocalTeam.players[0]!.name, LocalTeam.players[0]!.nickname], [LocalTeam.players[1]!.name, '캡틴'], ['우리형', '우리형']]);
+    expect(StreetPlayers.map(properName)).toEqual(StreetPlayers);
   });
 });

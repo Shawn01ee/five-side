@@ -3,7 +3,7 @@ import type { Weather } from '../config/WeatherConfig';
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
 import { kitsClash, repairTeam, signPlayer } from '../domain/rules/RosterRules';
 import { TeamCatalogue } from './ClubRosters';
-import { LocalTeam } from './LocalTeam';
+import { LocalTeam, properName } from './LocalTeam';
 import { focusesFor, grow, newGrowth, readGains, readGrowth, type FocusId, type Gains, type PlayerGrowth, type Showing } from './Growth';
 import { samePerson, type PoolPlayer } from './PlayerPool';
 import { placeOf, table, YOU, type MatchResult, type TableRow } from './Season';
@@ -206,7 +206,8 @@ export const readCareer = (raw: unknown): Career | null => {
   const known = LADDER.map((x) => x.club);
   const clubs = raw.clubs.filter((x): x is string => typeof x === 'string' && known.includes(x));
   if (clubs.length === 0 || clubs.length !== raw.clubs.length || new Set(clubs).size !== clubs.length) return null;
-  const team = repairTeam(raw.team, LocalTeam).team;
+  const saved = repairTeam(raw.team, LocalTeam).team;
+  const team = { ...saved, players: saved.players.map(properName) };
   const base: Career = {
     ...startCareer(team),
     clubs,

@@ -1,5 +1,5 @@
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
-import { LocalTeam } from './LocalTeam';
+import { LocalTeam, StreetPlayers } from './LocalTeam';
 import { TeamCatalogue } from './ClubRosters';
 import { SeasonTeams } from './SeasonTeams';
 
@@ -43,11 +43,11 @@ export const SeasonPool: readonly PoolPlayer[] = SeasonTeams.flatMap((t) =>
 
 export const PlayerPool: readonly PoolPlayer[] = [...ClubPool, ...SeasonPool];
 
-/** The five of the local team: nobody picks them, but they belong together. */
-const LocalPool: readonly PoolPlayer[] = LocalTeam.players.map((player) => ({ club: LocalTeam, from: LocalTeam.abbreviation, season: null, colour: LocalTeam.abbreviation, nation: null, player }));
+/** The people from the neighbourhood: they are never on offer, but they belong together. */
+export const StreetPool: readonly PoolPlayer[] = StreetPlayers.map((player) => ({ club: LocalTeam, from: LocalTeam.abbreviation, season: null, colour: LocalTeam.abbreviation, nation: null, player }));
 
-const byOrigin = new Map(PlayerPool.map((c) => [c.player.origin!, c]));
-const byName = new Map([...ClubPool, ...LocalPool].map((c) => [c.player.name, c]));
+const byOrigin = new Map([...PlayerPool, ...StreetPool].map((c) => [c.player.origin!, c]));
+const byName = new Map([...ClubPool, ...StreetPool].map((c) => [c.player.name, c]));
 
 /** Which card a player is: by where he came from, or by name when he was never picked (the ready-made teams). Null: a player of your own. */
 export const cardOf = (p: PlayerSetup): PoolPlayer | null => (p.origin ? byOrigin.get(p.origin) : byName.get(p.name)) ?? null;
