@@ -1,11 +1,11 @@
 import { growthOf, LocalTeam, makesWay, nextMatch, nextSeason, rungAt, seasonOver, seasonRecord, setFocus, sign, signingFrom, standings, startCareer, type Career } from '../application/Career';
 import { Focuses, focusesFor, sumOf, type AttributeKey, type FocusId } from '../application/Growth';
-import { PlayerPool } from '../application/PlayerPool';
+import { PlayerPool, samePerson } from '../application/PlayerPool';
 import { ordinal, YOU } from '../application/Season';
 import { TeamCatalogue } from '../application/ClubRosters';
 import { Difficulty } from '../config/DifficultyConfig';
 import type { TeamSetup } from '../domain/models/TeamSetup';
-import { isSamePlayer, ROLE_NAMES } from '../domain/rules/RosterRules';
+import { ROLE_NAMES } from '../domain/rules/RosterRules';
 import { tr } from '../i18n/Language';
 import { el, hex } from './dom';
 import { LineupPicker } from './LineupPicker';
@@ -258,9 +258,9 @@ export class CareerScreen extends Screen {
     const club = signingFrom(career)!;
     const intro = el('p', 'ca-intro', tr(`${club.name} 격파! 선수 한 명을 데려오세요. 같은 포지션의 우리 선수가 팀을 떠나고, 그동안 키운 능력치도 함께 떠납니다.`, `${club.name} beaten! Sign one of their players. Your player in the same position leaves the team, with everything he has gained.`));
     const list = el('div', 'pp-list ca-signings');
-    for (const choice of PlayerPool.filter((p) => p.club.abbreviation === club.abbreviation)) {
+    for (const choice of PlayerPool.filter((p) => p.from === club.abbreviation)) {
       const leaving = career.team.players[makesWay(career, choice.player)]!;
-      const mine = career.team.players.some((p) => isSamePlayer(p, choice.player));
+      const mine = career.team.players.some((p) => samePerson(p, choice.player));
       const card = playerCard(choice, leaving, mine ? tr('이미 우리 팀', 'Already in your team') : tr(`${ROLE_NAMES[choice.player.role]} · 나가는 선수 ${leaving.name}`, `${ROLE_NAMES[choice.player.role]} · replaces ${leaving.name}`), () => {
         this.save(sign(this.ctx.load()!, choice));
         this.root.scrollTop = 0;

@@ -3,6 +3,7 @@ import type { TeamSetup } from '../domain/models/TeamSetup';
 import { RoleLabels, type PlayerRole } from '../domain/models/Types';
 import { assignRole, ROLE_NAMES, ROLES } from '../domain/rules/RosterRules';
 import { numberColour } from '../rendering/views/PlayerLooks';
+import { colourChips } from './ColourChips';
 import { el, hex } from './dom';
 import { tr } from '../i18n/Language';
 
@@ -15,7 +16,7 @@ export class LineupPicker {
   private selected: PlayerRole | null = null;
   private draft: TeamSetup;
 
-  constructor(private readonly original: TeamSetup) {
+  constructor(private readonly original: TeamSetup, colourExtra = 0) {
     this.draft = original;
     this.options.setAttribute('role', 'group');
     this.options.setAttribute('aria-label', original.name + tr(' 포메이션', ' formation'));
@@ -44,7 +45,7 @@ export class LineupPicker {
     }
     layout.append(pitch, list);
     this.note.setAttribute('aria-live', 'polite');
-    this.root.append(this.options, layout, this.note);
+    this.root.append(this.options, layout, this.note, colourChips(original.players, colourExtra));
     this.refresh();
   }
 
