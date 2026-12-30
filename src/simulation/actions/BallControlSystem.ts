@@ -261,6 +261,7 @@ export class BallControlSystem {
     const s = Math.sin(spread);
     const ox = (rvx * c - rvz * s) * keep;
     const oz = (rvx * s + rvz * c) * keep;
+    this.world.events.publish('BallDeflected', { playerId: p.id, speed: Math.hypot(rvx, rvz) });
     this.v.set(p.velocity.x * 0.5 + ox, Math.max(0, ball.velocity.y * 0.3) + rng.next() * 0.8, p.velocity.z * 0.5 + oz);
     ball.kick(this.v);
     possession.recordTouch(p.id, p.side);

@@ -245,7 +245,7 @@ export class PassingSystem {
     if (plan.receiverId === null) plan = { ...plan, receiverId: this.nearestToBall(passer, snapshot) };
     const intoSpace = style === 'through' || style === 'loftedThrough';
     possession.release('pass', passer.id, passer.side, time, plan.receiverId, intoSpace ? { x: plan.targetX, z: plan.targetZ } : null);
-    events.publish('BallKicked', { playerId: passer.id, kind: lofted ? 'lofted' : 'pass', speed: this.velocity.length() });
+    events.publish('BallKicked', { playerId: passer.id, kind: lofted ? 'lofted' : 'pass', speed: this.velocity.length(), ...(aerial ? { aerial: aerial === 'header' ? 'header' : 'volley' } : {}) });
     return plan;
   }
 

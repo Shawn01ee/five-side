@@ -45,7 +45,11 @@ export interface GameEventMap {
     readonly speed: number;
     /** For a shot: from how far (m), and whether it was struck without taking the ball down first. */
     readonly shot?: { readonly distance: number; readonly firstTime: boolean };
+    /** Struck out of the air: with the head, or on the volley (overhead included). */
+    readonly aerial?: 'header' | 'volley';
   };
+  /** The ball came off a player who did not control it (a block, a ball too hot to take). */
+  BallDeflected: { readonly playerId: number; readonly speed: number };
   PassCompleted: { readonly fromId: number; readonly toId: number };
   PossessionChanged: { readonly ownerId: number | null; readonly side: TeamSide | null; readonly state: PossessionStateId };
   PlayerSwitched: { readonly fromId: number | null; readonly toId: number };

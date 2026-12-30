@@ -1,0 +1,538 @@
+import type { CrowdScene } from './CrowdMood';
+import { courtEcho, LOOPS, type ClipId } from './CrowdClips';
+import type { StereoClip } from './Dsp';
+import type { SoundCue } from './SoundCues';
+
+/** The balance of the whole mix. */
+const MIX = {
+  effects: 0.9,
+  crowd: 0.72,
+  menu: 0.8,
+  rain: 0.28,
+  music: 0.58,
+  /** Everything passes a limiter, so a goal (whistle, roar and net at once) never distorts. */
+  limit: { threshold: -9, knee: 5, ratio: 14, attack: 0.002, release: 0.16 },
+  /** Each strike differs a little in pitch and loudness, like the real thing. */
+  pitchSpread: 0.09,
+  gainSpread: 0.16,
+  /** Quiet sounds are dropped when this many are already sounding. */
+  busy: 26,
+} as const;
+
+/** Sounds the crowd makes way for, and by how much. */
+const PIERCING: Partial<Record<SoundCue['kind'], number>> = { shot: 0.45, post: 0.4, whistle: 0.6, block: 0.7 };
+const MINOR: ReadonlySet<SoundCue['kind']> = new Set<SoundCue['kind']>(['step', 'cut', 'touch', 'move']);
+
+/** Where one sound goes: its own gain, place and share of the echo. */
+interface Voice {
+  readonly out: AudioNode;
+  readonly t: number;
+  /** Pitch factor (variation, slow motion). */
+  readonly p: number;
+}
+
+/**
+ * Turns sound cues into sound. Everything is synthesised with the Web Audio API or rendered
+ * by `CrowdClips`: no recordings, so there is nothing to license.
+ *
+ * A ball strike has three parts: a low thump, the hollow knock of the ball around 300 Hz
+ * (the part a phone speaker can actually play), and the slap of the boot. Works on a live
+ * or an offline context, so the balance can be measured.
+ */
+export class SoundEngine {
+  /** Where the music goes in. */
+  readonly music: GainNode;
+  /** What leaves the mixer (for meters). */
+  readonly output: AudioNode;
+  private readonly master: GainNode;
+  private readonly effects: GainNode;
+  private readonly menu: GainNode;
+  private readonly rain: GainNode;
+  private readonly echo: ConvolverNode;
+  private readonly crowdVolume: GainNode;
+  private readonly crowdFilter: BiquadFilterNode;
+  private readonly crowdDuck: GainNode;
+  private readonly murmur: GainNode;
+  private readonly buzz: GainNode;
+  readonly noise: AudioBuffer;
+  private readonly clips = new Map<ClipId, AudioBuffer>();
+  private readonly lastClip = new Map<ClipId, number>();
+  private sounding = 0;
+  private whistleFree = 0;
+  private sceneAt = -1;
+  private rainLevel = 0;
+
+  constructor(
+    private readonly ctx: BaseAudioContext,
+    private readonly random: () => number = Math.random,
+  ) {
+    const gain = (value: number, to: AudioNode): GainNode => {
+      const g = ctx.createGain();
+      g.gain.value = value;
+      g.connect(to);
+      return g;
+    };
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = MIX.limit.threshold;
+    limiter.knee.value = MIX.limit.knee;
+    limiter.ratio.value = MIX.limit.ratio;
+    limiter.attack.value = MIX.limit.attack;
+    limiter.release.value = MIX.limit.release;
+    limiter.connect(ctx.destination);
+    this.output = limiter;
+    this.master = gain(1, limiter);
+    this.effects = gain(MIX.effects, this.master);
+    this.menu = gain(MIX.menu, this.master);
+    this.rain = gain(0, this.master);
+    this.music = gain(MIX.music, this.master);
+
+    this.echo = ctx.createConvolver();
+    this.echo.normalize = false;
+    this.echo.buffer = this.toBuffer(courtEcho(ctx.sampleRate));
+    this.echo.connect(gain(0.5, this.master));
+
+    this.crowdVolume = gain(MIX.crowd, this.master);
+    this.crowdFilter = ctx.createBiquadFilter();
+    this.crowdFilter.type = 'lowpass';
+    this.crowdFilter.frequency.value = 12000;
+    this.crowdFilter.connect(this.crowdVolume);
+    this.crowdDuck = gain(1, this.crowdFilter);
+    this.murmur = gain(0, this.crowdDuck);
+    this.buzz = gain(0, this.crowdDuck);
+
+    // Two seconds of white noise, shared by every noisy sound.
+    const n = Math.floor(ctx.sampleRate * 2);
+    this.noise = ctx.createBuffer(1, n, ctx.sampleRate);
+    const data = this.noise.getChannelData(0);
+    let seed = 12345;
+    for (let i = 0; i < n; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      data[i] = (seed / 4294967296) * 2 - 1;
+    }
+  }
+
+  /** A clip is ready: loops start at once (their level decides whether they are heard). */
+  addClip(id: ClipId, clip: StereoClip): void {
+    const buffer = this.toBuffer(clip);
+    this.clips.set(id, buffer);
+    if (!LOOPS.has(id)) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    src.connect(id === 'murmur' ? this.murmur : id === 'buzz' ? this.buzz : this.rain);
+    src.start();
+  }
+
+  setVolume(volume: number): void {
+    this.master.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.05);
+  }
+
+  setCrowdVolume(volume: number): void {
+    this.crowdVolume.gain.setTargetAtTime(MIX.crowd * volume, this.ctx.currentTime, 0.05);
+  }
+
+  /** How the stand sounds now. `muffled` puts it behind a wall (a paused match). Call as often as you like. */
+  setCrowd(scene: CrowdScene, muffled = false): void {
+    const now = this.ctx.currentTime;
+    if (this.sceneAt >= 0 && now - this.sceneAt < 0.1) return;
+    this.sceneAt = now;
+    const { level, heat } = scene;
+    this.murmur.gain.setTargetAtTime(level * (0.34 - 0.2 * heat), now, 0.2);
+    this.buzz.gain.setTargetAtTime(level * heat * 0.42, now, 0.2);
+    this.crowdFilter.frequency.setTargetAtTime(muffled ? 520 : 12000, now, 0.12);
+  }
+
+  setRain(level: number): void {
+    if (level === this.rainLevel) return;
+    this.rainLevel = level;
+    this.rain.gain.setTargetAtTime(MIX.rain * level, this.ctx.currentTime, 0.4);
+  }
+
+  /** `pan` from -1 (left edge of the screen) to 1; `rate` below 1 is slow motion. */
+  play(cue: SoundCue, pan = 0, rate = 1): void {
+    if (this.sounding >= MIX.busy && MINOR.has(cue.kind)) return;
+    const t = this.ctx.currentTime + 0.005 + (cue.delay ?? 0);
+    const k = cue.intensity;
+    const p = rate * (1 + (this.random() - 0.5) * MIX.pitchSpread);
+    const loud = 1 + (this.random() - 0.5) * MIX.gainSpread;
+    const duck = PIERCING[cue.kind];
+    if (duck !== undefined && k > 0.5) this.duck(t, duck);
+    /** A place for this sound: `gain` overall, `echo` its share of the court's echo. */
+    const voice = (echo: number, gain = 1): Voice => ({ out: this.place(gain * loud, pan, echo), t, p });
+
+    switch (cue.kind) {
+      case 'shot': {
+        const v = voice(0.16 + 0.2 * k);
+        this.thump(v, 165, 52, 0.15, 0.36 + 0.28 * k);
+        this.knock(v, 560, 320, 0.09, 0.6 + 0.5 * k);
+        this.slap(v, 1250, 0.06, 0.8 + 1.3 * k, 0.8);
+        this.slap(v, 3800, 0.012, 0.3 + 0.7 * k, 0.6);
+        // The one everybody hears: a real thunderbolt cracks, and the air follows it.
+        if (k > 0.62) {
+          this.slap(v, 850, 0.13, 2.6 * (k - 0.45), 0.7);
+          this.sweep({ ...v, t: t + 0.04 }, 700, 2400, 0.34, 0.24 * k);
+        }
+        break;
+      }
+      case 'pass': {
+        const v = voice(0.1);
+        this.thump(v, 190, 85, 0.08, 0.16 + 0.14 * k);
+        this.knock(v, 500, 330, 0.06, 0.34 + 0.36 * k);
+        this.slap(v, 1500, 0.03, 0.5 + 0.6 * k, 0.9);
+        break;
+      }
+      case 'lob': {
+        const v = voice(0.14);
+        this.thump(v, 170, 65, 0.11, 0.24 + 0.16 * k);
+        this.knock(v, 470, 300, 0.08, 0.42 + 0.34 * k);
+        this.slap(v, 1050, 0.045, 0.75, 0.8);
+        this.sweep({ ...v, t: t + 0.03 }, 500, 1500, 0.32, 0.1 + 0.08 * k);
+        break;
+      }
+      case 'throw':
+        this.slap(voice(0.08), 900, 0.07, 0.6 + 0.4 * k, 0.8);
+        break;
+      case 'head': {
+        // Bone, not leather: higher, shorter and without the slap.
+        const v = voice(0.12);
+        this.thump(v, 230, 120, 0.06, 0.26 + 0.14 * k);
+        this.knock(v, 560, 390, 0.045, 0.42 + 0.3 * k);
+        this.slap(v, 700, 0.022, 0.26);
+        break;
+      }
+      case 'touch': {
+        const v = voice(0.04);
+        this.knock(v, 460, 340, 0.036, 0.16 + 0.12 * k);
+        this.slap(v, 1700, 0.016, 0.22 + 0.16 * k);
+        break;
+      }
+      case 'trap': {
+        const v = voice(0.07);
+        this.thump(v, 180, 95, 0.07, 0.12 + 0.18 * k);
+        this.knock(v, 410, 290, 0.055, 0.24 + 0.36 * k);
+        this.slap(v, 850, 0.045, 0.34 + 0.6 * k);
+        break;
+      }
+      case 'block': {
+        const v = voice(0.12);
+        this.thump(v, 140, 70, 0.1, 0.3 + 0.24 * k);
+        this.knock(v, 380, 240, 0.08, 0.44 + 0.36 * k);
+        this.slap(v, 620, 0.08, 0.9 + 0.9 * k, 0.8);
+        break;
+      }
+      case 'bounce': {
+        const v = voice(0.08);
+        this.thump(v, 125, 75, 0.07, 0.05 + 0.14 * k);
+        this.knock(v, 390, 280, 0.06, 0.1 + 0.44 * k);
+        this.slap(v, 1100, 0.022, 0.1 + 0.4 * k);
+        break;
+      }
+      case 'post': {
+        // A steel tube struck once: partials that do not agree with each other, each one a beating pair.
+        const v = voice(0.4, 0.55 + 0.45 * k);
+        for (const [hz, g, length] of [[523, 0.2, 1.5], [1171, 0.2, 1.1], [1987, 0.12, 0.75], [3110, 0.07, 0.45], [4530, 0.035, 0.25]] as const) {
+          this.ring(v, hz, length, g);
+          this.ring(v, hz * 1.007, length * 0.9, g * 0.7);
+        }
+        this.thump(v, 210, 95, 0.09, 0.34);
+        this.slap(v, 2600, 0.014, 0.8);
+        break;
+      }
+      case 'net': {
+        const v = voice(0.1);
+        this.sweep(v, 4600, 1500, 0.34, 0.5 + 0.5 * k, 0.7);
+        this.thump(v, 120, 70, 0.12, 0.1 + 0.14 * k);
+        // The mesh rattling against its frame as it settles.
+        for (let i = 0; i < 6; i++) this.slap({ ...v, t: t + 0.07 + i * 0.045 + this.random() * 0.025 }, 2300 + this.random() * 1700, 0.012, (0.34 * k + 0.08) * (1 - i / 7));
+        break;
+      }
+      case 'catch': {
+        const v = voice(0.12);
+        this.thump(v, 135, 72, 0.09, 0.26 + 0.16 * k);
+        this.knock(v, 360, 240, 0.06, 0.3 + 0.24 * k);
+        this.slap(v, 760, 0.075, 1 + 0.9 * k, 0.8);
+        break;
+      }
+      case 'parry': {
+        const v = voice(0.15);
+        this.slap(v, 1550, 0.06, 1 + 1 * k, 0.8);
+        this.knock(v, 390, 225, 0.06, 0.34 + 0.3 * k);
+        this.thump(v, 165, 82, 0.07, 0.22);
+        break;
+      }
+      case 'tackle': {
+        const v = voice(0.08);
+        this.slap(v, 520, 0.1, 0.8 + 0.6 * k, 0.7);
+        this.knock(v, 240, 160, 0.05, 0.2 + 0.1 * k);
+        this.sweep(v, 1300, 500, 0.18, 0.45 + 0.35 * k);
+        break;
+      }
+      case 'slide':
+        // Kit and skin over turf: a long scrape that catches as it goes.
+        for (let i = 0; i < 5; i++) this.sweep({ out: this.place(1 - i * 0.16, pan, 0.05), t: t + i * 0.075, p }, 1500 - i * 150, 700, 0.13, 0.75 * k);
+        break;
+      case 'step': {
+        const v = voice(0.02);
+        this.slap(v, 520, 0.036, 0.62 * k, 0.7);
+        this.slap(v, 2100, 0.02, 0.26 * k, 0.8);
+        break;
+      }
+      case 'cut':
+        this.sweep(voice(0.03), 1900, 800, 0.12, 0.6 * k);
+        break;
+      case 'fall': {
+        const v = voice(0.08);
+        this.thump(v, 110, 52, 0.13, 0.42 * k);
+        this.slap(v, 420, 0.11, 1.3 * k, 0.7);
+        this.sweep({ ...v, t: t + 0.05 }, 1200, 600, 0.2, 0.35 * k);
+        break;
+      }
+      case 'whistle': {
+        // Two decisions at once (a foul and a card) are whistled one after the other.
+        let at = Math.max(t, Math.min(this.whistleFree, t + 1.2));
+        for (const length of cue.blasts) {
+          this.whistle(at, length, 0.17 * k);
+          at += length + 0.14;
+        }
+        this.whistleFree = at;
+        break;
+      }
+      case 'roar':
+        this.clip('roar', t, 1.05 * k, 0.75);
+        break;
+      case 'ooh':
+        this.clip('ooh', t, 0.6 * k, 0.5);
+        break;
+      case 'groan':
+        this.clip('groan', t, 0.72 * k, 0.8);
+        break;
+      case 'applause':
+        this.clip('applause', t, 0.85 * k, 0.6);
+        break;
+      case 'clap':
+        this.clip('clap', t, 0.6 * k, 0);
+        break;
+      case 'heart':
+        for (const [after, g] of [[0, 1], [0.19, 0.62]] as const) {
+          const v: Voice = { out: this.place(1, 0, 0), t: t + after, p: 1 };
+          this.thump(v, 78, 44, 0.15, 0.6 * k * g);
+          this.knock(v, 260, 150, 0.09, 0.42 * k * g);
+        }
+        break;
+      case 'move':
+        this.blip(t, 760, 760, 0.03, 0.045);
+        break;
+      case 'select':
+        this.blip(t, 620, 620, 0.045, 0.075);
+        this.blip(t + 0.05, 930, 930, 0.08, 0.075);
+        break;
+      case 'back':
+        this.blip(t, 620, 410, 0.09, 0.065);
+        break;
+      case 'tick':
+        this.slap(this.inMenu(t), 2600, 0.012, 0.26 + 0.2 * k);
+        break;
+      case 'card':
+        this.slap(this.inMenu(t), 1500, 0.03, 0.36 + 0.2 * k);
+        this.knock(this.inMenu(t), 260, 170, 0.04, 0.16);
+        break;
+      case 'coin':
+        this.ring(this.inMenu(t), 1320 * (1 + 0.5 * k), 0.12, 0.08);
+        this.ring(this.inMenu(t + 0.06), 1760 * (1 + 0.5 * k), 0.24, 0.08);
+        break;
+      case 'lucky':
+        for (let i = 0; i < 5; i++) this.ring(this.inMenu(t + i * 0.07), 660 * 2 ** (i / 4), 0.38, 0.08 + 0.02 * k);
+        break;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+
+  private toBuffer(clip: StereoClip): AudioBuffer {
+    const b = this.ctx.createBuffer(2, clip.left.length, clip.rate);
+    b.copyToChannel(clip.left, 0);
+    b.copyToChannel(clip.right, 1);
+    return b;
+  }
+
+  private inMenu(t: number): Voice {
+    return { out: this.menu, t, p: 1 };
+  }
+
+  /** The gain and place of one sound, with its share of the echo. */
+  private place(gain: number, pan: number, echo: number): AudioNode {
+    const ctx = this.ctx;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    if (typeof ctx.createStereoPanner === 'function') {
+      const where = ctx.createStereoPanner();
+      where.pan.value = Math.max(-1, Math.min(1, pan));
+      g.connect(where).connect(this.effects);
+    } else g.connect(this.effects);
+    if (echo > 0) {
+      const send = ctx.createGain();
+      send.gain.value = echo;
+      g.connect(send).connect(this.echo);
+    }
+    return g;
+  }
+
+  /** The crowd dips for a moment, so the sound that matters cuts through. */
+  private duck(t: number, to: number): void {
+    const g = this.crowdDuck.gain;
+    g.setTargetAtTime(to, t, 0.012);
+    g.setTargetAtTime(1, t + 0.13, 0.16);
+  }
+
+  /** One of the crowd's reactions. The same one does not start again on top of itself. */
+  private clip(id: ClipId, t: number, gain: number, again: number): void {
+    const buffer = this.clips.get(id);
+    if (!buffer || t - (this.lastClip.get(id) ?? -99) < again) return;
+    this.lastClip.set(id, t);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = 0.96 + this.random() * 0.09;
+    const g = this.ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g).connect(this.crowdFilter);
+    this.count(src);
+    src.start(t);
+  }
+
+  private count(node: AudioScheduledSourceNode): void {
+    this.sounding++;
+    node.onended = () => {
+      this.sounding--;
+    };
+  }
+
+  /** Falling sine: the weight of a strike. */
+  private thump(v: Voice, from: number, to: number, length: number, gain: number): void {
+    const osc = this.ctx.createOscillator();
+    osc.frequency.setValueAtTime(from * v.p, v.t);
+    osc.frequency.exponentialRampToValueAtTime(to * v.p, v.t + length);
+    osc.connect(this.envelope(v, 0.003, length, gain));
+    osc.start(v.t);
+    osc.stop(v.t + length + 0.05);
+  }
+
+  /** The hollow knock of the ball: like a thump, but where small speakers can play it. */
+  private knock(v: Voice, from: number, to: number, length: number, gain: number): void {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(from * v.p, v.t);
+    osc.frequency.exponentialRampToValueAtTime(to * v.p, v.t + length);
+    osc.connect(this.envelope(v, 0.0015, length, gain));
+    osc.start(v.t);
+    osc.stop(v.t + length + 0.05);
+  }
+
+  /** Short band-passed noise: leather on boot, gloves, a stud on turf. */
+  private slap(v: Voice, hz: number, length: number, gain: number, q = 1.2): void {
+    const src = this.noiseSource(v.t, length + 0.05);
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = hz * v.p;
+    f.Q.value = q;
+    src.connect(f).connect(this.envelope(v, 0.0015, length, gain));
+  }
+
+  /** Noise whose filter glides: air, net, scrape. */
+  private sweep(v: Voice, from: number, to: number, length: number, gain: number, q = 0.9): void {
+    const src = this.noiseSource(v.t, length + 0.05);
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.setValueAtTime(from * v.p, v.t);
+    f.frequency.exponentialRampToValueAtTime(to * v.p, v.t + length);
+    f.Q.value = q;
+    src.connect(f).connect(this.envelope(v, 0.014, length, gain));
+  }
+
+  /** A decaying partial (steel, coins). */
+  private ring(v: Voice, hz: number, length: number, gain: number): void {
+    const osc = this.ctx.createOscillator();
+    osc.frequency.value = hz * v.p;
+    osc.connect(this.envelope(v, 0.002, length, gain));
+    osc.start(v.t);
+    osc.stop(v.t + length + 0.05);
+  }
+
+  /** A soft square-wave blip: the sound of the pixel menus. */
+  private blip(t: number, from: number, to: number, length: number, gain: number): void {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(from, t);
+    osc.frequency.exponentialRampToValueAtTime(to, t + length);
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 2400;
+    osc.connect(f).connect(this.envelope(this.inMenu(t), 0.002, length, gain));
+    osc.start(t);
+    osc.stop(t + length + 0.05);
+  }
+
+  /** Pea whistle: two close tones, chopped by the pea, over the breath that drives them. */
+  private whistle(t: number, length: number, gain: number): void {
+    const ctx = this.ctx;
+    const out = this.place(1, 0.12, 0.35);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(gain, t + 0.014);
+    env.gain.setValueAtTime(gain, t + Math.max(0.03, length - 0.05));
+    env.gain.linearRampToValueAtTime(0, t + length);
+    const chop = ctx.createGain();
+    chop.gain.value = 0.68;
+    const pea = ctx.createOscillator();
+    pea.frequency.setValueAtTime(24, t);
+    pea.frequency.linearRampToValueAtTime(37, t + 0.12);
+    const depth = ctx.createGain();
+    depth.gain.value = 0.32;
+    pea.connect(depth).connect(chop.gain);
+    const wobble = ctx.createGain();
+    wobble.gain.value = 65;
+    pea.connect(wobble);
+    for (const [hz, g] of [[2790, 0.62], [3130, 0.5], [5760, 0.1]] as const) {
+      const osc = ctx.createOscillator();
+      osc.frequency.setValueAtTime(hz * 0.93, t);
+      osc.frequency.linearRampToValueAtTime(hz, t + 0.03);
+      osc.frequency.setValueAtTime(hz, t + Math.max(0.04, length - 0.05));
+      osc.frequency.linearRampToValueAtTime(hz * 0.95, t + length);
+      wobble.connect(osc.frequency);
+      const share = ctx.createGain();
+      share.gain.value = g;
+      osc.connect(share).connect(chop);
+      osc.start(t);
+      osc.stop(t + length + 0.02);
+    }
+    const breath = this.noiseSource(t, length + 0.02);
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 3300;
+    f.Q.value = 1.4;
+    const puff = ctx.createGain();
+    puff.gain.value = 0.5;
+    breath.connect(f).connect(puff).connect(chop);
+    chop.connect(env).connect(out);
+    pea.start(t);
+    pea.stop(t + length + 0.02);
+  }
+
+  private noiseSource(t: number, length: number): AudioBufferSourceNode {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noise;
+    this.count(src);
+    src.start(t, this.random() * 1.5);
+    src.stop(t + length);
+    return src;
+  }
+
+  /** Attack and decay, into the voice's place. */
+  private envelope(v: Voice, attack: number, length: number, gain: number): GainNode {
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, v.t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), v.t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, v.t + length);
+    g.connect(v.out);
+    return g;
+  }
+}
