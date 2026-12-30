@@ -1,3 +1,5 @@
+import { PerkTuning, type PerkId } from '../domain/rules/Perks';
+import { PerkSystem, type PerkSides } from '../simulation/PerkSystem';
 import { DEFAULT_DIFFICULTY, Difficulty, type DifficultyId } from '../config/DifficultyConfig';
 import { GameplayConfig } from '../config/GameplayConfig';
 import { PhysicsConfig } from '../config/PhysicsConfig';
@@ -67,6 +69,8 @@ export interface MatchOptions {
   readonly difficulty?: DifficultyId;
   /** The side the difficulty applies to; by default the one the user does not control. */
   readonly difficultySide?: TeamSide;
+  /** Team perks (rogue run relics and boss specialities). */
+  readonly perks?: PerkSides;
   /** Per-team tactics tuning, for self-play experiments (the game leaves it out). */
   readonly tactics?: Partial<Record<TeamSide, TacticsOverride>>;
 }
@@ -159,19 +163,20 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
     away: tacticsFor('away'),
   };
   const teams: Record<TeamSide, Team> = {
-    home: buildTeam('home', options.home, 1, 0, pitch, tactics.home, aiRng, tuningFor('home')),
-    away: buildTeam('away', options.away, -1, options.home.players.length, pitch, tactics.away, aiRng, tuningFor('away')),
+    home: buildTeam('home', options.home, 1, 0, pitch, tactics.home, aiRng, tuningFor('home'), options.perks?.home),
+    away: buildTeam('away', options.away, -1, options.home.players.length, pitch, tactics.away, aiRng, tuningFor('away'), options.perks?.away),
   };
 
   const playerCount = options.home.players.length + options.away.players.length;
   const possession = new PossessionManager(events, playerCount);
   const weather = options.weather ?? 'clear';
   const ball = new Ball(PhysicsConfig.ball.radius, weather === 'rain');
-  const world = new SimulationWorld(pitch, ball, teams.home, teams.away, possession, physicsRng, events, {
+  const perks = options.perks ? new PerkSystem(options.perks, events, (side) => teams[side].getPlayers(), (id) => world.player(id)) : null;
+  const world: SimulationWorld = new SimulationWorld(pitch, ball, teams.home, teams.away, possession, physicsRng, events, {
     cpuSide,
     cpuAccuracy: profile.cpuAccuracy,
     humanAccuracy: profile.humanAccuracy,
-  });
+  }, perks ?? undefined);
 
   const dribbling = new DribblingSystem(world);
   const passing = new PassingSystem(world);
@@ -186,8 +191,9 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
     events,
     rules: new FutsalRules(pitch),
     ballPhysics: new BallPhysics(pitch),
-    movement: new MovementSystem(pitch, movementFor(weather)),
+    movement: new MovementSystem(pitch, movementFor(weather), undefined, undefined, undefined, undefined, perks ?? undefined),
     dribbling,
+    ...(perks ? { perks } : {}),
     ballControl: new BallControlSystem(world, dribbling),
     tackling: new TacklingSystem(world, undefined, dribbling),
     discipline: new DisciplineSystem(world),
@@ -212,6 +218,7 @@ const buildTeam = (
   tactics: TeamTactics,
   rng: IRandom,
   tuning: CpuTuning,
+  perks: readonly PerkId[] = [],
 ): Team => {
   const team = new Team({
     side,
@@ -223,7 +230,9 @@ const buildTeam = (
   });
   // Synergy: a keeper with a defender (철벽) in front of him reads shots a little quicker.
   const withDefender = setup.players.some((p) => p.playStyle === 'defender');
-  const baseKeeper = tuning.keeper ?? GameplayConfig.goalkeeper;
+  const keeperConfig = tuning.keeper ?? GameplayConfig.goalkeeper;
+  const hands = perks.includes('ironHands') ? PerkTuning.ironHands : 1;
+  const baseKeeper = hands === 1 ? keeperConfig : { ...keeperConfig, reactionDelayMax: keeperConfig.reactionDelayMax * hands, reactionDelayMin: keeperConfig.reactionDelayMin * hands };
   const keeperTuning: KeeperTuning = withDefender
     ? { ...baseKeeper, reactionDelayMax: baseKeeper.reactionDelayMax * KEEPER_DEFENDER_SYNERGY, reactionDelayMin: baseKeeper.reactionDelayMin * KEEPER_DEFENDER_SYNERGY }
     : baseKeeper;

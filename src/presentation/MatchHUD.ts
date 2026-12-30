@@ -1,3 +1,5 @@
+import { Styles, type Tally } from '../application/StyleJudge';
+import { PERK_NAMES } from '../domain/rules/Perks';
 import { GameplayConfig } from '../config/GameplayConfig';
 import type { IEventSubscriber } from '../domain/events/EventBus';
 import type { GameEventMap, Technique } from '../domain/events/GameEvents';
@@ -113,6 +115,12 @@ export class MatchHUD {
   private bannerUntil = 0;
   private bannerPriority = 0;
   private techUntil = 0;
+  /** Relics and boss specialities as they come into play, the newest last. */
+  private readonly perks = el('div', 'perks');
+  /** Rogue run: what a goal would pay right now. */
+  private readonly combo = el('div', 'combo hidden');
+  private comboText = '';
+  private readonly perkNotes: Array<{ readonly note: HTMLElement; readonly until: number }> = [];
   private readyShown = false;
   private keys!: HTMLElement;
   private holdingSince = -1;
@@ -184,6 +192,7 @@ export class MatchHUD {
       ]),
     );
     this.keys = keys;
+    sb.append(this.combo, this.perks);
     this.root.append(sb, this.tag, this.banner, this.splash, mapBox, keys);
     parent.append(this.root);
   }
@@ -241,6 +250,7 @@ export class MatchHUD {
       events.on('ExtraTimeReached', () => this.show({ text: 'EXTRA TIME', sub: tr('동점 · 연장전', 'Level · extra time'), big: true, seconds: 3.5, priority: 3 })),
       events.on('ExtraTimeStarted', (e) => this.show({ text: e.half === 3 ? 'EXTRA TIME · 1ST' : 'EXTRA TIME · 2ND', seconds: 1.8, priority: 2 })),
       events.on('MatchFinished', () => this.show({ text: 'FULL TIME', big: true, seconds: 3, priority: 4 })),
+      events.on('PerkTriggered', (e) => this.showPerk(e)),
       events.on('TechniqueUsed', (e) => {
         if (this.humanSide !== null && this.ctx.playerSides[e.playerId] === this.humanSide) {
           this.tech.textContent = TECHNIQUE_NAMES[e.technique];
@@ -250,6 +260,44 @@ export class MatchHUD {
         }
       }),
     );
+  }
+
+  /** What a goal would pay now (null: nothing worth showing). */
+  setProspect(t: Tally | null): void {
+    const text = t ? `${t.base + t.fromPasses}${t.styles.map((s) => ` ×${s.times} ${Styles[s.id].name}`).join('')}` : '';
+    if (text === this.comboText) return;
+    this.comboText = text;
+    this.combo.classList.toggle('hidden', !t);
+    if (!t) return;
+    this.combo.replaceChildren(el('small', '', tr('지금 넣으면', 'A goal now')), el('b', '', String(t.total)), el('span', '', text));
+  }
+
+  /** The goal has been priced: under the splash, one part after the other. */
+  showTally(t: Tally): void {
+    const box = el('div', 'gs-tally');
+    const part = (cls: string, big: string, small: string): void => {
+      const p = el('span', cls);
+      p.style.setProperty('--i', String(box.childElementCount));
+      p.append(el('b', '', big), el('small', '', small));
+      box.append(p);
+    };
+    part('', String(t.base), tr('골', 'Goal'));
+    if (t.fromPasses > 0) part('', `+${t.fromPasses}`, tr(`패스 ${t.passes}`, `${t.passes} passes`));
+    for (const s of t.styles) part('times', `×${s.times}`, Styles[s.id].name);
+    if (t.all !== 1) part('times', `×${Math.round(t.all * 100) / 100}`, tr('유물·작전', 'Relic, plan'));
+    part('sum', `${t.total}`, tr('코인', 'coins'));
+    this.splash.append(box);
+  }
+
+  /** A relic or a boss's speciality at work: a short note under the scoreboard, in its side's place. */
+  private showPerk(e: GameEventMap['PerkTriggered']): void {
+    const mine = e.side === this.humanSide;
+    const who = e.playerId !== null ? this.ctx.playerNames[e.playerId] : null;
+    const note = el('div', `perk ${mine ? 'mine' : 'theirs'}`);
+    note.append(el('b', '', PERK_NAMES[e.perk]), el('span', '', who ?? this.ctx.teams[e.side].abbreviation));
+    this.perks.append(note);
+    while (this.perks.childElementCount > 3) this.perks.firstElementChild!.remove();
+    this.perkNotes.push({ note, until: this.time + 2.6 });
   }
 
   /** A goal as a broadcaster of a certain kind would call it. */
@@ -288,6 +336,7 @@ export class MatchHUD {
     this.humanSide = s.humanSide;
     if (this.time >= this.bannerUntil) this.banner.classList.remove('show');
     if (this.time >= this.splashUntil) this.splash.classList.remove('show');
+    while (this.perkNotes[0] && this.time >= this.perkNotes[0].until) this.perkNotes.shift()!.note.remove();
     if (this.time >= this.techUntil) this.tech.classList.remove('show');
 
     const scoreKey = `${s.score.home}-${s.score.away}-${s.humanSide}`;

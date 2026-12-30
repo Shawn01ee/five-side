@@ -7,6 +7,7 @@ import type { PitchGeometry } from '../domain/models/PitchGeometry';
 import type { AttackDirection, PlayerId, TeamSide } from '../domain/models/Types';
 import { emptyCatchPoint, type CatchPoint } from './actions/KeeperHold';
 import type { PossessionManager } from './actions/PossessionManager';
+import { NO_PERKS, type PerkEffects } from './PerkSystem';
 
 /**
  * The shared simulation aggregate handed to systems through their constructors
@@ -35,6 +36,8 @@ export class SimulationWorld {
     readonly rng: IRandom,
     readonly events: IEventPublisher,
     readonly handicap: AimHandicap = NO_HANDICAP,
+    /** Team perks at work (rogue run); none in an ordinary match. */
+    readonly perks: PerkEffects = NO_PERKS,
   ) {
     const all = [...home.getPlayers(), ...away.getPlayers()].sort((a, b) => a.id - b.id);
     all.forEach((p, i) => {

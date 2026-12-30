@@ -41,7 +41,10 @@ import { JsonSlot } from '../infrastructure/JsonSlot';
 import { afterMatch, nextMatch, readCareer, seasonOver, yourPlace, type Career } from './Career';
 import { sumOf, type Showing } from './Growth';
 import { withColours } from './TeamColour';
-import { addRun, finishMatch, kickOff, opponentAt, opponentTeam, readRecord, readRun, runTeam, STAGES, type Run, type RunRecord } from './Run';
+import type { PerkSides } from '../simulation/PerkSystem';
+import { StyleJudge } from './StyleJudge';
+import { WorkTally } from './WorkTally';
+import { addRun, extendRun, income, payRules, type PlanId, finishMatch, kickOff, opponentAt, opponentPerks, opponentTeam, readRecord, readRun, runPerks, runTeam, STAGES, type Run, type RunRecord } from './Run';
 import { ordinal } from './Season';
 import { addMatch, analyse, matchesPlayed, readProfile, type Profile } from './Profile';
 import { PlayTally } from './PlayTally';
@@ -205,7 +208,8 @@ export class Game {
       load: () => this.run,
       save: (run) => this.saveRun(run),
       record: () => this.runRecord,
-      play: (index) => this.startRunMatch(index),
+      play: (index, plan) => this.startRunMatch(index, plan),
+      sound: (kind, intensity) => this.deps.audio?.play({ kind, intensity }),
       onBack: () => this.go('menu'),
     });
     this.careerScreen = new CareerScreen(ui, {
@@ -460,30 +464,50 @@ export class Game {
     this.play({ humanSide: 'home', halfMinutes: career.halfMinutes, session: next.session, weather: next.weather, difficulty: next.difficulty }, { home: withColours(career.team), away: withColours(next.team) });
   }
 
-  private startRunMatch(index: number): void {
+  private startRunMatch(index: number, plan: PlanId): void {
     if (!this.run || this.run.phase !== 'route') return;
     const o = opponentAt(this.run, index);
-    const home = runTeam(this.run, o.weather);
+    const ready = kickOff(this.run, index, plan);
+    if (ready === this.run) return;
+    const home = runTeam(ready, o.weather);
     // From the kick-off on, walking out is a defeat.
-    this.saveRun(kickOff(this.run, index));
+    this.saveRun(ready);
     this.runMatch = true;
     this.careerMatch = false;
-    this.play({ humanSide: 'home', halfMinutes: 2, session: o.session, weather: o.weather, difficulty: o.difficulty }, { home, away: opponentTeam(o) });
+    this.play({ humanSide: 'home', halfMinutes: 2, session: o.session, weather: o.weather, difficulty: o.difficulty }, { home, away: opponentTeam(o, plan) }, { home: runPerks(ready), away: opponentPerks(o) });
+    const { coordinator, world } = this.runtime;
+    const { match } = coordinator;
+    this.work = new WorkTally('home');
+    this.judge = new StyleJudge(
+      coordinator.events, 'home', (id) => world.player(id).side, () => coordinator.simulationTime,
+      () => ({ score: match.score, half: match.half, left: match.currentHalfDuration - match.clockSeconds }),
+      payRules(ready),
+      (t) => {
+        this.hud.showTally(t);
+        this.deps.audio?.play({ kind: 'coin', intensity: Math.min(1, t.total / 600) });
+      },
+    );
   }
+
+  /** Prices the goals of a run match, and notes who runs how much. */
+  private judge: StyleJudge | null = null;
+  private work: WorkTally | null = null;
 
   /** Keeps the run, and counts it once it has ended. */
   private saveRun(run: Run | null): void {
     const before = this.run;
     const ended = (r: Run | null): boolean => r !== null && (r.phase === 'over' || r.phase === 'won');
     if (run && ended(run) && !ended(before)) {
-      this.runRecord = addRun(this.runRecord, run);
+      this.runRecord = run.endless ? extendRun(this.runRecord, run) : addRun(this.runRecord, run);
       this.runRecordSlot.write(this.runRecord);
     }
     this.run = run;
     this.runSlot.write(run);
   }
 
-  private play(choice: MatchChoice, teams: Rosters): void {
+  private play(choice: MatchChoice, teams: Rosters, perks?: PerkSides): void {
+    this.judge = null;
+    this.work = null;
     this.matchDifficulty = choice.difficulty;
     this.endTutorial();
     this.replaceRuntime(
@@ -496,6 +520,7 @@ export class Game {
         extraTime: true,
         weather: choice.weather,
         difficulty: choice.difficulty,
+        ...(perks ? { perks } : {}),
       }),
     );
     this.deps.renderer.setSession(choice.session, choice.weather);
@@ -547,7 +572,7 @@ export class Game {
       play: { ...this.tally.counts },
     });
     this.profileSlot.write(this.profile);
-    if (this.runMatch && this.run) this.saveRun(finishMatch(this.run, goalsFor, goalsAgainst));
+    if (this.runMatch && this.run) this.saveRun(finishMatch(this.run, goalsFor, goalsAgainst, this.judge?.earned ?? 0, this.work?.shares ?? []));
     if (!this.careerMatch || !this.career) return;
     // Your five are on the pitch in the order of the career's team.
     const showings = this.runtime.coordinator.world.players.filter((p) => p.side === side).map((p): Showing => {
@@ -586,12 +611,12 @@ export class Game {
     const run = this.run;
     if (!this.runMatch || !run) return undefined;
     const note =
-      run.phase === 'won' ? tr('일곱 팀 전부 격파! 끝까지 갔습니다.', 'All seven beaten! You went all the way.')
+      run.phase === 'won' ? tr('일곱 팀 전부 격파! 여기서 끝낼지, 더 갈지 정하세요.', 'All seven beaten! Stop here, or go on?')
       : run.phase === 'over' ? tr(`하트를 모두 잃었습니다. ${run.stage}승으로 끝났습니다.`, `No hearts left. The run ends after ${run.stage} wins.`)
-      : won ? tr(`${run.stage}번째 승리! 보상을 고르세요.`, `Win number ${run.stage}! Choose your reward.`)
-      : level ? tr('비겼습니다. 하트는 그대로, 다른 상대를 만납니다.', 'A draw. No heart lost, but you meet somebody else.')
-      : tr(`졌습니다. 하트가 ${run.hearts}개 남았습니다.`, `Beaten. Hearts left: ${run.hearts}.`);
-    const label = run.phase === 'reward' ? tr('보상 고르기 ▶', 'REWARDS ▶') : run.phase === 'route' ? tr('다음 상대 ▶', 'NEXT ▶') : tr('결과 보기 ▶', 'THE END ▶');
+      : won ? tr(`${run.stage}번째 승리! 코인 +${income(run)}`, `Win number ${run.stage}! ${income(run)} coins`)
+      : level ? tr(`비겼습니다. 하트는 그대로입니다. 코인 +${income(run)}`, `A draw. No heart lost. ${income(run)} coins`)
+      : tr(`졌습니다. 하트가 ${run.hearts}개 남았습니다. 코인 ${income(run) >= 0 ? '+' : ''}${income(run)}`, `Beaten. Hearts left: ${run.hearts}. Coins: ${income(run)}`);
+    const label = run.phase === 'shop' ? tr('상점으로 ▶', 'TO THE SHOP ▶') : tr('결과 보기 ▶', 'THE END ▶');
     return { note, growth: [], back: { label: 'MAIN MENU', run: () => this.toMenu() }, next: { label, run: () => { this.toMenu(); this.go('run'); } } };
   }
 
@@ -599,8 +624,8 @@ export class Game {
     const r = this.runRecord;
     const record: readonly [string, string] = [tr('기록', 'Record'), r.runs > 0 ? tr(`${r.runs}번 도전 · 최고 ${r.best}승 · 완주 ${r.cleared}번`, `${r.runs} runs · best ${r.best} wins · cleared ${r.cleared}`) : tr('아직 없음', 'None yet')];
     const run = this.run;
-    if (!run || run.phase === 'over' || run.phase === 'won') return [[tr('방식', 'How'), tr('두 상대 중 하나를 골라 이기고, 보상 셋 중 하나를 고릅니다', 'Pick one of two opponents, win, pick one of three rewards')], record];
-    return [[tr('진행', 'Progress'), tr(`${STAGES.length}팀 중 ${run.stage}팀 격파`, `${run.stage} of ${STAGES.length} beaten`)], [tr('하트', 'Hearts'), '♥'.repeat(run.hearts)], record];
+    if (!run || run.phase === 'over' || run.phase === 'won') return [[tr('방식', 'How'), tr('선수를 뽑고, 멋진 골로 코인을 벌어 팀을 키웁니다', 'Draw your players, earn coins with fine goals, build the team')], record];
+    return [[tr('진행', 'Progress'), tr(`${STAGES.length}팀 중 ${run.stage}팀 격파`, `${run.stage} of ${STAGES.length} beaten`)], [tr('하트', 'Hearts'), '♥'.repeat(run.hearts)], [tr('코인', 'Coins'), String(run.coins)], record];
   }
 
   private careerSummary(): ReadonlyArray<readonly [string, string]> {
@@ -771,6 +796,7 @@ export class Game {
     if (this.mode === 'playing') this.deps.input.beginStep();
     copyMatchSnapshot(this.runtime.coordinator.snapshot, this.previous);
     this.runtime.coordinator.step(dt);
+    this.work?.add(this.runtime.coordinator.snapshot, dt);
     if (this.mode === 'playing') this.tally?.afterStep(this.previous, this.runtime.coordinator.snapshot);
     if (this.mode === 'playing') this.tutorial?.afterStep(dt);
     if (this.mode === 'playing' && !this.tutorial && this.settings.goalReplay) this.recordReplay();
@@ -878,6 +904,7 @@ export class Game {
     }
     this.deps.renderer.render(this.previous, snapshot, alpha, frameSeconds, this.snapCamera);
     this.snapCamera = false;
+    if (this.judge) this.hud.setProspect(this.mode === 'playing' && snapshot.phase === 'inPlay' ? this.judge.prospect : null);
     if (this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results') this.hud.update(snapshot, frameSeconds);
     if (this.deps.touch && this.mode === 'playing') this.deps.touch.setContext(touchContext(snapshot));
     this.updateAudio(snapshot);

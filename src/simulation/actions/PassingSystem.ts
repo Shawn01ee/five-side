@@ -218,7 +218,7 @@ export class PassingSystem {
         if (passer.isHumanControlled) events.publish('TechniqueUsed', { playerId: passer.id, technique: 'synergy' });
       }
     }
-    errorDeg *= this.world.aimErrorScale(passer); // difficulty
+    errorDeg *= this.world.aimErrorScale(passer) * this.world.perks.passError(passer); // difficulty, team perks
     heading += ((errorDeg * Math.PI) / 180) * rng.gaussian() * 0.6;
 
     const lofted = style === 'lofted' || style === 'loftedThrough';

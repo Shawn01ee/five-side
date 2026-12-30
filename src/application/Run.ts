@@ -3,24 +3,31 @@ import type { Weather } from '../config/WeatherConfig';
 import { SeededRandom } from '../domain/math/SeededRandom';
 import type { AttributeValues } from '../domain/models/PlayerAttributes';
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
+import { PERK_NAMES, type PerkId } from '../domain/rules/Perks';
 import { kitsClash, repairTeam, signPlayer } from '../domain/rules/RosterRules';
 import { tr } from '../i18n/Language';
 import { TeamCatalogue } from './ClubRosters';
 import { changeStrip } from './Career';
-import { LocalTeam } from './LocalTeam';
-import { cardOf, PlayerPool, samePerson, type PoolPlayer } from './PlayerPool';
+import { LocalTeam, properName } from './LocalTeam';
+import { cardOf, PlayerPool, samePerson, StreetPool, type PoolPlayer } from './PlayerPool';
 import { SeasonTeams } from './SeasonTeams';
+import type { PayRules } from './StyleJudge';
 import { teamColours, withColours } from './TeamColour';
 
 /**
- * A run: one team, three hearts, seven opponents, each harder than the last. A win brings a
- * choice of rewards (players, relics, training) to build the team with; a defeat costs a heart;
- * without hearts the run is over and the next one starts from nothing, with other cards.
- * Everything random comes from the run's seed, so reopening the game never changes an offer.
+ * A run: five players drawn at the start, three hearts, and opponents who get harder and harder.
+ * Goals pay coins, more the better they are made (`StyleJudge`); between matches the coins buy
+ * players, upgrades, relics and hearts. A defeat costs a heart, and without hearts it is over.
+ * After the seventh opponent the run is won, and may go on for as long as it lasts.
+ * Everything random comes from the run's seed, so reopening the game never changes what is on offer.
  */
 
 type Key = keyof AttributeValues;
-export type RelicId = 'scarf' | 'gloves' | 'boots' | 'umbrella' | 'armband' | 'coin' | 'lunchbox' | 'underdog' | 'shinpads' | 'notebook';
+/** Relics that change how the team plays: each is a perk in the match. */
+export type PlayRelicId = 'oneTwo' | 'tikiTaka' | 'comeback' | 'nonStop' | 'hyena' | 'launchPad' | 'lateHero' | 'soloist' | 'longShot' | 'daredevil';
+/** Relics that make goals and wins pay more. */
+export type CoinRelicId = 'pairs' | 'passbook' | 'goldenBall' | 'piggyBank' | 'sponsor' | 'showman';
+export type RelicId = 'scarf' | 'gloves' | 'boots' | 'umbrella' | 'armband' | 'coin' | 'lunchbox' | 'underdog' | 'shinpads' | 'notebook' | PlayRelicId | CoinRelicId;
 
 export const Relics: Readonly<Record<RelicId, { readonly name: string; readonly text: string }>> = {
   scarf: { name: tr('서포터 머플러', 'Supporter scarf'), text: tr('켜진 팀컬러가 한 명 더 있는 것처럼 계산됩니다.', 'Every active team colour counts one more player.') },
@@ -28,26 +35,115 @@ export const Relics: Readonly<Record<RelicId, { readonly name: string; readonly 
   boots: { name: tr('번개 축구화', 'Lightning boots'), text: tr('전원 PAC +6', 'Everybody: PAC +6') },
   umbrella: { name: tr('노란 장화', 'Yellow wellies'), text: tr('비 오는 경기에서 전원 주요 능력치 +6', 'In the rain, everybody: main ratings +6') },
   armband: { name: tr('주장 완장', "Captain's armband"), text: tr('주장의 주요 능력치 +8', 'Your captain: main ratings +8') },
-  coin: { name: tr('행운의 동전', 'Lucky coin'), text: tr('보상 다시 뽑기 +3회', 'Three more rerolls') },
+  coin: { name: tr('행운의 동전', 'Lucky coin'), text: tr('상점마다 첫 다시 뽑기가 무료입니다.', 'The first restock in every shop is free.') },
   lunchbox: { name: tr('엄마 도시락', "Mum's lunchbox"), text: tr('전원 STA +10, REA +4', 'Everybody: STA +10, REA +4') },
   underdog: { name: tr('언더독 정신', 'Underdog spirit'), text: tr('하트가 하나 남으면 전원 주요 능력치 +7', 'With one heart left, everybody: main ratings +7') },
   shinpads: { name: tr('강철 정강이받이', 'Iron shin pads'), text: tr('전원 DEF +6', 'Everybody: DEF +6') },
   notebook: { name: tr('전술 노트', 'Tactics notebook'), text: tr('전원 PAS +4, FTC +4', 'Everybody: PAS +4, FTC +4') },
+  oneTwo: { name: PERK_NAMES.oneTwo, text: tr('2대1에 성공하면 뛰어 들어간 선수가 3초 동안 빨라지고 슛이 정확해집니다.', 'Complete a one-two and the man who ran is faster and shoots truer for 3 seconds.') },
+  tikiTaka: { name: PERK_NAMES.tikiTaka, text: tr('패스 4번을 연속으로 이으면 5초 동안 팀 전체의 패스와 슛이 정확해집니다.', 'Four passes in a row and the whole team passes and shoots truer for 5 seconds.') },
+  comeback: { name: PERK_NAMES.comeback, text: tr('지고 있는 동안 팀 전체가 빨라지고 슛이 강해집니다.', 'While you are behind, the whole team is faster and shoots harder.') },
+  nonStop: { name: PERK_NAMES.nonStop, text: tr('공을 잡지 않고 바로 때리는 슛이 정확하고 강해집니다.', 'Shots struck first time are truer and harder.') },
+  hyena: { name: PERK_NAMES.hyena, text: tr('태클로 공을 뺏은 선수가 3초 동안 빨라지고 패스가 정확해집니다.', 'Win a tackle and that player is faster and passes truer for 3 seconds.') },
+  launchPad: { name: PERK_NAMES.launchPad, text: tr('골키퍼가 막아 내면 4초 동안 팀 전체가 빨라집니다. 역습 기회입니다.', 'After a save the whole team is faster for 4 seconds: time to counter.') },
+  lateHero: { name: PERK_NAMES.lateHero, text: tr('후반 마지막 40초와 연장전에 지치지 않고 슛이 정확해집니다.', 'In the last 40 seconds and in extra time nobody tires and shots are truer.') },
+  soloist: { name: PERK_NAMES.soloist, text: tr('개인기를 쓰면 2.5초 동안 공을 뺏기기 어렵고 조금 빨라집니다.', 'Do a trick and for 2.5 seconds you are hard to tackle and a little faster.') },
+  longShot: { name: PERK_NAMES.longShot, text: tr('골대에서 9m 넘게 떨어진 슛이 강하고 정확해집니다.', 'Shots from more than 9 metres out are harder and truer.') },
+  daredevil: { name: PERK_NAMES.daredevil, text: tr('모든 슛이 강하고 정확해지지만, 태클에 공을 더 잘 뺏깁니다.', 'Every shot is harder and truer, but tackles win the ball from you more often.') },
+  pairs: { name: tr('단짝 사진', 'Photo of two friends'), text: tr('2대1로 만든 골의 배수 +1 (×2 → ×3)', 'Goals from a one-two: multiplier +1 (×2 → ×3)') },
+  passbook: { name: tr('패스 적금', 'Pass savings book'), text: tr('골 정산에서 패스 하나당 +15 (10 → 25)', 'Every pass before a goal pays 15 more (10 → 25)') },
+  goldenBall: { name: tr('금빛 공', 'Golden ball'), text: tr('모든 골의 정산 ×1.3', 'Every goal pays ×1.3') },
+  piggyBank: { name: tr('돼지 저금통', 'Piggy bank'), text: tr('경기가 끝날 때 가진 코인의 15%를 이자로 받습니다 (최대 200).', 'After every match, 15% interest on your coins (200 at most).') },
+  sponsor: { name: tr('유니폼 스폰서', 'Shirt sponsor'), text: tr('이길 때마다 코인 +150', 'Every win pays 150 more') },
+  showman: { name: tr('쇼맨 선글라스', "Showman's shades"), text: tr('논스톱, 개인기, 공중전 골의 배수 +0.5', 'First-time, trick and aerial goals: multiplier +0.5') },
 };
+export const COIN_RELICS: readonly CoinRelicId[] = ['pairs', 'passbook', 'goldenBall', 'piggyBank', 'sponsor', 'showman'];
+export const PLAY_RELICS: readonly PlayRelicId[] = ['oneTwo', 'tikiTaka', 'comeback', 'nonStop', 'hyena', 'launchPad', 'lateHero', 'soloist', 'longShot', 'daredevil'];
+
+export type BossTraitId = 'press' | 'passers' | 'cannons' | 'wall' | 'ambush' | 'drama';
+/** What each boss is known for, and a word on how to deal with it. */
+export const BossTraits: Readonly<Record<BossTraitId, { readonly name: string; readonly text: string; readonly tip: string; readonly perks: readonly PerkId[] }>> = {
+  press: { name: tr('질식 압박', 'Suffocating press'), text: tr('쉴 새 없이 달려들고 태클 성공률이 높습니다.', 'They never stop running at you, and win more tackles.'), tip: tr('끌지 말고 한두 번 만에 패스하세요.', 'Do not hold the ball: pass within a touch or two.'), perks: ['suffocate'] },
+  passers: { name: tr('패스 마스터', 'Pass masters'), text: tr('패스를 네 번 이으면 패스와 슛이 날카로워집니다.', 'After four passes in a row they pass and shoot sharply.'), tip: tr('패스가 쌓이기 전에 끊으세요. 공을 뺏으면 처음부터 다시 셉니다.', 'Break it up early: win the ball and their count starts again.'), perks: ['tikiTaka'] },
+  cannons: { name: tr('대포 군단', 'Cannon battery'), text: tr('먼 거리에서도 강하고 정확하게 때립니다.', 'They shoot hard and true from far out.'), tip: tr('공 가진 선수에게 붙어 슛 길을 막으세요.', 'Get close to the ball and block the way to goal.'), perks: ['longShot', 'nonStop'] },
+  wall: { name: tr('거미손 골키퍼', 'Spider-hands keeper'), text: tr('골키퍼 반응이 훨씬 빠르고, 막으면 바로 역습합니다.', 'Their keeper reacts far quicker, and a save starts a counter.'), tip: tr('골키퍼를 끌어낸 뒤 옆으로 내주세요.', 'Draw the keeper out, then square it.'), perks: ['ironHands', 'launchPad'] },
+  ambush: { name: tr('역습 사냥꾼', 'Counter hunters'), text: tr('공을 뺏는 순간 빨라집니다.', 'The moment they win the ball they are faster.'), tip: tr('공격할 때 한 명은 뒤에 남겨 두세요.', 'Keep a man back when you attack.'), perks: ['hyena', 'launchPad'] },
+  drama: { name: tr('극장 전문', 'Late-show experts'), text: tr('지고 있을 때와 마지막 40초에 강해집니다.', 'They get stronger when behind and in the last 40 seconds.'), tip: tr('한 골 차로 앞서도 방심하지 마세요.', 'A one-goal lead is not safe.'), perks: ['comeback', 'lateHero'] },
+};
+const BOSS_IDS = Object.keys(BossTraits) as BossTraitId[];
 const RELIC_IDS = Object.keys(Relics) as RelicId[];
+
+export type PlanId = 'press' | 'save' | 'allIn' | 'lockUp' | 'passing' | 'waiting' | 'star' | 'wager';
+
+interface Plan {
+  readonly name: string;
+  readonly good: string;
+  readonly bad: string;
+  readonly perks?: readonly PerkId[];
+  /** × what the match takes out of the players. */
+  readonly tiring?: number;
+  /** × what goals pay. */
+  readonly pay?: number;
+}
+/** The plan for one match: every one gives something and costs something, and one has to be chosen. */
+export const Plans: Readonly<Record<PlanId, Plan>> = {
+  press: { name: tr('전방 압박', 'High press'), good: tr('태클이 잘 들어가고 조금 빨라짐', 'More tackles won, a little faster'), bad: tr('체력 소모 +35%', 'Tires 35% more'), perks: ['suffocate'], tiring: 1.35 },
+  save: { name: tr('체력 안배', 'Save the legs'), good: tr('체력 소모 -45%', 'Tires 45% less'), bad: tr('전원 주요 능력치 -3', 'Everybody: main ratings -3'), tiring: 0.55 },
+  allIn: { name: tr('닥공', 'All-out attack'), good: tr('골 정산 ×1.4', 'Goals pay ×1.4'), bad: tr('상대 주요 능력치 +3', 'Opponent: main ratings +3'), pay: 1.4 },
+  lockUp: { name: tr('빗장 수비', 'Bolt the door'), good: tr('DEF +8, 골키퍼 +6', 'DEF +8, keeper +6'), bad: tr('골 정산 ×0.6', 'Goals pay ×0.6'), pay: 0.6 },
+  passing: { name: tr('패스 축제', 'Passing party'), good: tr('패스 4번을 이으면 패스와 슛이 정확해짐', 'Four passes in a row: truer passes and shots'), bad: tr('전원 PAC -4', 'Everybody: PAC -4'), perks: ['tikiTaka'] },
+  waiting: { name: tr('역습 대기', 'Lie in wait'), good: tr('뺏거나 막은 직후 빨라짐', 'Faster right after a tackle or a save'), bad: tr('전원 PAS -5', 'Everybody: PAS -5'), perks: ['hyena', 'launchPad'] },
+  star: { name: tr('에이스 몰빵', 'Give it to the star'), good: tr('주장 주요 능력치 +10', 'Captain: main ratings +10'), bad: tr('주장 체력 소모 +60%, 나머지 -2', 'Captain tires 60% more, the others -2') },
+  wager: { name: tr('저녁 내기', 'Dinner bet'), good: tr('이기면 코인 +300', 'Win: 300 more coins'), bad: tr('지면 가진 코인의 절반을 잃음', 'Lose: half of your coins gone') },
+};
+const PLAN_IDS = Object.keys(Plans) as PlanId[];
+
+/** What a match takes out of a player and what gives it back (condition runs from 0 to 100). */
+export const Condition = {
+  /** Playing at all, and on top of it by how much he ran. */
+  match: 14, running: 32, keeper: 11,
+  /** A match on the bench. */
+  rest: 40,
+  /** One treatment in the shop. */
+  physio: 45,
+  /** Below this he is tired: this much less on the main ratings for every point. */
+  tired: 60, perPoint: 0.22,
+  /** Below this he cannot start, as long as somebody else can. */
+  spent: 15,
+} as const;
+/** Players you may have besides the five on the pitch. */
+export const BENCH = 3;
 
 export type Tier = 'bronze' | 'silver' | 'gold';
 
 export type Offer =
   | { readonly kind: 'card'; readonly origin: string }
   | { readonly kind: 'relic'; readonly id: RelicId }
-  | { readonly kind: 'training' }
+  | { readonly kind: 'upgrade' }
+  | { readonly kind: 'physio' }
   | { readonly kind: 'heart' };
 
-export type RunPhase = 'captain' | 'route' | 'reward' | 'over' | 'won';
+/** Something on the shelf. An upgrade's price depends on the player, see `upgradePrice`. */
+export interface Ware {
+  readonly offer: Offer;
+  readonly price: number;
+  readonly sold: boolean;
+}
+
+/** What the last match paid. */
+export interface Payslip {
+  readonly goals: number;
+  readonly win: number;
+  readonly cleanSheet: number;
+  readonly interest: number;
+  /** The dinner bet, won or lost. */
+  readonly wager: number;
+}
+
+export type RunPhase = 'draw' | 'captain' | 'route' | 'shop' | 'over' | 'won';
 
 export interface Run {
-  readonly version: 1;
+  readonly version: 2;
   readonly seed: number;
   /** How many times something has been drawn: the next draw differs from the last. */
   readonly draws: number;
@@ -55,22 +151,41 @@ export interface Run {
   /** Opponents beaten. */
   readonly stage: number;
   readonly hearts: number;
-  readonly rerolls: number;
+  readonly coins: number;
+  /** Spins left on the starting machine. */
+  readonly spins: number;
+  /** The five who start. */
   readonly team: TeamSetup;
+  /** The others, in their own positions. */
+  readonly bench: readonly PlayerSetup[];
+  /** How fresh each player is, 0 to 100, by shirt number. */
+  readonly condition: Readonly<Record<string, number>>;
+  /** How often each player has been upgraded, by shirt number. */
+  readonly levels: Readonly<Record<string, number>>;
   /** Shirt number of the first player chosen. */
   readonly captain: number | null;
   readonly relics: readonly RelicId[];
+  /** The three captains to choose from. */
   readonly offers: readonly Offer[];
+  readonly shelf: readonly Ware[];
+  /** Restocks bought in this shop. */
+  readonly restocked: number;
+  readonly pay: Payslip | null;
   /** The two opponents to choose from; the second is the harder one. */
   readonly route: readonly string[];
+  /** The three plans to choose from, and the one chosen for the match being played. */
+  readonly plans: readonly PlanId[];
+  readonly plan: PlanId | null;
   /** Everybody met so far. */
   readonly met: readonly string[];
   /** Kicked off against route[playing] and not finished. */
   readonly playing: number | null;
-  /** The last win was against the harder opponent: better rewards. */
+  /** The last win was against the harder opponent: a better shelf. */
   readonly eliteWin: boolean;
   /** The last defeat came from walking out. */
   readonly walkedOut: boolean;
+  /** Going on after the seventh opponent. */
+  readonly endless: boolean;
 }
 
 export const STAGES: ReadonlyArray<{ readonly difficulty: DifficultyId; readonly boss: boolean }> = [
@@ -86,7 +201,12 @@ export const HEARTS = 3;
 const MAIN: readonly Key[] = ['pac', 'sho', 'pas', 'dri', 'def'];
 const KEEPER: readonly Key[] = ['ref', 'han', 'pos'];
 const BOSS_BONUS = 4;
-const TRAINING = 3;
+/** What an upgrade adds to the main ratings, and what each one costs. */
+export const UPGRADE = { points: 4, prices: [340, 540, 800] } as const;
+export const Prices = {
+  bronze: 260, silver: 420, gold: 680, statRelic: 340, coinRelic: 380, playRelic: 420, heart: 650,
+  physio: 200, restock: 80, win: 150, eliteWin: 250, bossWin: 350, cleanSheet: 80,
+} as const;
 
 const mainKeys = (p: PlayerSetup): readonly Key[] => (p.role === 'GK' ? KEEPER : MAIN);
 
@@ -121,7 +241,7 @@ const rngOf = (run: Pick<Run, 'seed' | 'draws'>): SeededRandom => new SeededRand
 const pickOne = <T>(rng: SeededRandom, from: readonly T[]): T => from[Math.floor(rng.next() * from.length)]!;
 
 /** Draws different cards nobody in the squad already is, by tier. `linked`: the first one shares a club or a country with the squad. */
-const drawCards = (rng: SeededRandom, team: TeamSetup, chances: Readonly<Record<Tier, number>>, count: number, linked: boolean, outfield = false): Offer[] => {
+const drawCards = (rng: SeededRandom, team: { readonly players: readonly PlayerSetup[] }, chances: Readonly<Record<Tier, number>>, count: number, linked: boolean, outfield = false): Offer[] => {
   const out: PoolPlayer[] = [];
   const squad = team.players.map(cardOf);
   const clubs = new Set(squad.map((c) => c?.colour).filter((x) => x && x !== LocalTeam.abbreviation));
@@ -137,35 +257,103 @@ const drawCards = (rng: SeededRandom, team: TeamSetup, chances: Readonly<Record<
   return out.map((c) => ({ kind: 'card', origin: c.player.origin! }));
 };
 
+const REELS: ReadonlyArray<'GK' | 'FIX' | 'ALA_L' | 'ALA_R' | 'PIV'> = ['GK', 'FIX', 'ALA_L', 'ALA_R', 'PIV'];
+export const SPINS = 2;
+/** What a reel can stop on: mostly the neighbourhood, now and then a real card. */
+const REEL_LUCK = { silver: 0.04, bronze: 0.16 } as const;
+
+/** One player for each reel that is not held. */
+const spin = (rng: SeededRandom, team: TeamSetup, held: ReadonlySet<number>, again: boolean): TeamSetup => {
+  let players: readonly PlayerSetup[] = team.players;
+  REELS.forEach((role, i) => {
+    if (held.has(i)) return;
+    const others = players.filter((_, j) => j !== i);
+    const roll = rng.next();
+    const tier = roll < REEL_LUCK.silver ? 'silver' : roll < REEL_LUCK.silver + REEL_LUCK.bronze ? 'bronze' : null;
+    const from = tier ? PlayerPool.filter((c) => c.player.role === role && tierOf(c.player.origin!) === tier) : StreetPool.filter((c) => c.player.role === role);
+    // On another spin somebody new, and nobody twice.
+    const drawn = pickOne(rng, from.filter((c) => !(again && samePerson(c.player, players[i]!)) && !others.some((p) => samePerson(p, c.player)))).player;
+    players = players.map((p, j) => (j === i ? signPlayer(players, i, drawn) : p));
+  });
+  return { ...team, players };
+};
+
+/** Pull the lever: every reel turns. */
 export const newRun = (seed: number): Run => {
   const base: Run = {
-    version: 1, seed: seed >>> 0, draws: 0, phase: 'captain', stage: 0, hearts: HEARTS, rerolls: 1, team: LocalTeam, captain: null,
-    relics: [], offers: [], route: [], met: [], playing: null, eliteWin: false, walkedOut: false,
+    version: 2, seed: seed >>> 0, draws: 0, phase: 'draw', stage: 0, hearts: HEARTS, coins: 0, spins: SPINS, team: LocalTeam, bench: [], condition: {}, levels: {}, captain: null,
+    relics: [], offers: [], shelf: [], restocked: 0, pay: null, route: [], plans: [], plan: null, met: [], playing: null, eliteWin: false, walkedOut: false, endless: false,
   };
-  return { ...base, draws: 1, offers: drawCards(rngOf(base), LocalTeam, { gold: 0.15, silver: 0.85, bronze: 0 }, 3, false, true) };
+  return { ...base, draws: 1, team: spin(rngOf(base), LocalTeam, new Set(), false) };
 };
+
+/** Turn the reels that are not held once more. */
+export const respin = (run: Run, held: ReadonlySet<number>): Run =>
+  run.phase !== 'draw' || run.spins <= 0 || held.size >= REELS.length ? run : { ...run, draws: run.draws + 1, spins: run.spins - 1, team: spin(rngOf(run), run.team, held, true) };
+
+/** Happy with the five: on to the captain. */
+export const keepFive = (run: Run): Run =>
+  run.phase !== 'draw' ? run : { ...run, draws: run.draws + 1, phase: 'captain', offers: drawCards(rngOf(run), run.team, { gold: 0.15, silver: 0.85, bronze: 0 }, 3, false, true) };
 
 /** Two opponents nobody has met this run. The second is a level harder and pays better. */
 const drawRoute = (run: Run): Run => {
   const rng = rngOf(run);
-  const fresh = SIDES.filter((id) => !run.met.includes(id));
+  // Far into an endless run everybody has been met: then they come again.
+  const unmet = SIDES.filter((id) => !run.met.includes(id));
+  const fresh = unmet.length >= 6 ? unmet : SIDES.filter((id) => !run.met.slice(-6).includes(id));
   const first = pickOne(rng, fresh);
   const second = pickOne(rng, fresh.filter((id) => id.slice(0, 3) !== first.slice(0, 3)));
-  return { ...run, draws: run.draws + 1, phase: 'route', offers: [], route: [first, second] };
+  const plans: PlanId[] = [];
+  while (plans.length < 3) plans.push(pickOne(rng, PLAN_IDS.filter((id) => !plans.includes(id))));
+  return { ...run, draws: run.draws + 1, phase: 'route', offers: [], shelf: [], restocked: 0, route: [first, second], plans, plan: null };
 };
 
-const join = (run: Run, origin: string, index: number): { team: TeamSetup; shirt: number } => {
-  const newcomer = signPlayer(run.team.players, index, cardByOrigin(origin).player);
-  return { team: { ...run.team, players: run.team.players.map((p, i) => (i === index ? newcomer : p)) }, shirt: newcomer.shirtNumber };
+/** Everybody you have: the five who start, then the bench. Places count through both. */
+export const squadOf = (run: Run): readonly PlayerSetup[] => [...run.team.players, ...run.bench];
+
+const withSquad = (run: Run, squad: readonly PlayerSetup[]): Run => ({ ...run, team: { ...run.team, players: squad.slice(0, 5) }, bench: squad.slice(5) });
+
+export const conditionOf = (run: Run, p: PlayerSetup): number => run.condition[p.shirtNumber] ?? 100;
+
+const isKeeper = (p: PlayerSetup): boolean => (cardOf(p)?.player.role ?? p.role) === 'GK';
+
+/** A new man for the bench, with a shirt number nobody else has. */
+const enlist = (squad: readonly PlayerSetup[], origin: string): PlayerSetup => {
+  const { player } = cardByOrigin(origin);
+  const taken = new Set(squad.map((p) => p.shirtNumber));
+  let shirtNumber = player.shirtNumber;
+  while (taken.has(shirtNumber)) shirtNumber = (shirtNumber % 99) + 1;
+  return { ...player, attributes: { ...player.attributes }, shirtNumber };
 };
 
-/** The first pick: he leads the team, in his own position. */
+/** Two players change places: on the pitch they swap positions, from the bench one comes on in the other's. A keeper only for a keeper. */
+export const swap = (run: Run, a: number, b: number): Run => {
+  const squad = [...squadOf(run)];
+  const [x, y] = [squad[a], squad[b]];
+  if (!x || !y || a === b || isKeeper(x) !== isKeeper(y)) return run;
+  const place = (p: PlayerSetup, at: number, other: PlayerSetup): PlayerSetup => ({ ...p, role: at < 5 ? other.role : (cardOf(p)?.player.role ?? p.role) });
+  squad[a] = place(y, a, x);
+  squad[b] = place(x, b, y);
+  return withSquad(run, squad);
+};
+
+/** The leader: he joins the five, who stay; whoever had his position goes to the bench. */
 export const chooseCaptain = (run: Run, offer: number): Run => {
   const chosen = run.offers[offer];
   if (run.phase !== 'captain' || chosen?.kind !== 'card') return run;
-  const role = cardByOrigin(chosen.origin).player.role;
-  const { team, shirt } = join(run, chosen.origin, run.team.players.findIndex((p) => p.role === role));
-  return drawRoute({ ...run, team, captain: shirt });
+  const captain = enlist(squadOf(run), chosen.origin);
+  const joined: Run = { ...run, bench: [...run.bench, captain], captain: captain.shirtNumber };
+  const place = run.team.players.findIndex((p) => p.role === captain.role);
+  return drawRoute(swap(joined, place, squadOf(joined).length - 1));
+};
+
+/** Players in the five who are spent although somebody on the bench could take over: nobody kicks off like that. */
+export const mustRest = (run: Run): number[] => {
+  const spent = (p: PlayerSetup): boolean => conditionOf(run, p) < Condition.spent;
+  return run.team.players.map((_, i) => i).filter((i) => {
+    const p = run.team.players[i]!;
+    return spent(p) && run.bench.some((b) => isKeeper(b) === isKeeper(p) && !spent(b));
+  });
 };
 
 export interface Opponent {
@@ -174,21 +362,42 @@ export interface Opponent {
   readonly season: string | null;
   readonly difficulty: DifficultyId;
   readonly boss: boolean;
+  /** What a boss is known for; in an endless run everybody has something, later two things. */
+  readonly traits: readonly BossTraitId[];
   readonly elite: boolean;
   readonly session: 'day' | 'night';
   readonly weather: Weather;
 }
 
+/** The terms of a stage; beyond the seventh, always the hardest, with a boss every third. */
+export const stageAt = (stage: number): { readonly difficulty: DifficultyId; readonly boss: boolean } => STAGES[stage] ?? { difficulty: 'pro', boss: (stage - STAGES.length) % 3 === 2 };
+
+/** The six specialities are dealt out once a run: two to choose from at each of the three bosses. */
+const traitsAt = (run: Run, index: number): BossTraitId[] => {
+  const { boss } = stageAt(run.stage);
+  const beyond = run.stage - STAGES.length;
+  if (!boss && beyond < 0) return [];
+  const rng = new SeededRandom((run.seed ^ 0xb055 ^ (beyond < 0 ? 0 : Math.imul(run.draws + 1, 0x27d4eb2f))) >>> 0);
+  const deck = [...BOSS_IDS];
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(rng.next() * (i + 1));
+    [deck[i], deck[j]] = [deck[j]!, deck[i]!];
+  }
+  if (beyond >= 0) return deck.slice(index * 3, index * 3 + Math.min(3, 1 + Math.floor(beyond / 3) + (boss ? 1 : 0)));
+  const bosses = STAGES.slice(0, run.stage).filter((s) => s.boss).length;
+  return [deck[(bosses * 2 + index) % deck.length]!];
+};
+
 export const opponentAt = (run: Run, index: number): Opponent => {
   const id = run.route[index]!;
   const { team, season } = sideOf(id);
-  const stage = STAGES[run.stage]!;
-  // Behind the last opponent there is nothing left to win.
-  const elite = index === 1 && run.stage < STAGES.length - 1;
+  const stage = stageAt(run.stage);
+  // Where the level cannot rise any more, the harder one is only better paid for its name.
+  const elite = index === 1;
   const level = Math.min(DIFFICULTY_ORDER.length - 1, DIFFICULTY_ORDER.indexOf(stage.difficulty) + (elite ? 1 : 0));
   const rng = new SeededRandom((run.seed ^ Math.imul(run.draws * 2 + index + 1, 0x85ebca6b)) >>> 0);
   return {
-    id, season, elite, boss: stage.boss, difficulty: DIFFICULTY_ORDER[level]!,
+    id, season, elite, boss: stage.boss, traits: traitsAt(run, index), difficulty: DIFFICULTY_ORDER[level]!,
     team: kitsClash(team, run.team) ? changeStrip(team, run.team) : team,
     session: rng.next() < 0.5 ? 'day' : 'night',
     weather: rng.next() < 0.3 ? 'rain' : 'clear',
@@ -199,7 +408,7 @@ const raise = (team: TeamSetup, by: (p: PlayerSetup) => Readonly<Partial<Record<
   ...team,
   players: team.players.map((p) => {
     const attributes = { ...p.attributes } as Record<Key, number>;
-    for (const [k, v] of Object.entries(by(p))) attributes[k as Key] = Math.min(99, attributes[k as Key] + v);
+    for (const [k, v] of Object.entries(by(p))) attributes[k as Key] = Math.max(1, Math.min(99, attributes[k as Key] + v));
     return { ...p, attributes };
   }),
 });
@@ -207,8 +416,8 @@ const all = (keys: readonly Key[], v: number): Partial<Record<Key, number>> => O
 
 export const colourExtra = (run: Run): number => (run.relics.includes('scarf') ? 1 : 0);
 
-/** Your team as it takes the pitch: with its colours and relics. */
-export const runTeam = (run: Run, weather: Weather): TeamSetup => {
+/** Your team as it takes the pitch: with its colours, relics and plan, and as tired as it is. */
+export const runTeam = (run: Run, weather: Weather, plan: PlanId | null = run.plan): TeamSetup => {
   let team = withColours(run.team, colourExtra(run));
   const has = (id: RelicId): boolean => run.relics.includes(id);
   if (has('gloves')) team = raise(team, (p) => (p.role === 'GK' ? all(KEEPER, 8) : {}));
@@ -219,78 +428,206 @@ export const runTeam = (run: Run, weather: Weather): TeamSetup => {
   if (has('underdog') && run.hearts === 1) team = raise(team, (p) => all(mainKeys(p), 7));
   if (has('shinpads')) team = raise(team, () => ({ def: 6 }));
   if (has('notebook')) team = raise(team, () => ({ pas: 4, ftc: 4 }));
-  return team;
+  if (plan === 'save') team = raise(team, (p) => all(mainKeys(p), -3));
+  if (plan === 'lockUp') team = raise(team, (p) => (p.role === 'GK' ? all(KEEPER, 6) : { def: 8 }));
+  if (plan === 'passing') team = raise(team, () => ({ pac: -4 }));
+  if (plan === 'waiting') team = raise(team, () => ({ pas: -5 }));
+  if (plan === 'star') team = raise(team, (p) => all(mainKeys(p), p.shirtNumber === run.captain ? 10 : -2));
+  return raise(team, (p) => all(mainKeys(p), -tiredBy(conditionOf(run, p))));
 };
 
-export const opponentTeam = (o: Opponent): TeamSetup => {
+/** Points a tired player lacks on each main rating. */
+export const tiredBy = (condition: number): number => Math.round(Math.max(0, Condition.tired - condition) * Condition.perPoint);
+
+export const opponentTeam = (o: Opponent, plan: PlanId | null = null): TeamSetup => {
   const team = withColours(o.team);
-  return o.boss ? raise(team, (p) => all(mainKeys(p), BOSS_BONUS)) : team;
+  // The harder one of two at the top level is raised instead.
+  const extra = (o.boss ? BOSS_BONUS : 0) + (o.elite && o.difficulty === 'pro' ? 2 : 0) + (plan === 'allIn' ? 3 : 0);
+  return extra > 0 ? raise(team, (p) => all(mainKeys(p), extra)) : team;
 };
 
-export const kickOff = (run: Run, index: number): Run => (run.phase === 'route' && run.route[index] ? { ...run, playing: index, walkedOut: false } : run);
+/** The perks your relics bring into the match. */
+export const runPerks = (run: Run): PerkId[] => [...new Set<PerkId>([...PLAY_RELICS.filter((id) => run.relics.includes(id)), ...(run.plan ? (Plans[run.plan].perks ?? []) : [])])];
 
-const drawOffers = (run: Run, boss: boolean): Run => {
-  const elite = run.eliteWin;
+export const opponentPerks = (o: Opponent): readonly PerkId[] => [...new Set(o.traits.flatMap((t) => BossTraits[t].perks))];
+
+/** Off you go, with one of the plans on the table and nobody in the five who cannot stand any more. */
+export const kickOff = (run: Run, index: number, plan: PlanId): Run =>
+  run.phase === 'route' && run.route[index] && run.plans.includes(plan) && mustRest(run).length === 0 ? { ...run, playing: index, plan, walkedOut: false } : run;
+
+/** How your relics change the price of a goal. */
+export const payRules = (run: Run): PayRules => {
+  const has = (id: RelicId): boolean => run.relics.includes(id);
+  const show = has('showman') ? 0.5 : 0;
+  return {
+    perPass: has('passbook') ? 15 : 0,
+    plus: { ...(has('pairs') ? { oneTwo: 1 } : {}), ...(show ? { nonStop: show, trick: show, aerial: show } : {}) },
+    all: (has('goldenBall') ? 1.3 : 1) * (run.plan ? (Plans[run.plan].pay ?? 1) : 1),
+  };
+};
+
+export const relicPrice = (id: RelicId): number =>
+  (PLAY_RELICS as readonly string[]).includes(id) ? Prices.playRelic : (COIN_RELICS as readonly string[]).includes(id) ? Prices.coinRelic : Prices.statRelic;
+
+/** What is on the shelf: three players, two relics (three after a boss), an upgrade, and a heart if you need one. */
+const stock = (run: Run): Run => {
   const rng = rngOf(run);
-  const luck = run.stage / STAGES.length;
-  const chances = boss ? { gold: 0.6, silver: 0.4, bronze: 0 } : elite ? { gold: 0.35 + 0.2 * luck, silver: 0.55 - 0.1 * luck, bronze: 0.1 } : { gold: 0.1 + 0.2 * luck, silver: 0.5, bronze: 0.4 - 0.2 * luck };
-  const relics = RELIC_IDS.filter((id) => !run.relics.includes(id));
-  const other: Offer[] = [{ kind: 'training' }];
-  if (run.hearts < HEARTS) other.push({ kind: 'heart' });
-  const relic = relics.length > 0 && (boss || rng.next() < (elite ? 0.75 : 0.45));
-  const third: Offer = relic ? { kind: 'relic', id: pickOne(rng, relics) } : pickOne(rng, other);
-  return { ...run, draws: run.draws + 1, phase: 'reward', offers: [...drawCards(rng, run.team, chances, 2, true), third] };
+  const boss = run.stage > 0 && stageAt(run.stage - 1).boss;
+  const luck = Math.min(1, run.stage / STAGES.length);
+  const better = run.eliteWin || boss ? 0.15 : 0;
+  const chances = { gold: 0.08 + 0.32 * luck + better, silver: 0.47, bronze: Math.max(0, 0.45 - 0.32 * luck - better) };
+  const ware = (offer: Offer, price: number): Ware => ({ offer, price, sold: false });
+  const cards = drawCards(rng, { players: squadOf(run) }, chances, 3, true).map((o) => ware(o, Prices[tierOf((o as { origin: string }).origin)]));
+  const relics: Ware[] = [];
+  for (let i = 0; i < (boss ? 3 : 2); i++) {
+    const free = RELIC_IDS.filter((id) => !run.relics.includes(id) && !relics.some((w) => (w.offer as { id: RelicId }).id === id));
+    // The first one is always for how you play, as long as there is one.
+    const play = i === 0 ? free.filter((id) => (PLAY_RELICS as readonly string[]).includes(id)) : [];
+    if (free.length === 0) break;
+    const id = pickOne(rng, play.length > 0 ? play : free);
+    relics.push(ware({ kind: 'relic', id }, relicPrice(id)));
+  }
+  const care = [ware({ kind: 'upgrade' }, UPGRADE.prices[0]), ware({ kind: 'physio' }, Prices.physio), ...(run.hearts < HEARTS ? [ware({ kind: 'heart' }, Prices.heart)] : [])];
+  return { ...run, draws: run.draws + 1, phase: 'shop', route: [], shelf: [...cards, ...relics, ...care] };
 };
 
-/** The final whistle. A win: rewards. A draw: other opponents, nothing lost. A defeat: a heart. */
-export const finishMatch = (run: Run, goalsFor: number, goalsAgainst: number): Run => {
+/** Everybody's condition once the match is over: the five have run, the others have rested. */
+const after = (run: Run, work: readonly number[]): Record<string, number> => {
+  const c = Condition;
+  const plan = run.plan ? (Plans[run.plan].tiring ?? 1) : 1;
+  const out: Record<string, number> = {};
+  run.team.players.forEach((p, i) => {
+    const legs = 1.35 - 0.7 * (p.attributes.sta / 99);
+    const cost = p.role === 'GK' ? c.keeper : (c.match + c.running * Math.min(1.6, work[i] ?? 1)) * legs * (run.plan === 'star' && p.shirtNumber === run.captain ? 1.6 : 1);
+    out[p.shirtNumber] = Math.max(0, Math.round(conditionOf(run, p) - cost * plan));
+  });
+  for (const p of run.bench) out[p.shirtNumber] = Math.min(100, conditionOf(run, p) + c.rest);
+  return out;
+};
+
+/**
+ * The final whistle. `earned`: what your goals paid. A win opens the next stage and pays a
+ * bonus, a draw costs nothing, a defeat costs a heart. As long as there is one left the shop opens.
+ * `work`: how much each of the five ran, 1 being an ordinary match.
+ */
+export const finishMatch = (run: Run, goalsFor: number, goalsAgainst: number, earned = 0, work: readonly number[] = []): Run => {
   if (run.playing === null) return run;
   const played = run.playing;
-  const done: Run = { ...run, playing: null, met: [...run.met, run.route[played]!] };
-  if (goalsFor < goalsAgainst) {
-    const hearts = run.hearts - 1;
-    return hearts <= 0 ? { ...done, hearts: 0, phase: 'over', route: [], offers: [] } : drawRoute({ ...done, hearts });
-  }
-  if (goalsFor === goalsAgainst) return drawRoute(done);
-  const stage = run.stage + 1;
-  if (stage >= STAGES.length) return { ...done, stage, phase: 'won', route: [], offers: [] };
-  const { boss } = STAGES[run.stage]!;
-  return drawOffers({ ...done, stage, route: [], eliteWin: played === 1, hearts: boss ? Math.min(HEARTS, run.hearts + 1) : run.hearts }, boss);
+  const { boss } = stageAt(run.stage);
+  const won = goalsFor > goalsAgainst;
+  const hearts = goalsFor < goalsAgainst ? run.hearts - 1 : won && boss ? Math.min(HEARTS, run.hearts + 1) : run.hearts;
+  const has = (id: RelicId): boolean => run.relics.includes(id);
+  const pay: Payslip = {
+    goals: earned,
+    win: won ? (boss ? Prices.bossWin : played === 1 ? Prices.eliteWin : Prices.win) + (has('sponsor') ? 150 : 0) : 0,
+    cleanSheet: won && goalsAgainst === 0 ? Prices.cleanSheet : 0,
+    wager: run.plan === 'wager' ? (won ? 300 : goalsFor < goalsAgainst ? -Math.floor(run.coins / 2) : 0) : 0,
+    interest: has('piggyBank') ? Math.min(200, Math.floor(run.coins * 0.15)) : 0,
+  };
+  const done: Run = {
+    ...run, playing: null, met: [...run.met, run.route[played]!], hearts, pay, route: [], restocked: 0, eliteWin: won && played === 1,
+    condition: after(run, work),
+    coins: run.coins + pay.goals + pay.win + pay.cleanSheet + pay.interest + pay.wager, stage: run.stage + (won ? 1 : 0),
+  };
+  if (hearts <= 0) return { ...done, hearts: 0, phase: 'over', shelf: [] };
+  if (done.stage === STAGES.length && won) return { ...done, phase: 'won', shelf: [] };
+  return stock(done);
 };
 
-/** A match left before the end is lost. */
+/** Everything the last match brought, the dinner bet included. */
+export const income = (run: Run): number => (run.pay ? run.pay.goals + run.pay.win + run.pay.cleanSheet + run.pay.interest + run.pay.wager : 0);
+
+/** A match left before the end is lost, and pays nothing. */
 export const settle = (run: Run): Run => (run.playing === null ? run : { ...finishMatch(run, 0, 1), walkedOut: true });
 
-/** Take one of the offers. A card needs the place he takes (a keeper only a keeper's, and nobody else's). Null: nothing. */
-export const takeReward = (run: Run, offer: number | null, place?: number): Run => {
-  if (run.phase !== 'reward') return run;
-  if (offer === null) return drawRoute(run);
-  const o = run.offers[offer];
-  if (!o) return run;
-  if (o.kind === 'heart') return drawRoute({ ...run, hearts: Math.min(HEARTS, run.hearts + 1) });
-  if (o.kind === 'training') return drawRoute({ ...run, team: raise(run.team, (p) => all(mainKeys(p), TRAINING)) });
-  if (o.kind === 'relic') return drawRoute({ ...run, relics: [...run.relics, o.id], rerolls: run.rerolls + (o.id === 'coin' ? 3 : 0) });
-  if (place === undefined || !placesFor(run, o.origin).includes(place)) return run;
-  const leaving = run.team.players[place]!.shirtNumber;
-  const { team, shirt } = join(run, o.origin, place);
-  return drawRoute({ ...run, team, captain: leaving === run.captain ? shirt : run.captain });
+/** After the seventh: on and on, until the hearts run out. */
+export const goOn = (run: Run): Run => (run.phase === 'won' ? stock({ ...run, endless: true }) : run);
+
+export const levelOf = (run: Run, p: PlayerSetup): number => run.levels[p.shirtNumber] ?? 0;
+
+/** The next upgrade of this player, or null when he has had them all. */
+export const upgradePrice = (run: Run, place: number): number | null => UPGRADE.prices[levelOf(run, squadOf(run)[place]!)] ?? null;
+
+/** What this costs now (an upgrade: the cheapest one there is). */
+export const priceOf = (run: Run, ware: number): number => {
+  const w = run.shelf[ware]!;
+  if (w.offer.kind !== 'upgrade') return w.price;
+  return Math.min(...squadOf(run).map((_, i) => upgradePrice(run, i) ?? Infinity));
 };
 
-/** Whose place a card can take: a keeper the keeper's, everybody else any outfield place. */
+/** Who could leave for this card: nobody has to while there is room on the bench. */
 export const placesFor = (run: Run, origin: string): number[] => {
+  if (run.bench.length < BENCH) return [];
   const keeper = cardByOrigin(origin).player.role === 'GK';
-  return run.team.players.map((_, i) => i).filter((i) => (run.team.players[i]!.role === 'GK') === keeper);
+  // From the five only somebody he can stand in for.
+  return squadOf(run).map((_, i) => i).filter((i) => i >= 5 || isKeeper(squadOf(run)[i]!) === keeper);
 };
 
-/** Other offers instead of these, of the same quality. */
-export const reroll = (run: Run): Run => {
-  if (run.phase !== 'reward' || run.rerolls <= 0) return run;
-  const { boss } = STAGES[run.stage - 1]!;
-  return { ...drawOffers(run, boss), rerolls: run.rerolls - 1 };
+/**
+ * Buys something off the shelf. A player goes to the bench; with a full bench `place` says who
+ * leaves for him. An upgrade and a treatment need the player, and can be bought again and again.
+ */
+export const buy = (run: Run, ware: number, place?: number): Run => {
+  const w = run.shelf[ware];
+  if (run.phase !== 'shop' || !w || w.sold) return run;
+  const o = w.offer;
+  const again = o.kind === 'upgrade' || o.kind === 'physio';
+  const sold = (change: (r: Run) => Run, price = w.price): Run =>
+    price > run.coins ? run : { ...change(run), coins: run.coins - price, shelf: run.shelf.map((x, i) => (i === ware && !again ? { ...x, sold: true } : x)) };
+  if (o.kind === 'heart') return run.hearts >= HEARTS ? run : sold((r) => ({ ...r, hearts: r.hearts + 1 }));
+  if (o.kind === 'relic') return run.relics.includes(o.id) ? run : sold((r) => ({ ...r, relics: [...r.relics, o.id] }));
+  const squad = squadOf(run);
+  if (o.kind === 'card') {
+    const newcomer = enlist(squad, o.origin);
+    if (run.bench.length < BENCH) return sold((r) => ({ ...r, bench: [...r.bench, newcomer] }));
+    if (place === undefined || !placesFor(run, o.origin).includes(place)) return run;
+    const leaving = squad[place]!;
+    const forget = <T>(of: Readonly<Record<string, T>>): Record<string, T> => Object.fromEntries(Object.entries(of).filter(([k]) => k !== String(leaving.shirtNumber)));
+    return sold((r) => ({
+      ...withSquad(r, squad.map((p, i) => (i === place ? { ...newcomer, role: place < 5 ? leaving.role : newcomer.role } : p))),
+      levels: forget(r.levels), condition: forget(r.condition),
+      // Without the captain the newcomer leads.
+      captain: leaving.shirtNumber === r.captain ? newcomer.shirtNumber : r.captain,
+    }));
+  }
+  const target = place === undefined ? undefined : squad[place];
+  if (!target) return run;
+  if (o.kind === 'physio') {
+    const now = conditionOf(run, target);
+    return now >= 100 ? run : sold((r) => ({ ...r, condition: { ...r.condition, [target.shirtNumber]: Math.min(100, now + Condition.physio) } }));
+  }
+  const price = upgradePrice(run, place!);
+  if (price === null) return run;
+  const better = raise({ ...run.team, players: squad }, (p) => (p === target ? all(mainKeys(p), UPGRADE.points) : {})).players;
+  return sold((r) => ({ ...withSquad(r, better), levels: { ...r.levels, [target.shirtNumber]: levelOf(r, target) + 1 } }), price);
 };
 
-/** What the team colours would be with this card in that place. */
-export const coloursWith = (run: Run, origin: string, place: number): ReturnType<typeof teamColours> => teamColours(join(run, origin, place).team.players, colourExtra(run));
+/** Every restock in the same shop costs more than the last. */
+export const restockPrice = (run: Run): number => {
+  const paid = run.restocked - (run.relics.includes('coin') ? 1 : 0);
+  return paid < 0 ? 0 : Prices.restock * (paid + 1);
+};
+
+export const restock = (run: Run): Run => {
+  const price = restockPrice(run);
+  return run.phase !== 'shop' || price > run.coins ? run : { ...stock({ ...run, coins: run.coins - price }), restocked: run.restocked + 1 };
+};
+
+export const leaveShop = (run: Run): Run => (run.phase === 'shop' ? drawRoute({ ...run, walkedOut: false }) : run);
+
+/** The team colours if this card played in the place where he brings the most. */
+export const coloursWith = (run: Run, origin: string): ReturnType<typeof teamColours> => {
+  const newcomer = enlist(squadOf(run), origin);
+  const keeper = newcomer.role === 'GK';
+  let best: ReturnType<typeof teamColours> = [];
+  const worth = (c: ReturnType<typeof teamColours>): number => c.reduce((a, x) => a + x.bonus * x.members.length, 0);
+  run.team.players.forEach((p, i) => {
+    if (isKeeper(p) !== keeper || p.shirtNumber === run.captain) return;
+    const colours = teamColours(run.team.players.map((q, j) => (j === i ? newcomer : q)), colourExtra(run));
+    if (worth(colours) > worth(best)) best = colours;
+  });
+  return best;
+};
 
 // ---------------------------------------------------------------------------
 
@@ -304,42 +641,82 @@ export const NO_RECORD: RunRecord = { runs: 0, cleared: 0, best: 0 };
 
 /** A run that has just ended goes into the record. */
 export const addRun = (r: RunRecord, run: Run): RunRecord => ({ runs: r.runs + 1, cleared: r.cleared + (run.phase === 'won' ? 1 : 0), best: Math.max(r.best, run.stage) });
+/** An endless run counted when it was won: now only how far it got. */
+export const extendRun = (r: RunRecord, run: Run): RunRecord => ({ ...r, best: Math.max(r.best, run.stage) });
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const count = (v: unknown, max: number): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? Math.min(v, max) : 0);
 
-export const readRecord = (raw: unknown): RunRecord => (isRecord(raw) ? { runs: count(raw.runs, 1e6), cleared: count(raw.cleared, 1e6), best: count(raw.best, STAGES.length) } : NO_RECORD);
+export const readRecord = (raw: unknown): RunRecord => (isRecord(raw) ? { runs: count(raw.runs, 1e6), cleared: count(raw.cleared, 1e6), best: count(raw.best, 999) } : NO_RECORD);
 
 const readOffer = (raw: unknown): Offer | null => {
   if (!isRecord(raw)) return null;
-  if (raw.kind === 'training' || raw.kind === 'heart') return { kind: raw.kind };
+  if (raw.kind === 'upgrade' || raw.kind === 'heart' || raw.kind === 'physio') return { kind: raw.kind };
   if (raw.kind === 'relic' && RELIC_IDS.includes(raw.id as RelicId)) return { kind: 'relic', id: raw.id as RelicId };
   if (raw.kind === 'card' && PlayerPool.some((c) => c.player.origin === raw.origin)) return { kind: 'card', origin: raw.origin as string };
   return null;
 };
 
+const COINS_FOR_OLD = 500;
+
 /** Reads a stored run. Anything that does not add up means there is none. */
 export const readRun = (raw: unknown): Run | null => {
-  if (!isRecord(raw) || raw.version !== 1 || !isRecord(raw.team)) return null;
-  const phase = raw.phase as RunPhase;
-  if (!['captain', 'route', 'reward', 'over', 'won'].includes(phase)) return null;
-  const { team, repaired } = repairTeam(raw.team, LocalTeam);
+  if (!isRecord(raw) || (raw.version !== 1 && raw.version !== 2) || !isRecord(raw.team)) return null;
+  const { team: saved, repaired } = repairTeam(raw.team, LocalTeam);
   if (repaired) return null;
+  const team = { ...saved, players: saved.players.map(properName) };
   const strings = (v: unknown, known: readonly string[]): string[] => (Array.isArray(v) ? v.filter((x): x is string => known.includes(x as string)) : []);
-  const offers = (Array.isArray(raw.offers) ? raw.offers : []).map(readOffer);
+  const old = raw.version === 1;
+  const phase = (old && raw.phase === 'reward' ? 'shop' : raw.phase) as RunPhase;
+  if (!['draw', 'captain', 'route', 'shop', 'over', 'won'].includes(phase)) return null;
   const route = strings(raw.route, SIDES);
-  const stage = count(raw.stage, STAGES.length);
-  if (offers.includes(null) || (phase === 'route' && route.length !== 2) || ((phase === 'captain' || phase === 'reward') && offers.length !== 3)) return null;
-  if ((phase === 'won') !== (stage === STAGES.length) || (phase === 'reward' && stage === 0)) return null;
+  const stage = count(raw.stage, 999);
   const hearts = count(raw.hearts, HEARTS);
-  if ((phase === 'over') !== (hearts === 0)) return null;
-  return {
-    version: 1, seed: count(raw.seed, 0xffffffff), draws: count(raw.draws, 1e6), phase, stage, hearts, rerolls: count(raw.rerolls, 99), team,
-    captain: team.players.some((p) => p.shirtNumber === raw.captain) ? (raw.captain as number) : null,
+  const endless = raw.endless === true;
+  // A bench player is checked the way a starter is: in the place of the starter in his position.
+  const bench: PlayerSetup[] = [];
+  for (const b of (Array.isArray(raw.bench) ? raw.bench : []).slice(0, BENCH)) {
+    if (!isRecord(b)) return null;
+    const at = team.players.findIndex((p) => p.role === b.role);
+    if (at < 0) return null;
+    const checked = repairTeam({ ...team, players: team.players.map((p, i) => (i === at ? b : p)) }, LocalTeam);
+    if (checked.repaired) return null;
+    bench.push(properName(checked.team.players[at]!));
+  }
+  const squad = [...team.players, ...bench];
+  const numbers = new Set(squad.map((p) => String(p.shirtNumber)));
+  if (numbers.size !== squad.length) return null;
+  const plans = strings(raw.plans, PLAN_IDS) as PlanId[];
+  const run: Run = {
+    ...newRun(count(raw.seed, 0xffffffff)),
+    draws: count(raw.draws, 1e6), phase, stage, hearts, team, bench, route, endless, plans,
+    plan: plans.includes(raw.plan as PlanId) ? (raw.plan as PlanId) : null,
+    condition: Object.fromEntries(Object.entries(isRecord(raw.condition) ? raw.condition : {}).filter(([k]) => numbers.has(k)).map(([k, v]) => [k, count(v, 100)])),
+    // Before there were coins: something to spend instead of the reward that was open.
+    coins: old ? COINS_FOR_OLD : count(raw.coins, 1e7),
+    spins: count(raw.spins, SPINS),
+    levels: Object.fromEntries(Object.entries(isRecord(raw.levels) ? raw.levels : {}).filter(([k]) => numbers.has(k)).map(([k, v]) => [k, count(v, UPGRADE.prices.length)])),
+    captain: numbers.has(String(raw.captain)) ? (raw.captain as number) : null,
     relics: [...new Set(strings(raw.relics, RELIC_IDS))] as RelicId[],
-    offers: offers as Offer[], route, met: strings(raw.met, SIDES),
+    met: strings(raw.met, SIDES),
     playing: phase === 'route' && (raw.playing === 0 || raw.playing === 1) ? raw.playing : null,
-    eliteWin: raw.eliteWin === true,
-    walkedOut: raw.walkedOut === true,
+    eliteWin: raw.eliteWin === true, walkedOut: raw.walkedOut === true, restocked: count(raw.restocked, 999),
+    pay: isRecord(raw.pay) ? { goals: count(raw.pay.goals, 1e6), win: count(raw.pay.win, 1e4), cleanSheet: count(raw.pay.cleanSheet, 1e4), interest: count(raw.pay.interest, 1e4), wager: typeof raw.pay.wager === 'number' && Number.isInteger(raw.pay.wager) ? raw.pay.wager : 0 } : null,
   };
+  if ((phase === 'route' && route.length !== 2) || (phase === 'over') !== (hearts === 0)) return null;
+  if (phase === 'won' ? stage !== STAGES.length : phase !== 'over' && !endless && stage >= STAGES.length) return null;
+  if (phase === 'captain') {
+    const offers = (Array.isArray(raw.offers) ? raw.offers : []).map(readOffer);
+    return offers.length === 3 && !offers.includes(null) ? { ...run, offers: offers as Offer[] } : null;
+  }
+  // An old run between two matches gets new opponents, and plans with them.
+  if (old && phase === 'route') return drawRoute({ ...run, playing: null });
+  if (phase === 'route' && plans.length !== 3) return null;
+  if (phase !== 'shop') return run;
+  if (old) return stock(run);
+  const shelf = (Array.isArray(raw.shelf) ? raw.shelf : []).map((w): Ware | null => {
+    const offer = isRecord(w) ? readOffer(w.offer) : null;
+    return offer && isRecord(w) ? { offer, price: count(w.price, 1e4), sold: w.sold === true } : null;
+  });
+  return shelf.length > 0 && !shelf.includes(null) ? { ...run, shelf: shelf as Ware[] } : null;
 };

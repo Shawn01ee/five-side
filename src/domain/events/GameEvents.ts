@@ -1,3 +1,4 @@
+import type { PerkId } from '../rules/Perks';
 import type { CardColor, TackleFoulReason, TeamSide } from '../models/Types';
 import type { RestartType, PossessionStateId, KickKind } from '../models/MatchSnapshot';
 
@@ -38,7 +39,13 @@ export interface ScoreLine {
 /** Typed catalogue of domain events. Presentation, audio and stats subscribe to these. */
 export interface GameEventMap {
   GoalScored: { readonly scoringSide: TeamSide; readonly scorerId: number | null; readonly ownGoal: boolean; readonly score: ScoreLine; readonly rebound?: boolean };
-  BallKicked: { readonly playerId: number; readonly kind: KickKind; readonly speed: number };
+  BallKicked: {
+    readonly playerId: number;
+    readonly kind: KickKind;
+    readonly speed: number;
+    /** For a shot: from how far (m), and whether it was struck without taking the ball down first. */
+    readonly shot?: { readonly distance: number; readonly firstTime: boolean };
+  };
   PassCompleted: { readonly fromId: number; readonly toId: number };
   PossessionChanged: { readonly ownerId: number | null; readonly side: TeamSide | null; readonly state: PossessionStateId };
   PlayerSwitched: { readonly fromId: number | null; readonly toId: number };
@@ -73,6 +80,8 @@ export interface GameEventMap {
   ExtraTimeStarted: { readonly score: ScoreLine; readonly half: 3 | 4 };
   MatchFinished: { readonly score: ScoreLine };
   TechniqueUsed: { readonly playerId: number; readonly technique: Technique };
+  /** A team perk (rogue run) has come into play, for one player or (null) for the whole team. */
+  PerkTriggered: { readonly side: TeamSide; readonly perk: PerkId; readonly playerId: number | null };
 }
 
 export type GameEventType = keyof GameEventMap;

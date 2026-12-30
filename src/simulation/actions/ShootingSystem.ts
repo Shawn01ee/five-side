@@ -119,6 +119,9 @@ export class ShootingSystem {
       errorDeg *= firstTimeErrorFactor(Math.hypot(ball.velocity.x - shooter.velocity.x, ball.velocity.z - shooter.velocity.z), shooter.attributes.firstTouch01);
     }
     errorDeg *= this.world.aimErrorScale(shooter); // difficulty
+    const firstTime = !possession.isOwner(shooter.id);
+    errorDeg *= this.world.perks.shotError(shooter, tgl, firstTime);
+    speed *= this.world.perks.shotPace(shooter, tgl, firstTime);
     const errorRad = (errorDeg * Math.PI) / 180;
 
     this.from.copy(ball.position);
@@ -150,7 +153,7 @@ export class ShootingSystem {
     this.spin.set(0, sideSpin, 0);
     ball.kick(this.velocity, this.spin);
     possession.release('shot', shooter.id, shooter.side, time);
-    events.publish('BallKicked', { playerId: shooter.id, kind: style === 'chip' ? 'chip' : 'shot', speed: this.velocity.length() });
+    events.publish('BallKicked', { playerId: shooter.id, kind: style === 'chip' ? 'chip' : 'shot', speed: this.velocity.length(), shot: { distance: tgl, firstTime } });
   }
 
   private isPressured(p: Player): boolean {
