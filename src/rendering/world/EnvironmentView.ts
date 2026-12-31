@@ -9,6 +9,9 @@ const HOUSE_WALLS = [0xd4cdc1, 0xf2efe6, 0xb5844f, 0xb9b2a8, 0xffd08a] as const;
 const HOUSE_ROOFS = [0x9e2524, 0x545150, 0x364766, 0x6e4a2e] as const;
 const LEAVES = [0x2f5a2a, 0x5b7f2b, 0x347d33, 0x24502a] as const;
 
+/** Where the haze begins and ends (m from the camera, which stands about 50 m from the play). */
+const FOG = { day: { near: 97, far: 177 }, night: { near: 82, far: 157 } } as const;
+
 /**
  * The world around the stadium: paved concourse, grass verges, trees and a small
  * neighbourhood, plus sky colour and distance fog. All static and batched.
@@ -25,7 +28,7 @@ export class EnvironmentView {
     paving: Texture,
   ) {
     scene.background = new Color(0x8ec3e8);
-    this.fog = new Fog(0xbfe0f5, 70, 150);
+    this.fog = new Fog(0xbfe0f5, FOG.day.near, FOG.day.far);
     scene.fog = this.fog;
 
     // Paved concourse under and around the stadium.
@@ -61,8 +64,9 @@ export class EnvironmentView {
     const rain = weather === 'rain';
     this.scene.background = new Color(night ? 0x0e1b20 : rain ? 0x8b99a2 : 0x8ec3e8);
     this.fog.color.set(night ? 0x0b1619 : rain ? 0xa3afb6 : 0xbfe0f5);
-    this.fog.near = (night ? 55 : 70) - (rain ? 15 : 0);
-    this.fog.far = (night ? 130 : 150) - (rain ? 30 : 0);
+    const { near, far } = night ? FOG.night : FOG.day;
+    this.fog.near = near - (rain ? 15 : 0);
+    this.fog.far = far - (rain ? 30 : 0);
   }
 
   dispose(): void {

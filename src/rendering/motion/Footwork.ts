@@ -59,7 +59,7 @@ const RUN_ROLL = new Curve([[0, -0.08], [0.18, 0], [0.5, 0.04], [0.8, 0.42], [1,
 const WALK_ROLL = new Curve([[0, -0.2], [0.16, 0], [0.6, 0.02], [0.85, 0.32], [1, 0.62]]);
 
 /** Side of the body's middle a foot belongs on (1.8 m player): standing with his legs apart, down in a ready stance, walking, at a sprint. */
-const WIDTH = { stand: 0.165, low: 0.23, walk: 0.1, sprint: 0.075 } as const;
+const WIDTH = { stand: 0.165, low: 0.27, walk: 0.1, sprint: 0.075 } as const;
 
 /** The leg in the air from push-off (0) to landing (1): the thigh from the vertical (+ = forward) and the bend of the knee (rad). */
 interface Flight {

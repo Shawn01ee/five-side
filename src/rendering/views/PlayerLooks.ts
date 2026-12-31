@@ -1,4 +1,4 @@
-import type { Texture } from 'three';
+import { Color, type Texture } from 'three';
 import type { PlayerSetup, TeamSetup } from '../../domain/models/TeamSetup';
 import { HAIR_CUTS, type RigLook } from './PlayerRig';
 
@@ -9,9 +9,22 @@ export const HAIR_STYLE_NAMES: readonly string[] = HAIR_CUTS.map((c) => c.name);
 
 const css = (hex: number): string => `#${hex.toString(16).padStart(6, '0')}`;
 
-/** Shirt-number colour that reads on the jersey. */
-export const numberColour = (team: TeamSetup, keeper: boolean): string =>
-  css(keeper ? team.kit.goalkeeperSecondary : team.kit.secondary);
+/** WCAG contrast of two colours. */
+const contrast = (a: number, b: number): number => {
+  const light = (hex: number): number => {
+    const c = new Color(hex);
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b + 0.05;
+  };
+  return Math.max(light(a), light(b)) / Math.min(light(a), light(b));
+};
+
+/** The number wears the kit's second colour, unless it could not be told from the shirt: then white or black. */
+export const numberColour = (team: TeamSetup, keeper: boolean): string => {
+  const shirt = keeper ? team.kit.goalkeeperPrimary : team.kit.primary;
+  const own = keeper ? team.kit.goalkeeperSecondary : team.kit.secondary;
+  if (contrast(shirt, own) >= 3) return css(own);
+  return css(contrast(shirt, 0xf4f3ec) >= contrast(shirt, 0x14151a) ? 0xf4f3ec : 0x14151a);
+};
 
 /** How a player from the roster is dressed and built. */
 export const rigLookFor = (team: TeamSetup, p: PlayerSetup, numberTexture: Texture | null): RigLook => {

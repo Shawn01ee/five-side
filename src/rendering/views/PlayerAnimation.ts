@@ -24,6 +24,8 @@ export interface AnimationInput {
   readonly actionSide: number;
   readonly hasBall: boolean;
   readonly holdingBall: boolean;
+  /** The ball waits for a restart: kick-off, kick-in, corner, free kick. */
+  readonly restart: boolean;
   readonly isGoalkeeper: boolean;
   /** Where he is on the pitch and which way he faces: his feet are planted there. */
   readonly x: number;
@@ -264,7 +266,10 @@ export class PlayerAnimation {
       case 'gkReady':
         return 1;
       case 'soleHold':
-        return 0.25;
+        return 0;
+      case 'idle':
+        // On his toes: legs apart, knees soft, ready to go. Down a little more the nearer the ball is.
+        return 0.44 - 0.12 * smoothstep(5, 16, input.ballDistance);
       case 'dribble':
       case 'gkHold':
       case 'celebrate':
@@ -274,7 +279,7 @@ export class PlayerAnimation {
         const across = input.speed > 0.6 ? clamp((Math.abs(Math.atan2(input.aside, input.ahead)) - 0.6) / 0.7, 0, 1) : 0;
         const near = input.ballDistance >= NO_BALL ? 0 : 1 - smoothstep(2.5, 7, input.ballDistance);
         // On his way he runs tall. Only shuffling, or waiting on the spot near the ball, does he sit down a little.
-        return Math.max(0.45 * across, 0.12 * near * (1 - smoothstep(0.3, 1.1, input.speed)));
+        return Math.max(0.45 * across, (0.25 + 0.25 * near) * (1 - smoothstep(0.6, 2.4, input.speed)));
       }
     }
   }
@@ -291,14 +296,14 @@ export class PlayerAnimation {
 
     // Into the run and into the turn: forward as he pushes off, back on his heels as he brakes.
     const push = clamp(input.accel * 0.022, -0.12, 0.16);
-    t.lean = 0.05 + (0.22 * s01 + 0.16 * feet.speeding) * Math.max(0, way.f) + push * way.f + 0.24 * low + (input.hasBall ? 0.05 : 0) + (feet.standing ? 0.012 * breathe : 0);
+    t.lean = 0.05 + (0.22 * s01 + 0.16 * feet.speeding) * Math.max(0, way.f) + push * way.f + (feet.standing ? 0.5 : 0.24) * low + (input.hasBall ? 0.05 : 0) + (feet.standing ? 0.012 * breathe : 0);
     t.roll += push * way.s * 0.6 + clamp(input.turnRate * input.speed * 0.028, -0.26, 0.26) * (this._state === 'skill' ? 0.35 : 1);
     // The shoulders answer the hips and stay square to where he looks.
     const swing = feet.standing ? 0 : feet.swingOfHips;
     // A firm trunk: only the hips and the arms work, the chest hardly turns.
     t.twist = -(0.4 + 0.4 * run) * swing + 0.12 * feet.turned - t.yaw;
 
-    const wide = Math.max(low, input.hasBall ? 0.25 * (1 - 0.6 * s01) : 0, 0.6 * Math.abs(way.s) * run);
+    const wide = Math.max(Math.min(1, low * 1.6), input.hasBall ? (feet.standing ? 0.8 : 0.25 * (1 - 0.6 * s01)) : 0, 0.6 * Math.abs(way.s) * run);
     for (const i of [0, 1] as const) {
       const at = feet.gait + (i === 0 ? 0 : 0.5);
       const walk = feet.standing ? 0 : smoothstep(0.35, 1.2, input.speed);
@@ -308,9 +313,9 @@ export class PlayerAnimation {
       t.raise[i] = lerp(lerp(0.15, WalkArms.raise.at(at), walk), RunArms.raise.at(at), run);
       t.reach[i] = lerp(WalkArms.reach.at(at) * walk, RunArms.reach.at(at), run);
       // Ready, or with the ball: arms out and bent for balance.
-      t.swing[i] = lerp(t.swing[i], t.lean + 0.15 + 0.35 * (t.swing[i] - t.lean), wide);
-      t.raise[i] = lerp(t.raise[i], 0.5 + 0.02 * breathe, wide);
-      t.elbow[i] = lerp(t.elbow[i], 0.95, wide);
+      t.swing[i] = lerp(t.swing[i], t.lean + (feet.standing ? -0.42 : 0.1) + 0.35 * (t.swing[i] - t.lean), wide);
+      t.raise[i] = lerp(t.raise[i], 0.48 + 0.02 * breathe, wide);
+      t.elbow[i] = lerp(t.elbow[i], 1, wide);
     }
   }
 
@@ -624,7 +629,7 @@ export class PlayerAnimation {
     }
     if (input.holdingBall) return 'gkHold';
     if (input.isGoalkeeper && input.speed < 1.2) return 'gkReady';
-    if (input.hasBall) return input.speed < 0.6 ? 'soleHold' : 'dribble';
+    if (input.hasBall && !(input.restart && input.speed < 0.6)) return input.speed < 0.6 ? 'soleHold' : 'dribble';
     if (input.speed < 0.25) return 'idle';
     if (input.speed < 2.4) return 'walk';
     return input.sprinting || input.speed > 5.6 ? 'sprint' : 'jog';
@@ -919,7 +924,7 @@ export class PlayerAnimation {
     const low = smoothstep(0, 1, clamp((0.95 - input.ballHeight) / 0.6, 0, 1)) * reach;
     t.lean += 1.08 * low;
     t.lift += 0.3 * clamp((input.ballHeight - 1.75) / 0.5, 0, 1) * reach * (this.rig.dims.hipHeight / STANDING_HIP);
-    return 0.42 * low;
+    return 0.46 * low;
   }
 
   private keeperReach(input: AnimationInput, held: boolean): number {

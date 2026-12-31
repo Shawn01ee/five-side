@@ -80,6 +80,7 @@ export class PixelRenderPipeline implements IRenderPipeline {
         uPaletteCount: { value: palette.count },
         uPaletteStrength: { value: 1 },
         uOutlineStrength: { value: 0.6 },
+        uLines: { value: 1 },
         uLightnessWeight: { value: 1.6 },
         uDither: { value: 0 },
         uCameraNear: { value: 0.1 },
@@ -140,6 +141,7 @@ export class PixelRenderPipeline implements IRenderPipeline {
     const u = this.quantizeMaterial.uniforms;
     u.uPaletteStrength!.value = settings.paletteStrength * k.palette;
     u.uOutlineStrength!.value = settings.outlineStrength * k.outline;
+    u.uLines!.value = settings.outlineStrength > 0 ? 1 : 0;
     u.uLightnessWeight!.value = settings.lightnessWeight;
     u.uDither!.value = settings.dithering ? 1 : 0;
     this.resize(this.css.width, this.css.height, this.css.dpr);
@@ -184,6 +186,13 @@ export class PixelRenderPipeline implements IRenderPipeline {
     this.quad.material = this.upscaleMaterial;
     renderer.setRenderTarget(null);
     renderer.render(this.postScene, this.postCamera);
+  }
+
+  /** Draws the scene for the graphics card only: nothing of it reaches the screen. */
+  rehearse(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
+    renderer.setRenderTarget(this.sceneTarget);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
   }
 
   dispose(): void {

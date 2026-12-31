@@ -1,5 +1,5 @@
-import { PCFShadowMap, Scene, Vector3, WebGLRenderer, type Camera } from 'three';
-import { QualityPresets, RenderModes, type GraphicsSettings, type PitchStyle } from '../config/GraphicsConfig';
+import { PCFShadowMap, Scene, Vector3, WebGLRenderer, type Camera, type Object3D } from 'three';
+import { QualityPresets, RenderModes, SPRITE_POSES, type GraphicsSettings, type PitchStyle } from '../config/GraphicsConfig';
 import { PhysicsConfig } from '../config/PhysicsConfig';
 import type { Weather } from '../config/WeatherConfig';
 import type { IEventSubscriber } from '../domain/events/EventBus';
@@ -22,6 +22,7 @@ import { ControlRing } from './views/ControlRing';
 import { numberColour, rigLookFor } from './views/PlayerLooks';
 import { PlayerView } from './views/PlayerView';
 import { RigMaterialCache } from './views/PlayerRig';
+import { drawnAt } from './views/ShirtNumber';
 import { CrowdView } from './world/CrowdView';
 import { EnvironmentView } from './world/EnvironmentView';
 import { GoalView } from './world/GoalView';
@@ -94,6 +95,10 @@ export class GameRenderer {
   private cssWidth = 1;
   private cssHeight = 1;
   private readonly unsubscribe: Array<() => void> = [];
+  private weather: Weather = 'clear';
+  /** The kinds of match that have not been drawn yet, and the menu frames until the next one is rehearsed. */
+  private readonly unseen: Array<readonly [Session, Weather]> = [['night', 'clear'], ['day', 'clear'], ['night', 'rain'], ['day', 'rain']];
+  private untilNext = 20;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -145,12 +150,36 @@ export class GameRenderer {
 
   /** Day or floodlit night, dry or raining: lights, sky, lamps, turf, rain and post-process sky. */
   setSession(session: Session, weather: Weather = 'clear'): void {
+    this.weather = weather;
     this.lighting.setSession(session, weather);
     this.environment.setSession(session, weather);
     this.stadium.setSession(session);
     this.pixel.setSession(session, weather);
     this.pitchView.wet = weather === 'rain';
     this.rain.raining = weather === 'rain';
+  }
+
+  /**
+   * The graphics card builds its programs when it first draws something, and the picture stands still
+   * while it does. So while a menu is up every kind of match is drawn once where nobody sees it, with
+   * everything that otherwise only appears in the middle of play: rain, rings, bursts on the turf.
+   */
+  private rehearse(session: Session, weather: Weather): void {
+    const before = [this.lighting.current, this.weather] as const;
+    this.setSession(session, weather);
+    const hidden: Object3D[] = [];
+    const culled: Object3D[] = [];
+    this.scene.traverse((o) => {
+      if (!o.visible && !(o as { isLight?: boolean }).isLight) hidden.push(o);
+      if (o.frustumCulled) culled.push(o);
+    });
+    for (const o of hidden) o.visible = true;
+    for (const o of culled) o.frustumCulled = false;
+    this.broadcast.snap({ ballX: 0, ballY: 0, ballZ: 0, ballVX: 0, ballVZ: 0, playerX: null, playerZ: null });
+    this.pixel.rehearse(this.renderer, this.scene, this.broadcast.camera);
+    for (const o of hidden) o.visible = false;
+    for (const o of culled) o.frustumCulled = true;
+    this.setSession(...before);
   }
 
   /** Rebuilds the players after the rosters were edited (kits, faces, numbers). */
@@ -232,6 +261,7 @@ export class GameRenderer {
     this.renderer.setSize(this.cssWidth, this.cssHeight, false);
     this.pixel.resize(this.cssWidth, this.cssHeight, dpr);
     this.raw.resize(this.cssWidth, this.cssHeight, dpr);
+    drawnAt.value.set(this.pipeline.internalWidth, this.pipeline.internalHeight);
     this.broadcast.setAspect(this.pipeline.cameraAspect);
     this.diorama.setAspect(this.pipeline.cameraAspect);
   }
@@ -240,7 +270,7 @@ export class GameRenderer {
   render(prev: MatchSnapshot, curr: MatchSnapshot, alpha: number, dt: number, snapCamera = false): void {
     this.ball.update(prev, curr, alpha);
     for (const view of this.players) {
-      view.update(prev, curr, alpha, dt, this.ball.rendered);
+      view.update(prev, curr, alpha, dt, this.ball.rendered, this.settings.spriteMotion ? SPRITE_POSES : 0);
       view.rig.root.visible = !curr.players[view.playerId]?.sentOff;
     }
     this.goals.update(dt);
@@ -279,6 +309,10 @@ export class GameRenderer {
       this.scene.fog = null;
       this.pipeline.render(this.renderer, this.scene, this.diorama.camera);
       this.scene.fog = fog;
+      if (this.unseen.length > 0 && --this.untilNext <= 0) {
+        this.untilNext = 15;
+        this.rehearse(...this.unseen.shift()!);
+      }
       return;
     }
     this.broadcast.setAspect(this.pipeline.cameraAspect);

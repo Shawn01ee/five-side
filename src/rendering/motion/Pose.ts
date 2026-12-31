@@ -50,8 +50,8 @@ export const BUILD = {
   across: 0.2, upperArm: 0.28, foreArm: 0.29,
   /** Hip joint from the middle. */
   hip: 0.09,
-  /** × the head as modelled: about an eighth of his height. */
-  headSize: 0.96,
+  /** × the head as modelled: as large as life. */
+  headSize: 1,
 } as const;
 /** Hip height of a 1.8 m player standing straight. */
 export const STANDING_HIP = 0.98;

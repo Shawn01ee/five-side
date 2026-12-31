@@ -527,6 +527,7 @@ export class SettingsPanel {
   private readonly mode: HTMLSelectElement;
   private readonly look: HTMLSelectElement;
   private readonly replay: HTMLSelectElement;
+  private readonly motion: HTMLSelectElement;
   private readonly volume: HTMLInputElement;
   private readonly crowd: HTMLInputElement;
 
@@ -572,6 +573,7 @@ export class SettingsPanel {
     this.crowd = this.range(root, tr('관중', 'Crowd'), 0, 1, 0.05, initial.crowdVolume, (v) => this.change({ crowdVolume: v }));
     this.crowd.dataset.sound = 'crowd';
     this.select(root, tr('화면 흔들림', 'Screen shake'), [['on', tr('켬', 'On')], ['off', tr('끔', 'Off')]], initial.screenShake ? 'on' : 'off', (v) => this.change({ screenShake: v === 'on' }));
+    this.motion = this.select(root, tr('선수 동작', 'Player motion'), [['smooth', tr('부드럽게', 'Smooth')], ['sprite', tr('픽셀처럼 끊어서', 'Like sprites')]], initial.spriteMotion ? 'sprite' : 'smooth', (v) => this.change({ spriteMotion: v === 'sprite' }));
     this.replay = this.select(root, tr('골 리플레이', 'Goal replay'), [['on', tr('켬', 'On')], ['off', tr('끔', 'Off')]], initial.goalReplay ? 'on' : 'off', (v) => this.change({ goalReplay: v === 'on' }));
     // Switching reloads the page, so it is only offered outside a match.
     if (withLanguage) this.select(root, 'LANGUAGE / 언어', [['ko', '한국어'], ['en', 'English']], getLanguage(), (v) => setLanguage(v as LanguageId));
@@ -600,6 +602,7 @@ export class SettingsPanel {
     this.look.value = lookOf(settings.renderMode);
     this.camera.value = camera;
     this.replay.value = settings.goalReplay ? 'on' : 'off';
+    this.motion.value = settings.spriteMotion ? 'sprite' : 'smooth';
     this.volume.value = String(settings.volume);
     this.crowd.value = String(settings.crowdVolume);
   }
