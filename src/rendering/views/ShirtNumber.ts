@@ -31,7 +31,7 @@ const material = (map: Texture, width: number, height: number): ShaderMaterial =
         float perMetre = projectionMatrix[1][1] * uDrawnAt.y * 0.5 / clip.w;
         // As big as the back has room for; from far away two digits have none.
         vec2 size = uDots * max(1.0, floor(perMetre * 0.038));
-        if (size.x > perMetre * 0.4) {
+        if (size.x > perMetre * 0.46) {
           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
           return;
         }
