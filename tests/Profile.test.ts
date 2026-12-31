@@ -9,7 +9,7 @@ import { DT } from './support/TestHarness';
 
 /** A match of exactly average play at every side. */
 const average: PlayCounts = { shots: 100, onTarget: 43, goals: 31, passes: 1000, passesCompleted: 580, chances: 65, losses: 70, tackleTries: 100, tackles: 22 };
-const match = (play: Partial<PlayCounts> = {}, more: Partial<MatchRecord> = {}): MatchRecord => ({ at: 1, opponent: 'X', goalsFor: 2, goalsAgainst: 1, difficulty: 'semiPro', career: false, play: { ...noPlay(), ...play }, ...more });
+const match = (play: Partial<PlayCounts> = {}, more: Partial<MatchRecord> = {}): MatchRecord => ({ at: 1, opponent: 'X', goalsFor: 2, goalsAgainst: 1, difficulty: 'semiPro', career: false, run: false, play: { ...noPlay(), ...play }, ...more });
 const profile = (...ms: MatchRecord[]): Profile => ms.reduce(addMatch, emptyProfile());
 const score = (c: PlayCounts, id: string): number => scoresOf(c).find((s) => s.axis.id === id)!.score;
 

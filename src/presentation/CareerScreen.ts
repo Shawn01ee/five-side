@@ -11,7 +11,8 @@ import { LineupPicker } from './LineupPicker';
 import { cardFace } from './PlayerCard';
 import { playerCard } from './PlayerPicker';
 import { portraitImg } from './Portrait';
-import { Screen, btn, header, kit } from './Screens';
+import { kit } from './dom';
+import { Screen, btn, header } from './Screens';
 
 export interface CareerContext {
   readonly load: () => Career | null;

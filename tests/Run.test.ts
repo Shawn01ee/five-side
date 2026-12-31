@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cardOf, PlayerPool, samePerson, StreetPool } from '../src/application/PlayerPool';
 import {
-  addRun, BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, COIN_RELICS, Condition, conditionOf, extendRun, finishMatch, goOn, HEARTS, income, keepFive, kickOff, leaveShop, levelOf, mustRest, newRun, NO_RECORD, opponentAt, opponentPerks, opponentTeam, payRules,
+  addRun, BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, COIN_RELICS, Condition, conditionAhead, conditionOf, extendRun, finishMatch, goOn, HEARTS, income, keepFive, kickOff, leaveShop, levelOf, mustRest, newRun, NO_RECORD, opponentAt, opponentPerks, opponentTeam, payRules,
   placesFor, PLAY_RELICS, Plans, priceOf, readRecord, readRun, Relics, respin, restock, restockPrice, runPerks, runTeam, settle, SPINS, squadOf, stageAt, STAGES, swap, tiredBy, upgradePrice, withArmband, type Offer, type PlanId, type RelicId, type Run,
 } from '../src/application/Run';
 import { DIFFICULTY_ORDER } from '../src/config/DifficultyConfig';
@@ -182,6 +182,43 @@ describe('Opponents', () => {
     expect(Math.min(...counts)).toBe(1);
     expect(Math.max(...counts)).toBe(3);
     expect(readRun(JSON.parse(JSON.stringify(r)))).toEqual(r);
+  });
+});
+
+describe('Before the shop', () => {
+  it('who comes next is known before a coin is spent, and no restock changes them or the weather', () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      const shop = rich(play(started(seed), seed % 3, 1));
+      expect(shop).toMatchObject({ phase: 'shop' });
+      const known = [opponentAt(shop, 0), opponentAt(shop, 1)];
+      const later = leaveShop(restock(restock(shop)));
+      expect(later).toMatchObject({ phase: 'route', shelf: [], restocked: 0, plans: shop.plans });
+      expect([opponentAt(later, 0), opponentAt(later, 1)]).toEqual(known);
+      expect(shop.met).not.toContain(known[0]!.id);
+    }
+    // Won, and on it goes: the same.
+    expect(goOn({ ...started(6), phase: 'won', stage: STAGES.length, route: [] }).route).toHaveLength(2);
+  });
+
+  it('the weather and the hour still differ from match to match', () => {
+    const seen = new Set<string>();
+    let r = started(8);
+    for (let i = 0; i < 12; i++) {
+      const o = opponentAt(r, 0);
+      seen.add(`${o.weather} ${o.session}`);
+      r = next(play(r, 1, 1));
+    }
+    expect(seen.size).toBeGreaterThan(2);
+  });
+
+  it('what a match would take out of the players is what an ordinary one does', () => {
+    const r = withSub(5);
+    for (const plan of Object.keys(Plans) as PlanId[]) {
+      const done = play(r, 1, 0, { plan });
+      const ahead = conditionAhead(r, plan);
+      for (const p of squadOf(r)) expect(ahead[p.shirtNumber]).toBe(conditionOf(done, p));
+    }
+    expect(r.condition).toEqual({}); // only a look ahead
   });
 });
 
@@ -436,6 +473,17 @@ describe('A stored run', () => {
     const between = readRun(stored({ ...old, phase: 'route', offers: [], route: ['RML', 'KOR22'] }))!;
     expect(between.phase).toBe('route');
     expect(between.plans).toHaveLength(3);
+  });
+
+  it('stored in a shop that did not know yet who comes next, it learns it', () => {
+    const shop = play(started(12), 2, 1);
+    const { log: _log, ...older } = { ...shop, route: [], plans: [] };
+    const back = readRun(JSON.parse(JSON.stringify(older)))!;
+    expect(back.shelf).toEqual(shop.shelf);
+    expect(back.route).toHaveLength(2);
+    expect(back.plans).toHaveLength(3);
+    expect(back.log).toEqual({ matches: [], styles: {}, players: [] });
+    expect(readRun(JSON.parse(JSON.stringify(back)))).toEqual(back);
   });
 
   it('that makes no sense is no run', () => {

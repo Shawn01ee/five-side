@@ -368,58 +368,49 @@ kbd {
 }
 
 .m-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .m-list button {
+  grid-column: span 3;
   display: grid;
-  grid-template-columns: 22px 1fr;
-  align-items: center;
+  align-content: center;
+  gap: 6px;
   text-align: left;
-  gap: 0 10px;
-  padding: 12px 16px;
+  padding: 12px 14px;
   background: #0e1b20cc;
   border: 2px solid var(--ink);
   box-shadow: inset 0 0 0 2px var(--deep);
-  transition: transform 0.12s, background 0.12s;
-}
-
-.m-list button i {
-  font-style: normal;
-  color: var(--ball);
-  opacity: 0;
-  grid-row: 1 / 3;
-  transform: translateX(-6px);
-  transition: opacity 0.12s, transform 0.12s;
+  transition: background 0.12s;
 }
 
 .m-list button b {
-  font: 700 clamp(20px, 2.4vw, 28px) / 1 var(--display);
-  letter-spacing: 0.06em;
+  font: 700 clamp(16px, 1.6vw, 19px) / 1.1 var(--display);
+  letter-spacing: 0.04em;
   color: var(--chalk);
 }
 
 .m-list button small {
-  grid-column: 2;
-  font: 400 15px/1.35 var(--hangul);
+  font: 400 14px/1.3 var(--hangul);
   color: var(--mute);
-  margin-top: 6px;
+}
+
+.m-list .m-third {
+  grid-column: span 2;
+  padding: 9px 12px;
+}
+
+.m-list .m-third b {
+  font-size: 13px;
 }
 
 .m-list button[aria-current='true'] {
-  background: linear-gradient(90deg, #1f5158 0%, #0e1b20cc 100%);
+  background: var(--blue);
   box-shadow:
     inset 0 0 0 2px var(--sky),
     4px 4px 0 #0009;
-  transform: translateX(8px);
-}
-
-.m-list button[aria-current='true'] i {
-  opacity: 1;
-  transform: none;
-  animation: nudge 0.8s ease-in-out infinite;
 }
 
 .m-list button[aria-current='true'] b {
@@ -428,6 +419,80 @@ kbd {
 
 .m-list button[aria-current='true'] small {
   color: var(--ice);
+}
+
+/* The run: the one entry that shows how things stand. */
+.m-list .m-hero {
+  grid-column: 1 / -1;
+  gap: 12px;
+  padding: 16px 18px;
+  background: linear-gradient(100deg, #1f5158 0%, #12333a 60%, #0e1b20 100%);
+  box-shadow:
+    inset 0 0 0 2px var(--azure),
+    4px 4px 0 #0009;
+}
+
+.mh-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.m-list .m-hero b {
+  font-size: clamp(24px, 2.8vw, 34px);
+}
+
+.m-list .m-hero .rn-purse b {
+  font: 400 24px/1 var(--data);
+}
+
+.mh-go {
+  flex: none;
+  padding: 8px 12px;
+  font: 700 15px/1 var(--hangul);
+  color: var(--ink);
+  background: var(--ball);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+.mh-go::after {
+  content: ' ▶';
+}
+
+.m-list [aria-current='true'] .mh-go {
+  animation: nudge 0.8s ease-in-out infinite;
+}
+
+.mh-five {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.mh-five > * {
+  width: 100%;
+  background: var(--ink);
+}
+
+.mh-five i {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  font: 400 34px/1 var(--data);
+  color: var(--azure);
+}
+
+.mh-state .rn-path li {
+  width: 27px;
+  height: 27px;
+}
+
+.mh-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 }
 
 .m-side {
@@ -2093,7 +2158,7 @@ details.howto summary {
   .t-ball,
   .t-press,
   .ptag .tech.ready,
-  .m-list button i {
+  .mh-go {
     animation: none !important;
   }
 }
@@ -2418,30 +2483,74 @@ details.howto summary {
   }
 
   .touch-device .m-list {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-
-  .touch-device .m-logo {
-    font-size: 24px;
-    margin-bottom: 10px;
+    gap: 8px;
   }
 
   .touch-device .m-list button {
-    grid-template-columns: 12px 1fr;
-    gap: 0 6px;
-    padding: 9px;
-    transform: none;
-  }
-
-  .touch-device .m-list button b {
-    font-size: 17px;
+    padding: 8px 10px;
+    gap: 3px;
   }
 
   .touch-device .m-list button small {
-    font: 500 12px/1.35 var(--touch-font);
+    font: 500 12px/1.3 var(--touch-font);
     word-break: keep-all;
+  }
+
+  /* Lying on its side: the name and the state on the left, the five on the right. */
+  .touch-device .m-list .m-hero {
+    grid-template: 'top five' auto 'state five' auto / minmax(0, 1fr) 232px;
+    gap: 6px 12px;
+    padding: 10px 12px;
+  }
+
+  .touch-device .mh-top {
+    grid-area: top;
+  }
+
+  .touch-device .m-list .m-hero b {
+    font-size: 19px;
+  }
+
+  .touch-device .mh-five {
+    grid-area: five;
+    align-self: center;
+  }
+
+  .touch-device .mh-state,
+  .touch-device .m-hero small {
+    grid-area: state;
+  }
+
+  .touch-device .mh-state {
+    flex-wrap: nowrap;
+    gap: 9px;
+  }
+
+  .touch-device .mh-state .rn-path {
+    flex-wrap: nowrap;
+  }
+
+  .touch-device .mh-state .rn-hearts {
+    flex: none;
+  }
+
+  .touch-device .mh-state .rn-path {
+    gap: 3px;
+  }
+
+  .touch-device .mh-state .rn-path li {
+    width: 21px;
+    height: 21px;
+    font-size: 11px;
+  }
+
+  .touch-device .mh-state .rn-hearts i {
+    font-size: 20px;
+  }
+
+  .touch-device .mh-go {
+    padding: 6px 9px;
+    font-size: 13px;
   }
 
   .touch-device .t-press {
@@ -3752,40 +3861,15 @@ details.howto summary {
   font: 400 16px var(--hangul);
 }
 
-/* ── main menu: six entries fit a 640 px window ───────────────── */
+/* ── main menu: everything fits a 640 px window ───────────────── */
 
 @media (max-height: 800px) and (min-width: 861px) {
-  .m-logo {
-    margin-bottom: 14px;
-  }
-  .m-list button {
-    padding: 7px 14px;
-  }
-  .m-list button b {
-    font-size: 20px;
-  }
-  .m-list button small {
-    margin-top: 3px;
-    font-size: 14px;
-    line-height: 1.25;
-  }
   #menu {
     padding-top: 14px;
     padding-bottom: 44px;
   }
-}
-
-/* Eight entries in a really short window: the words beside the list say enough. */
-@media (max-height: 700px) and (min-width: 861px) {
   .m-logo {
-    margin-bottom: 8px;
-    font-size: 28px;
-  }
-  .m-list {
-    gap: 4px;
-  }
-  .m-list button {
-    padding: 5px 14px;
+    margin-bottom: 14px;
   }
 }
 
@@ -3910,7 +3994,7 @@ details.howto summary {
   padding: 18px 20px;
 }
 
-.rn-start ul {
+.rn-rules {
   display: grid;
   gap: 12px;
   margin: 0;
@@ -3918,25 +4002,25 @@ details.howto summary {
   list-style: none;
 }
 
-.rn-start li {
+.rn-rules li {
   display: grid;
   grid-template-columns: 34px 150px minmax(0, 1fr);
   gap: 4px 12px;
   align-items: center;
 }
 
-.rn-start li i {
+.rn-rules li i {
   font: 400 28px/1 var(--data);
   color: var(--sky);
   text-align: center;
 }
 
-.rn-start li b {
+.rn-rules li b {
   font: 700 15px/1.4 var(--hangul);
   color: var(--ball);
 }
 
-.rn-start li span,
+.rn-rules li span,
 .rn-record {
   font: 400 15px/1.45 var(--hangul);
   word-break: keep-all;
@@ -4589,6 +4673,145 @@ details.howto summary {
   outline-offset: 2px;
 }
 
+/* Who comes next, small: in the shop and beside the menu. */
+.rn-next {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rn-next li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 4px 10px;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--ink);
+  border: 0;
+  border-left: 4px solid var(--azure);
+}
+
+.rn-next .elite {
+  border-left-color: var(--orange);
+}
+
+.rn-next li b {
+  margin: 0;
+  font: 700 15px/1.25 var(--hangul);
+  color: var(--chalk);
+}
+
+.rn-next small {
+  grid-column: 2 / -1;
+  font: 400 14px/1.3 var(--hangul);
+  color: var(--orange);
+}
+
+.rn-them,
+.rn-ours b {
+  font: 400 26px/1 var(--data);
+}
+
+.rn-them.up {
+  color: var(--lime);
+}
+
+.rn-them.down {
+  color: var(--orange);
+}
+
+.rn-ours {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.rn-ours small {
+  font: 400 14px/1 var(--hangul);
+  color: var(--mute);
+}
+
+.rn-ahead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 16px;
+  align-items: center;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+}
+
+.rn-ahead .rn-h {
+  margin: 0;
+}
+
+.rn-ahead .rn-next {
+  grid-template-columns: 1fr 1fr;
+}
+
+@media (max-width: 760px) {
+  .rn-ahead,
+  .rn-ahead .rn-next {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.rn-next .tag {
+  font: 400 13px/1 var(--hangul);
+}
+
+.m-side .rn-ours {
+  margin-top: 12px;
+}
+
+/* How the run went: goals and assists under every face, the best of them in gold. */
+.ca-champion .ms-faces small {
+  display: block;
+  text-align: center;
+  font: 400 13px/1.35 var(--hangul);
+  color: var(--mute);
+}
+
+.ca-champion .ms-faces .rn-rate {
+  font: 400 20px/1 var(--data);
+  color: var(--chalk);
+}
+
+.ca-champion .ms-faces .mvp {
+  position: relative;
+  box-shadow: 0 0 0 2px var(--ball);
+}
+
+.mvp::before {
+  content: 'MVP';
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 3px 5px;
+  font: 700 11px/1 var(--display);
+  color: var(--ink);
+  background: var(--ball);
+}
+
+.mvp .rn-rate {
+  color: var(--ball) !important;
+}
+
+.rn-made {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.rn-made span {
+  padding: 5px 9px;
+  font: 400 14px/1.2 var(--hangul);
+  color: var(--sky);
+  background: var(--ink);
+}
+
 .rn-trait {
   display: grid;
   gap: 4px;
@@ -4708,23 +4931,46 @@ details.howto summary {
   font: 400 13px/1.2 var(--hangul);
 }
 
-.rn-mini small.low {
+.rn-mini .low {
   color: var(--orange);
 }
 
+.rn-mini .out {
+  color: var(--coral);
+}
+
 .rn-bar {
+  --c: var(--lime);
+  /* What the next match takes (or a rest gives back), between --v and --w. */
+  --d: #55702f;
   display: block;
   width: 100%;
   height: 8px;
-  background: linear-gradient(90deg, var(--lime) var(--v), var(--deep) var(--v));
+  background: linear-gradient(90deg, var(--c) var(--v), var(--d) var(--v) var(--w), var(--deep) var(--w));
 }
 
 .rn-bar.low {
-  background: linear-gradient(90deg, var(--ball) var(--v), var(--deep) var(--v));
+  --c: var(--ball);
+  --d: #7d6a26;
 }
 
 .rn-bar.out {
-  background: linear-gradient(90deg, var(--coral) var(--v), var(--deep) var(--v));
+  --c: var(--coral);
+  --d: #7a3530;
+}
+
+.rn-bar.gain {
+  --d: var(--sky);
+}
+
+.rn-empty {
+  place-items: center;
+  align-content: center;
+  min-height: 104px;
+  font: 400 13px/1.2 var(--hangul);
+  color: var(--mute);
+  background: none;
+  border-style: dashed;
 }
 
 .rn-hint {
@@ -4939,6 +5185,20 @@ details.howto summary {
 
 /* A phone on its side: the whole board fits above the kick-off bar. */
 @media (max-height: 480px) {
+  /* The shelf has to show without scrolling. */
+  .rn-screen :is(.rn-status, .rn-ahead, .rn-pay) {
+    margin-bottom: 6px;
+    padding-block: 6px;
+  }
+
+  .rn-screen .rn-next li {
+    padding-block: 4px;
+  }
+
+  .rn-ahead + .rn-h {
+    display: none;
+  }
+
   .rn-screen .ca-foot {
     padding-block: 5px;
   }
@@ -4990,6 +5250,11 @@ details.howto summary {
 
   .rn-screen .ca-foot .go {
     flex: 1 0 100%;
+  }
+
+  /* In the shop a restock and the way out share the second row. */
+  .rn-screen .rn-till .go {
+    flex: 1 1 0;
   }
 }
 
@@ -5088,10 +5353,10 @@ details.howto summary {
 }
 
 @media (max-width: 540px) {
-  .rn-start li {
+  .rn-rules li {
     grid-template-columns: 34px minmax(0, 1fr);
   }
-  .rn-start li span {
+  .rn-rules li span {
     grid-column: 2;
   }
 }
@@ -5826,20 +6091,36 @@ details.howto summary {
   }
 }
 
-/* A small window: seven menu entries need the room of the key hints. */
-@media (max-width: 760px) and (max-height: 820px) {
-  .m-list {
-    gap: 4px;
-  }
-
+/* A phone held upright. */
+@media (max-width: 540px) {
   .m-list button {
-    padding: 8px 14px;
+    padding: 15px 12px;
   }
 
-  .m-list button small {
-    margin-top: 4px;
+  .m-list button b {
+    font-size: 14px;
   }
 
+  .m-list .m-third {
+    padding: 12px 9px;
+  }
+
+  .mh-state .rn-path {
+    flex-basis: 100%;
+  }
+
+  .ca-champion .ms-faces :is(span, small) {
+    font-size: 12px;
+  }
+
+  .m-list .m-third b {
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+}
+
+/* A small window has no room for the key hints. */
+@media (max-width: 760px) and (max-height: 820px) {
   #menu .fe-keys {
     display: none;
   }
