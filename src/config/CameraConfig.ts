@@ -18,6 +18,10 @@ export interface CameraPreset {
   readonly focusOffsetZ: number;
 }
 
+/**
+ * All of them look through a long lens from far away: players at the edge of the picture stand upright
+ * instead of leaning out of it, and near and far ones are about the same size, as in a drawn sports game.
+ */
 export const CameraConfig = {
   presets: {
     classic: {
@@ -25,7 +29,7 @@ export const CameraConfig = {
       label: tr('중계 (기본)', 'Broadcast (default)'),
       elevationDeg: 34,
       yawDeg: 0,
-      fovDeg: 38,
+      fovDeg: 18,
       framingWidth: 28,
       focusLimitX: 10.5,
       focusLimitZ: 3.2,
@@ -36,7 +40,7 @@ export const CameraConfig = {
       label: tr('레트로 사선', 'Retro diagonal'),
       elevationDeg: 40,
       yawDeg: -27,
-      fovDeg: 36,
+      fovDeg: 18,
       framingWidth: 25,
       focusLimitX: 11,
       focusLimitZ: 3.5,
@@ -49,7 +53,7 @@ export const CameraConfig = {
       label: tr('하이 와이드', 'High wide'),
       elevationDeg: 47,
       yawDeg: -12,
-      fovDeg: 32,
+      fovDeg: 17,
       framingWidth: 34,
       focusLimitX: 9.5,
       focusLimitZ: 3,
@@ -60,7 +64,7 @@ export const CameraConfig = {
       label: tr('전술 와이드', 'Tactical wide'),
       elevationDeg: 56,
       yawDeg: 0,
-      fovDeg: 40,
+      fovDeg: 22,
       framingWidth: 44,
       focusLimitX: 4,
       focusLimitZ: 1.5,
@@ -80,7 +84,7 @@ export const CameraConfig = {
   /** Controlled player must stay within this fraction of the half-screen width. */
   playerVisibleFraction: 0.78,
   minDistance: 12,
-  maxDistance: 70,
+  maxDistance: 120,
   /** Minimum clearance between the camera and stadium geometry below it. */
   clearance: 2.5,
 } as const;

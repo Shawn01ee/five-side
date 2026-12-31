@@ -1,5 +1,5 @@
 import { PCFShadowMap, Scene, Vector3, WebGLRenderer, type Camera } from 'three';
-import { QualityPresets, RenderModes, type GraphicsSettings, type PitchStyle } from '../config/GraphicsConfig';
+import { QualityPresets, RenderModes, SPRITE_POSES, type GraphicsSettings, type PitchStyle } from '../config/GraphicsConfig';
 import { PhysicsConfig } from '../config/PhysicsConfig';
 import type { Weather } from '../config/WeatherConfig';
 import type { IEventSubscriber } from '../domain/events/EventBus';
@@ -22,6 +22,7 @@ import { ControlRing } from './views/ControlRing';
 import { numberColour, rigLookFor } from './views/PlayerLooks';
 import { PlayerView } from './views/PlayerView';
 import { RigMaterialCache } from './views/PlayerRig';
+import { drawnAt } from './views/ShirtNumber';
 import { CrowdView } from './world/CrowdView';
 import { EnvironmentView } from './world/EnvironmentView';
 import { GoalView } from './world/GoalView';
@@ -232,6 +233,7 @@ export class GameRenderer {
     this.renderer.setSize(this.cssWidth, this.cssHeight, false);
     this.pixel.resize(this.cssWidth, this.cssHeight, dpr);
     this.raw.resize(this.cssWidth, this.cssHeight, dpr);
+    drawnAt.value.set(this.pipeline.internalWidth, this.pipeline.internalHeight);
     this.broadcast.setAspect(this.pipeline.cameraAspect);
     this.diorama.setAspect(this.pipeline.cameraAspect);
   }
@@ -240,7 +242,7 @@ export class GameRenderer {
   render(prev: MatchSnapshot, curr: MatchSnapshot, alpha: number, dt: number, snapCamera = false): void {
     this.ball.update(prev, curr, alpha);
     for (const view of this.players) {
-      view.update(prev, curr, alpha, dt, this.ball.rendered);
+      view.update(prev, curr, alpha, dt, this.ball.rendered, this.settings.spriteMotion ? SPRITE_POSES : 0);
       view.rig.root.visible = !curr.players[view.playerId]?.sentOff;
     }
     this.goals.update(dt);

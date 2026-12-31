@@ -14,7 +14,9 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { tr } from '../../i18n/Language';
 import { BUILD } from '../motion/Pose';
-import { backPatch, Body } from './BodyShapes';
+import { Body } from './BodyShapes';
+import { shirtNumber } from './ShirtNumber';
+import { toneMaterial } from './ToneMaterial';
 
 /** Visual description of one footballer (derived from identity and kit). */
 export interface RigLook {
@@ -44,8 +46,13 @@ const shade = (hex: number): number => {
 
 /** Shared unit box: the body parts are this geometry, scaled. */
 const UNIT_BOX = new BoxGeometry(1, 1, 1);
-/** Height of a back number's digits (texels are square, so the width follows the digit count). */
-const NUMBER_HEIGHT = 0.21;
+/** × how thick the parts are than in life: at match distance a forearm of its true width is a pixel and a half. */
+const THICK = { arm: 1.03, leg: 1.12, thigh: 1.06, sleeve: 1.04, shorts: 1.02, hand: 1.22, boot: 1.12 } as const;
+/**
+ * Everybody is drawn this much taller than he is: seen from above a man looks shorter than one expects.
+ * Heights that come from the game (the ball, a dive) are divided by it before the body reaches for them.
+ */
+export const TALL = 1.1;
 /** Unit-diameter shape for the ears. */
 const UNIT_SPHERE = new SphereGeometry(0.5, 10, 7);
 
@@ -307,28 +314,19 @@ export const headParts = (style: number): HeadParts => {
 /** Shares one material per colour across all players (few state changes, little memory). */
 export class RigMaterialCache {
   private readonly cache = new Map<number, MeshLambertMaterial>();
-  private readonly extra: MeshLambertMaterial[] = [];
 
   get(hex: number): MeshLambertMaterial {
     let m = this.cache.get(hex);
     if (!m) {
-      m = new MeshLambertMaterial({ color: hex });
+      m = toneMaterial(hex);
       this.cache.set(hex, m);
     }
     return m;
   }
 
-  textured(texture: Texture): MeshLambertMaterial {
-    const m = new MeshLambertMaterial({ map: texture, alphaTest: 0.5 });
-    this.extra.push(m);
-    return m;
-  }
-
   dispose(): void {
     for (const m of this.cache.values()) m.dispose();
-    for (const m of this.extra) m.dispose();
     this.cache.clear();
-    this.extra.length = 0;
   }
 }
 
@@ -393,7 +391,7 @@ export class PlayerRig {
 
     this.root.add(this.hips);
     this.hips.position.y = this.dims.hipHeight;
-    const limb = (parent: Group, material: MeshLambertMaterial, shape: BufferGeometry): Mesh => this.part(parent, material, s, s, s, 0, 0, 0, shape);
+    const limb = (parent: Group, material: MeshLambertMaterial, shape: BufferGeometry, thick = 1): Mesh => this.part(parent, material, s * thick, s, s * thick, 0, 0, 0, shape);
     limb(this.hips, shorts, Body.seat);
 
     // The trunk bends at the waist and below the ribs. Neck and head ride on the chest.
@@ -409,13 +407,13 @@ export class PlayerRig {
     this.chest.add(this.head);
     this.head.position.y = BUILD.head * s;
     this.head.scale.setScalar(BUILD.headSize);
+    this.root.scale.y = TALL;
     this.buildHead(look.hairStyle, skin, hair, materials.get(EYE), s);
     if (look.numberTexture) {
-      // Back number, as big as on a real futsal shirt so it can be read in play.
-      const img = look.numberTexture.image as { width: number; height: number } | undefined;
-      const aspect = img && img.height > 0 ? img.width / img.height : 1;
-      const number = this.part(this.chest, materials.textured(look.numberTexture), s, s, s, 0, 0.08 * s, 0, backPatch(Math.min(0.3, NUMBER_HEIGHT * aspect), NUMBER_HEIGHT), false);
-      number.receiveShadow = false;
+      const number = shirtNumber(look.numberTexture);
+      number.position.set(-0.05 * s, 0.085 * s, 0);
+      this.chest.add(number);
+      this.meshes.push(number);
     }
 
     for (let i = 0; i < 2; i++) {
@@ -424,19 +422,19 @@ export class PlayerRig {
       shoulder.position.set(0, BUILD.shoulder * s, side * BUILD.across * s);
       this.chest.add(shoulder);
       const arm = look.longSleeves ? sleeve : skin;
-      limb(shoulder, sleeve, Body.sleeve);
-      limb(shoulder, arm, Body.upperArm);
+      limb(shoulder, sleeve, Body.sleeve, THICK.sleeve);
+      limb(shoulder, arm, Body.upperArm, THICK.arm);
       const elbow = this.elbows[i]!;
       elbow.position.y = -BUILD.upperArm * s;
       shoulder.add(elbow);
       const elbowCap = this.elbowCaps[i]!;
       elbow.add(elbowCap);
-      limb(elbowCap, arm, Body.elbow);
-      limb(elbow, arm, Body.foreArm);
+      limb(elbowCap, arm, Body.elbow, THICK.arm);
+      limb(elbow, arm, Body.foreArm, THICK.arm);
       const wrist = this.wrists[i]!;
       wrist.position.y = -(BUILD.foreArm - 0.055) * s;
       elbow.add(wrist);
-      limb(wrist, look.longSleeves ? materials.get(0xf2efe6) : skin, Body.hand);
+      limb(wrist, look.longSleeves ? materials.get(0xf2efe6) : skin, Body.hand, THICK.hand);
     }
 
     // Legs: each with its own leg of the shorts.
@@ -445,25 +443,25 @@ export class PlayerRig {
       const hip = this.thighs[i]!;
       hip.position.set(0, 0, side * BUILD.hip * s);
       this.hips.add(hip);
-      limb(hip, shorts, Body.shortsLeg);
-      limb(hip, skin, Body.thigh);
+      limb(hip, shorts, Body.shortsLeg, THICK.shorts);
+      limb(hip, skin, Body.thigh, THICK.thigh);
       const knee = this.knees[i]!;
       knee.position.y = -thigh;
       hip.add(knee);
       // The knee turns half as far as the joint; below it the sock, with a band at its top.
       const kneeCap = this.kneeCaps[i]!;
       knee.add(kneeCap);
-      limb(kneeCap, skin, Body.knee);
-      limb(knee, materials.get(shade(look.socks)), Body.sockBand);
-      limb(knee, socks, Body.shin);
+      limb(kneeCap, skin, Body.knee, THICK.leg);
+      limb(knee, materials.get(shade(look.socks)), Body.sockBand, THICK.leg);
+      limb(knee, socks, Body.shin, THICK.leg);
       const ankle = this.ankles[i]!;
       ankle.position.y = -shin;
       knee.add(ankle);
-      limb(ankle, boots, Body.heel);
+      limb(ankle, boots, Body.heel, THICK.boot);
       const toe = this.toes[i]!;
       toe.position.set(0.075 * s, -foot, 0);
       ankle.add(toe);
-      limb(toe, boots, Body.toe);
+      limb(toe, boots, Body.toe, THICK.boot);
     }
   }
 

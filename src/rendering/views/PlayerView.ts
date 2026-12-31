@@ -4,7 +4,7 @@ import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSna
 import { usesWeakFoot } from '../../domain/rules/Footedness';
 import { STANDING_HIP } from '../motion/Pose';
 import { PlayerAnimation, type AnimationInput } from './PlayerAnimation';
-import { PlayerRig, type RigLook, type RigMaterialCache } from './PlayerRig';
+import { PlayerRig, TALL, type RigLook, type RigMaterialCache } from './PlayerRig';
 
 /** Interpolated ground state of a player for the current rendered frame. */
 export interface RenderedPlayer {
@@ -36,6 +36,7 @@ export class PlayerView {
     actionSide: 1,
     hasBall: false,
     holdingBall: false,
+    restart: false,
     isGoalkeeper: false,
     x: 0,
     z: 0,
@@ -56,6 +57,9 @@ export class PlayerView {
     celebrationStyle: null,
   };
   private lastAction = 'none';
+  private held = 0;
+  private travelled = 0;
+  private drawn = '';
   private lastFacing = Number.NaN;
   private lastSpeed = 0;
 
@@ -81,10 +85,11 @@ export class PlayerView {
 
   /** Height of the top of the head above the ground (for name tags). */
   get headHeight(): number {
-    return this.rig.dims.hipHeight + (1.83 - STANDING_HIP) * (this.rig.dims.hipHeight / STANDING_HIP);
+    return TALL * (this.rig.dims.hipHeight + (1.84 - STANDING_HIP) * (this.rig.dims.hipHeight / STANDING_HIP));
   }
 
-  update(prev: MatchSnapshot, curr: MatchSnapshot, alpha: number, dt: number, ball?: { x: number; y: number; z: number }): void {
+  /** `poses`: that many a second, each held until the next; 0 = a new one every frame. */
+  update(prev: MatchSnapshot, curr: MatchSnapshot, alpha: number, dt: number, ball?: { x: number; y: number; z: number }, poses = 0): void {
     const a = prev.players[this.playerId];
     const b = curr.players[this.playerId];
     if (!a || !b) return;
@@ -111,11 +116,12 @@ export class PlayerView {
     i.phase = b.actionPhase;
     i.progress = sameAction ? lerp(a.actionProgress, b.actionProgress, t) : b.actionProgress;
     i.kickKind = b.kickKind;
-    i.diveHeight = b.diveHeight;
+    i.diveHeight = b.diveHeight / TALL;
     i.actionSide = sideOf(b);
     i.hasBall = b.hasBall;
     i.holdingBall = b.hasBall && b.isGoalkeeper && curr.possession.state === 'gkHeld';
     i.isGoalkeeper = b.isGoalkeeper;
+    i.restart = curr.phase !== 'inPlay' && curr.restart.takerId === b.id;
     i.distance = distance;
     i.teleported = moved;
     i.x = r.x;
@@ -151,7 +157,7 @@ export class PlayerView {
       const sin = Math.sin(r.facing);
       i.ballForward = dx * cos + dz * sin;
       i.ballSide = dz * cos - dx * sin;
-      i.ballHeight = ball.y;
+      i.ballHeight = ball.y / TALL;
       i.ballDistance = Math.hypot(dx, dz);
     } else {
       i.ballDistance = 9;
@@ -169,7 +175,16 @@ export class PlayerView {
       this.animation.setKickingLeg(weak ? ((1 - this.strongLeg) as 0 | 1) : this.strongLeg);
     }
     this.lastAction = b.action;
-    this.animation.update(i, dt);
+    this.held += dt;
+    this.travelled += distance;
+    const action = `${b.action}${b.actionPhase}`;
+    // Drawn on beats, like a sprite: a pose is held until the next one. A new action never waits for its beat.
+    if (poses <= 0 || this.held >= 1 / poses - 1e-4 || action !== this.drawn || moved) {
+      i.distance = this.travelled;
+      this.animation.update(i, this.held);
+      this.held = this.travelled = 0;
+      this.drawn = action;
+    }
 
     this.rig.root.position.set(r.x, 0, r.z);
     this.rig.root.rotation.y = -r.facing;

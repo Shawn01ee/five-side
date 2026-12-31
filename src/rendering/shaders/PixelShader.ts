@@ -25,6 +25,7 @@ export const PixelQuantizeShader = {
     uniform int uPaletteCount;
     uniform float uPaletteStrength;
     uniform float uOutlineStrength;
+    uniform float uLines;
     uniform float uLightnessWeight;
     uniform float uDither;
     uniform float uCameraNear;
@@ -66,6 +67,12 @@ export const PixelQuantizeShader = {
       return mix(lo, hi, step(vec3(0.0031308), c));
     }
 
+    const ivec2 NEXT[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+    bool isMan(ivec2 p) {
+      float a = texelFetch(tColor, p, 0).a;
+      return a > 0.25 && a < 0.75 && texelFetch(tDepth, p, 0).r < 0.99999;
+    }
+
     float bayer4(ivec2 p) {
       int x = p.x & 3;
       int y = p.y & 3;
@@ -78,7 +85,35 @@ export const PixelQuantizeShader = {
     void main() {
       ivec2 p = ivec2(gl_FragCoord.xy);
       ivec2 size = textureSize(tColor, 0);
-      vec3 color = texelFetch(tColor, p, 0).rgb;
+      vec4 drawn = texelFetch(tColor, p, 0);
+      vec3 color = drawn.rgb;
+      float depth0 = linearDepth(p);
+      // A player's own pixel keeps the tones he was painted with; one beside him, further away, becomes his outline.
+      bool man = isMan(p);
+      if (uLines > 0.0) {
+        vec3 rim = vec3(0.0);
+        float nearest = depth0 - 0.25;
+        bool line = false;
+        for (int i = 0; i < 4; i++) {
+          ivec2 n = clamp(p + NEXT[i], ivec2(0), size - 1);
+          if (!isMan(n)) continue;
+          float dn = linearDepth(n);
+          if (dn < nearest) { nearest = dn; rim = texelFetch(tColor, n, 0).rgb; line = true; }
+        }
+        if (line) {
+          gl_FragColor = vec4(linearToSrgb(mix(vec3(0.004, 0.005, 0.008), rim * 0.16, 0.55)), 1.0);
+          return;
+        }
+      }
+      if (man) {
+        // One limb in front of another: its own colour, a step darker.
+        float dl = linearDepth(clamp(p - ivec2(1, 0), ivec2(0), size - 1));
+        float dr = linearDepth(clamp(p + ivec2(1, 0), ivec2(0), size - 1));
+        float lap = max(dl, dr) - depth0;
+        if (drawn.a < 0.6 && lap > 0.09 && dl + dr - 2.0 * depth0 > 0.09 && lap < 3.0) color *= 0.5;
+        gl_FragColor = vec4(linearToSrgb(color), 1.0);
+        return;
+      }
 
       // Sky (wherever nothing was drawn): a gradient; at night, stars and a crescent moon.
       if (texelFetch(tDepth, p, 0).r >= 0.99999) {

@@ -27,6 +27,8 @@ export interface GraphicsSettings {
   screenShake: boolean;
   /** Show the goal again (slow motion on the shot) before the restart; skippable. */
   goalReplay: boolean;
+  /** Players move from pose to pose, like drawn sprites, instead of smoothly. */
+  spriteMotion: boolean;
 }
 
 /**
@@ -70,7 +72,11 @@ export const defaultGraphicsSettings = (touchDevice = false): GraphicsSettings =
   crowdVolume: 0.8,
   screenShake: true,
   goalReplay: true,
+  spriteMotion: false,
 });
+
+/** Poses a second when the players move like sprites. */
+export const SPRITE_POSES = 12;
 
 export const GraphicsLimits = {
   pixelSizeMin: 1,

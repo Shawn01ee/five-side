@@ -73,34 +73,3 @@ export const Body = {
   neck: solid([[0.32, 0.047, 0.045, -0.004], [0.25, 0.051, 0.049, -0.008], [0.2, 0.06, 0.066, -0.01]]),
   collar: solid([[0.25, 0.054, 0.059], [0.236, 0.063, 0.08], [0.226, 0.062, 0.084]]),
 } as const;
-
-/** How far behind the middle the back of the chest is, at `z` from the spine: the number on the shirt follows it. */
-const backAt = (z: number): number => 0.108 * (1 - Math.min(1, Math.abs(z) / 0.184) ** 2.5) ** (1 / 2.5);
-
-const patches = new Map<number, BufferGeometry>();
-/** A piece of shirt for the back number, `width` by `height`, bent round the back. Looks backwards. */
-export const backPatch = (width: number, height: number): BufferGeometry => {
-  const key = Math.round(width * 1000);
-  const known = patches.get(key);
-  if (known) return known;
-  const STEPS = 8;
-  const at: number[] = [];
-  const uv: number[] = [];
-  const faces: number[] = [];
-  for (let i = 0; i <= STEPS; i++) {
-    const u = i / STEPS;
-    const z = (u - 0.5) * width;
-    for (const v of [0, 1]) {
-      at.push(-backAt(z) - 0.004, (v - 0.5) * height, z);
-      uv.push(u, v);
-    }
-    if (i < STEPS) faces.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
-  }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(at), 3));
-  g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-  g.setIndex(faces);
-  g.computeVertexNormals();
-  patches.set(key, g);
-  return g;
-};
