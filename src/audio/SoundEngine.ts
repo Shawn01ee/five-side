@@ -19,8 +19,13 @@ const MIX = {
   busy: 26,
 } as const;
 
-/** How the recording of the ball is laid out: this many hits of a kind, each this long (s). */
-const HITS = { each: 5, length: 0.2 } as const;
+/** The recordings, and where in them a kind of hit is found: the first one, how many follow each other, and how long each is (s). */
+export type SampleId = 'ball' | 'post';
+const HITS = {
+  kick: { sample: 'ball', from: 0, takes: 5, length: 0.2 },
+  bounce: { sample: 'ball', from: 1, takes: 5, length: 0.2 },
+  post: { sample: 'post', from: 0, takes: 3, length: 0.6 },
+} as const satisfies Record<string, { readonly sample: SampleId; readonly from: number; readonly takes: number; readonly length: number }>;
 
 /** Sounds the crowd makes way for, and by how much. */
 const PIERCING: Partial<Record<SoundCue['kind'], number>> = { shot: 0.45, post: 0.4, whistle: 0.6, block: 0.7 };
@@ -35,7 +40,7 @@ interface Voice {
 }
 
 /**
- * Turns sound cues into sound. The ball is a recording of a real one (`samples/`, public domain);
+ * Turns sound cues into sound. The ball and the goal post are recordings (`samples/`, public domain);
  * everything else is synthesised with the Web Audio API or rendered by `CrowdClips`.
  *
  * Until the recording is there, or without it, a ball strike is a falling sine, the thump, with a
@@ -60,8 +65,9 @@ export class SoundEngine {
   readonly noise: AudioBuffer;
   private readonly clips = new Map<ClipId, AudioBuffer>();
   private readonly lastClip = new Map<ClipId, number>();
-  private ball: AudioBuffer | null = null;
-  private lastHit = 0;
+  private readonly samples = new Map<SampleId, AudioBuffer>();
+  /** The take of each kind that was heard last. */
+  private readonly lastTake: Record<keyof typeof HITS, number> = { kick: 0, bounce: 0, post: 0 };
   private sounding = 0;
   private whistleFree = 0;
   private sceneAt = -1;
@@ -128,9 +134,9 @@ export class SoundEngine {
     src.start();
   }
 
-  /** The recorded ball: `HITS.each` kicks, then as many bounces, all equally long. */
-  addBall(buffer: AudioBuffer): void {
-    this.ball = buffer;
+  /** A recording, laid out as `HITS` says. */
+  addSample(id: SampleId, buffer: AudioBuffer): void {
+    this.samples.set(id, buffer);
   }
 
   setVolume(volume: number): void {
@@ -227,14 +233,11 @@ export class SoundEngine {
         break;
       }
       case 'post': {
-        // A steel tube struck once: partials that do not agree with each other, each one a beating pair.
-        const v = voice(0.4, 0.55 + 0.45 * k);
-        for (const [hz, g, length] of [[523, 0.2, 1.5], [1171, 0.2, 1.1], [1987, 0.12, 0.75], [3110, 0.07, 0.45], [4530, 0.035, 0.25]] as const) {
-          this.ring(v, hz, length, g);
-          this.ring(v, hz * 1.007, length * 0.9, g * 0.7);
-        }
-        this.thump(v, 210, 95, 0.09, 0.34);
-        this.slap(v, 2600, 0.014, 0.8);
+        // The ball against a steel tube: the thud of the leather, and the tube humming after it. Harder is brighter and longer.
+        const v = plain();
+        if (!this.hit(v, 'kick', 0.3 + 0.4 * k, 0.92, 1500 + 1500 * k)) this.thump(v, 170, 70, 0.1, 0.3 + 0.2 * k);
+        if (this.hit(v, 'post', 0.34 + 0.46 * k, 0.8, 1500 + 2300 * k, 0.32 + 0.24 * k)) break;
+        for (const [hz, g, length] of [[289, 0.05, 0.3], [514, 0.16, 0.5], [690, 0.13, 0.45], [836, 0.05, 0.3], [1316, 0.03, 0.18]] as const) this.ring(v, hz, length, g * (0.6 + 0.6 * k));
         break;
       }
       case 'net': {
@@ -396,12 +399,15 @@ export class SoundEngine {
    * One of the recorded hits, never the same twice running, at a pitch and with everything above `dull` (Hz)
    * taken off. `length`: faded out by then. False while there is no recording.
    */
-  private hit(v: Voice, kind: 'kick' | 'bounce', gain: number, pitch: number, dull: number, length: number = HITS.length): boolean {
-    if (!this.ball) return false;
-    this.lastHit = (this.lastHit + 1 + Math.floor(this.random() * (HITS.each - 1))) % HITS.each;
+  private hit(v: Voice, kind: keyof typeof HITS, gain: number, pitch: number, dull: number, length: number = HITS[kind].length): boolean {
+    const { sample, from, takes, length: whole } = HITS[kind];
+    const buffer = this.samples.get(sample);
+    if (!buffer) return false;
+    const take = (this.lastTake[kind] + 1 + Math.floor(this.random() * (takes - 1))) % takes;
+    this.lastTake[kind] = take;
     const rate = v.p * pitch * (1 + (this.random() - 0.5) * 0.06);
     const src = this.ctx.createBufferSource();
-    src.buffer = this.ball;
+    src.buffer = buffer;
     src.playbackRate.value = rate;
     const f = this.ctx.createBiquadFilter();
     f.type = 'lowpass';
@@ -409,10 +415,10 @@ export class SoundEngine {
     f.Q.value = 0.5;
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(gain, v.t);
-    if (length < HITS.length) g.gain.setTargetAtTime(0, v.t + length * 0.4, length * 0.2);
+    if (length < whole) g.gain.setTargetAtTime(0, v.t + length * 0.4, length * 0.2);
     src.connect(f).connect(g).connect(v.out);
     this.count(src);
-    src.start(v.t, (this.lastHit + (kind === 'kick' ? 0 : HITS.each)) * HITS.length, HITS.length);
+    src.start(v.t, from + take * whole, whole);
     return true;
   }
 

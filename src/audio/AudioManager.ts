@@ -1,10 +1,11 @@
 import type { CrowdScene } from './CrowdMood';
 import ballUrl from './samples/ball.wav?url';
+import postUrl from './samples/post.wav?url';
 import { CLIP_ORDER, renderClip, type ClipId } from './CrowdClips';
 import type { StereoClip } from './Dsp';
 import { MusicPlayer } from './Music';
 import type { SoundCue } from './SoundCues';
-import { SoundEngine } from './SoundEngine';
+import { SoundEngine, type SampleId } from './SoundEngine';
 
 /** What the game asks of its audio, so a silent stand-in works in tests and old browsers. */
 export interface IGameAudio {
@@ -155,7 +156,8 @@ export class AudioManager implements IGameAudio {
     this.engine = engine;
     this.applyVolume();
     engine.setRain(this.rainLevel);
-    void this.fetchBall(ctx, engine);
+    void this.fetchSample(ctx, engine, 'ball', ballUrl);
+    void this.fetchSample(ctx, engine, 'post', postUrl);
     this.gatherCrowd(engine);
 
     // Start the selected music level once the first input has unlocked audio.
@@ -164,13 +166,13 @@ export class AudioManager implements IGameAudio {
     if (this.musicLevel > 0.001) this.music.start();
   }
 
-  /** The recorded ball. Without it (offline, an old browser) the engine makes its own. */
-  private async fetchBall(ctx: AudioContext, engine: SoundEngine): Promise<void> {
+  /** A recording. Without it (offline, an old browser) the engine makes the sound itself. */
+  private async fetchSample(ctx: AudioContext, engine: SoundEngine, id: SampleId, url: string): Promise<void> {
     try {
-      const file = await fetch(ballUrl);
-      if (file.ok) engine.addBall(await ctx.decodeAudioData(await file.arrayBuffer()));
+      const file = await fetch(url);
+      if (file.ok) engine.addSample(id, await ctx.decodeAudioData(await file.arrayBuffer()));
     } catch {
-      // The synthesised ball stays.
+      // The synthesised one stays.
     }
   }
 
