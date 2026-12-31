@@ -38,8 +38,23 @@ export interface Pose {
   look: number;
 }
 
+/**
+ * The build of a 1.8 m player (m): an athlete's, with long legs under a short, narrow trunk. The rig
+ * is made to these sizes and everything that reaches for something goes by them.
+ */
+export const BUILD = {
+  thigh: 0.465, shin: 0.445, foot: 0.07,
+  /** Hip joint to waist, waist to ribs, ribs to shoulder and to the head's joint. */
+  waist: 0.085, ribs: 0.17, shoulder: 0.172, head: 0.295,
+  /** Shoulder joint from the middle; upper arm; forearm with half the hand. */
+  across: 0.2, upperArm: 0.28, foreArm: 0.29,
+  /** Hip joint from the middle. */
+  hip: 0.09,
+  /** × the head as modelled: about an eighth of his height. */
+  headSize: 0.96,
+} as const;
 /** Hip height of a 1.8 m player standing straight. */
-export const STANDING_HIP = 0.93;
+export const STANDING_HIP = 0.98;
 /** Each thigh is turned out this much at rest (rad): feet about a shoe-width further apart. */
 export const STANCE_SPREAD = 0.045;
 

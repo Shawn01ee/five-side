@@ -1,13 +1,11 @@
 import {
   BoxGeometry,
   BufferGeometry,
-  CylinderGeometry,
   Euler,
   Group,
   Matrix4,
   Mesh,
   MeshLambertMaterial,
-  PlaneGeometry,
   Quaternion,
   SphereGeometry,
   Vector3,
@@ -15,6 +13,8 @@ import {
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { tr } from '../../i18n/Language';
+import { BUILD } from '../motion/Pose';
+import { backPatch, Body } from './BodyShapes';
 
 /** Visual description of one footballer (derived from identity and kit). */
 export interface RigLook {
@@ -44,11 +44,9 @@ const shade = (hex: number): number => {
 
 /** Shared unit box: the body parts are this geometry, scaled. */
 const UNIT_BOX = new BoxGeometry(1, 1, 1);
-const UNIT_PLANE = new PlaneGeometry(1, 1);
 /** Height of a back number's digits (texels are square, so the width follows the digit count). */
 const NUMBER_HEIGHT = 0.21;
-/** Unit-diameter shapes for the rounded parts (neck, ears). */
-const UNIT_CYLINDER = new CylinderGeometry(0.5, 0.5, 1, 10);
+/** Unit-diameter shape for the ears. */
 const UNIT_SPHERE = new SphereGeometry(0.5, 10, 7);
 
 /**
@@ -342,8 +340,8 @@ export interface RigDimensions {
 }
 
 /**
- * Box-based articulated footballer (≈30 parts) in the Yard Box tradition, with adult
- * proportions. The rig faces local +X; local +Z is the player's right.
+ * An articulated footballer (about 30 parts, see `BodyShapes`) with an athlete's proportions.
+ * The rig faces local +X; local +Z is the player's right.
  * Joint pivots sit at the joints, so animation is plain rotations.
  *
  * Built to read as separate limbs at match distance: slim legs set a hand apart, each
@@ -380,9 +378,9 @@ export class PlayerRig {
 
   constructor(look: RigLook, materials: RigMaterialCache) {
     const s = look.height / 1.8;
-    const thigh = 0.44 * s;
-    const shin = 0.42 * s;
-    const foot = 0.07 * s;
+    const thigh = BUILD.thigh * s;
+    const shin = BUILD.shin * s;
+    const foot = BUILD.foot * s;
     this.dims = { thigh, shin, foot, hipHeight: thigh + shin + foot };
 
     const skin = materials.get(look.skin);
@@ -395,91 +393,77 @@ export class PlayerRig {
 
     this.root.add(this.hips);
     this.hips.position.y = this.dims.hipHeight;
-    // Seat of the shorts; each leg has its own leg of the shorts below it.
-    this.part(this.hips, shorts, 0.2 * s, 0.15 * s, 0.33 * s, 0, 0.045 * s, 0);
+    const limb = (parent: Group, material: MeshLambertMaterial, shape: BufferGeometry): Mesh => this.part(parent, material, s, s, s, 0, 0, 0, shape);
+    limb(this.hips, shorts, Body.seat);
 
-    // Torso in two parts, an athletic taper from the chest to the waist; neck and head.
+    // The trunk bends at the waist and below the ribs. Neck and head ride on the chest.
     this.hips.add(this.spine);
-    this.spine.position.y = 0.09 * s;
-    this.part(this.spine, jersey, 0.2 * s, 0.05 * s, 0.31 * s, 0, 0.005 * s, 0);
-    this.part(this.spine, jersey, 0.2 * s, 0.2 * s, 0.31 * s, 0, 0.11 * s, 0);
+    this.spine.position.y = BUILD.waist * s;
+    limb(this.spine, jersey, Body.belly);
     this.spine.add(this.chest);
-    this.chest.position.y = 0.2 * s;
-    this.part(this.chest, jersey, 0.23 * s, 0.26 * s, 0.37 * s, 0, 0.12 * s, 0);
-    // Collar, a shade darker than the shirt.
-    this.part(this.chest, materials.get(shade(look.jersey)), 0.13 * s, 0.03 * s, 0.15 * s, 0.01 * s, 0.255 * s, 0);
-    // Neck: round, set a little behind the chin.
-    this.part(this.chest, skin, 0.085 * s, 0.1 * s, 0.08 * s, -0.008 * s, 0.285 * s, 0, UNIT_CYLINDER);
+    this.chest.position.y = BUILD.ribs * s;
+    limb(this.chest, jersey, Body.chest);
+    // A shade darker than the shirt.
+    limb(this.chest, materials.get(shade(look.jersey)), Body.collar);
+    limb(this.chest, skin, Body.neck);
     this.chest.add(this.head);
-    this.head.position.y = 0.31 * s;
-    // A touch larger than life, so faces and hair read at match distance.
-    this.head.scale.setScalar(1.07);
+    this.head.position.y = BUILD.head * s;
+    this.head.scale.setScalar(BUILD.headSize);
     this.buildHead(look.hairStyle, skin, hair, materials.get(EYE), s);
     if (look.numberTexture) {
       // Back number, as big as on a real futsal shirt so it can be read in play.
       const img = look.numberTexture.image as { width: number; height: number } | undefined;
       const aspect = img && img.height > 0 ? img.width / img.height : 1;
-      const number = new Mesh(UNIT_PLANE, materials.textured(look.numberTexture));
-      number.position.set(-0.117 * s, 0.125 * s, 0);
-      number.rotation.y = -Math.PI / 2;
-      number.scale.set(Math.min(0.33, NUMBER_HEIGHT * aspect) * s, NUMBER_HEIGHT * s, 1);
-      this.chest.add(number);
-      this.meshes.push(number);
+      const number = this.part(this.chest, materials.textured(look.numberTexture), s, s, s, 0, 0.08 * s, 0, backPatch(Math.min(0.3, NUMBER_HEIGHT * aspect), NUMBER_HEIGHT), false);
+      number.receiveShadow = false;
     }
 
-    // Arms.
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1;
       const shoulder = this.shoulders[i]!;
-      shoulder.position.set(0, 0.2 * s, side * 0.245 * s);
+      shoulder.position.set(0, BUILD.shoulder * s, side * BUILD.across * s);
       this.chest.add(shoulder);
-      const upper = 0.29 * s;
       const arm = look.longSleeves ? sleeve : skin;
-      // Shoulder cap, sleeve, upper arm.
-      this.part(shoulder, sleeve, 0.1 * s, 0.07 * s, 0.1 * s, 0, -0.01 * s, 0);
-      this.part(shoulder, sleeve, 0.092 * s, upper * 0.45, 0.092 * s, 0, -upper * 0.3, 0);
-      this.part(shoulder, arm, 0.074 * s, upper * 0.46, 0.074 * s, 0, -upper * 0.74, 0);
+      limb(shoulder, sleeve, Body.sleeve);
+      limb(shoulder, arm, Body.upperArm);
       const elbow = this.elbows[i]!;
-      elbow.position.y = -upper;
+      elbow.position.y = -BUILD.upperArm * s;
       shoulder.add(elbow);
       const elbowCap = this.elbowCaps[i]!;
       elbow.add(elbowCap);
-      this.part(elbowCap, arm, 0.082 * s, 0.075 * s, 0.082 * s, 0, 0, 0);
-      const fore = 0.26 * s;
-      this.part(elbow, arm, 0.068 * s, fore - 0.04 * s, 0.068 * s, 0, -fore / 2 - 0.015 * s, 0);
+      limb(elbowCap, arm, Body.elbow);
+      limb(elbow, arm, Body.foreArm);
       const wrist = this.wrists[i]!;
-      wrist.position.y = -fore + 0.005 * s;
+      wrist.position.y = -(BUILD.foreArm - 0.055) * s;
       elbow.add(wrist);
-      this.part(wrist, look.longSleeves ? materials.get(0xf2efe6) : skin, 0.07 * s, 0.085 * s, 0.055 * s, 0.005 * s, -0.045 * s, 0);
+      limb(wrist, look.longSleeves ? materials.get(0xf2efe6) : skin, Body.hand);
     }
 
-    // Legs: a hand's width apart, each with its own leg of the shorts.
+    // Legs: each with its own leg of the shorts.
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1;
       const hip = this.thighs[i]!;
-      hip.position.set(0, 0, side * 0.11 * s);
+      hip.position.set(0, 0, side * BUILD.hip * s);
       this.hips.add(hip);
-      this.part(hip, shorts, 0.155 * s, 0.19 * s, 0.13 * s, 0, -0.07 * s, side * 0.005 * s);
-      const bare = thigh - 0.2 * s;
-      this.part(hip, skin, 0.12 * s, bare, 0.115 * s, 0, -0.16 * s - bare / 2, 0);
+      limb(hip, shorts, Body.shortsLeg);
+      limb(hip, skin, Body.thigh);
       const knee = this.knees[i]!;
       knee.position.y = -thigh;
       hip.add(knee);
-      // Kneecap (on the half-angle cover), then the sock with a band at its top.
+      // The knee turns half as far as the joint; below it the sock, with a band at its top.
       const kneeCap = this.kneeCaps[i]!;
       knee.add(kneeCap);
-      this.part(kneeCap, skin, 0.115 * s, 0.1 * s, 0.108 * s, 0.006 * s, 0, 0);
-      this.part(knee, materials.get(shade(look.socks)), 0.104 * s, 0.05 * s, 0.104 * s, 0, -0.06 * s, 0);
-      this.part(knee, socks, 0.095 * s, shin - 0.085 * s, 0.095 * s, 0, -0.085 * s - (shin - 0.085 * s) / 2, 0);
+      limb(kneeCap, skin, Body.knee);
+      limb(knee, materials.get(shade(look.socks)), Body.sockBand);
+      limb(knee, socks, Body.shin);
       const ankle = this.ankles[i]!;
       ankle.position.y = -shin;
       knee.add(ankle);
-      // Boot: heel and instep on the ankle, the front on its own toe joint.
-      this.part(ankle, boots, 0.15 * s, foot, 0.105 * s, 0.0, -foot / 2, 0);
+      limb(ankle, boots, Body.heel);
       const toe = this.toes[i]!;
       toe.position.set(0.075 * s, -foot, 0);
       ankle.add(toe);
-      this.part(toe, boots, 0.11 * s, foot * 0.85, 0.1 * s, 0.055 * s, foot * 0.425, 0);
+      limb(toe, boots, Body.toe);
     }
   }
 

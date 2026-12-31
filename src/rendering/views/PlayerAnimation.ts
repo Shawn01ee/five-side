@@ -6,7 +6,7 @@ import type { CelebrationStyle } from '../../domain/models/Types';
 import { ElasticoPath, RunArms, StepOverPath, Strikes, WalkArms, type BallPath, type Strike } from '../motion/clips';
 import { Footwork, type FootworkInput } from '../motion/Footwork';
 import { footOf, reachAnkle, solveLeg, type FootPlace } from '../motion/LegIK';
-import { CHANNELS, packPose, resetPose, STANCE_SPREAD, STANDING_HIP, unpackPose, zeroPose, type Pose } from '../motion/Pose';
+import { BUILD, CHANNELS, packPose, resetPose, STANCE_SPREAD, STANDING_HIP, unpackPose, zeroPose, type Pose } from '../motion/Pose';
 import type { PlayerRig } from './PlayerRig';
 
 export { solveLeg };
@@ -157,11 +157,11 @@ export class PlayerAnimation {
       case 'skill':
         return 34;
       case 'dribble':
-        return 28;
+        return 34;
       case 'celebrate':
         return 26;
       default:
-        return 18;
+        return 30;
     }
   }
 
@@ -205,7 +205,7 @@ export class PlayerAnimation {
     const state = this._state;
     const k = this.kickingLeg;
     const sup = (1 - k) as 0 | 1;
-    this.low += (this.readiness(input) - this.low) * (1 - Math.exp(-dt * 9));
+    this.low += (this.readiness(input) - this.low) * (1 - Math.exp(-dt * 14));
     const at: FootworkInput = { x: input.x, z: input.z, facing: input.facing, ahead: input.ahead, aside: input.aside, distance: input.distance, hasBall: input.hasBall, low: this.low };
     if (input.teleported) feet.forget();
     else if (!this.onFeet && this.initialised) feet.adopt(this.current, this.rig.hips.position.y, at);
@@ -274,7 +274,7 @@ export class PlayerAnimation {
         const across = input.speed > 0.6 ? clamp((Math.abs(Math.atan2(input.aside, input.ahead)) - 0.6) / 0.7, 0, 1) : 0;
         const near = input.ballDistance >= NO_BALL ? 0 : 1 - smoothstep(2.5, 7, input.ballDistance);
         // On his way he runs tall. Only shuffling, or waiting on the spot near the ball, does he sit down a little.
-        return Math.max(0.45 * across, 0.25 * near * (1 - smoothstep(0.3, 1.1, input.speed)));
+        return Math.max(0.45 * across, 0.12 * near * (1 - smoothstep(0.3, 1.1, input.speed)));
       }
     }
   }
@@ -291,20 +291,21 @@ export class PlayerAnimation {
 
     // Into the run and into the turn: forward as he pushes off, back on his heels as he brakes.
     const push = clamp(input.accel * 0.022, -0.12, 0.16);
-    t.lean = 0.05 + 0.24 * s01 * Math.max(0, way.f) + push * way.f + 0.24 * low + (input.hasBall ? 0.05 : 0) + (feet.standing ? 0.012 * breathe : 0);
+    t.lean = 0.05 + (0.22 * s01 + 0.16 * feet.speeding) * Math.max(0, way.f) + push * way.f + 0.24 * low + (input.hasBall ? 0.05 : 0) + (feet.standing ? 0.012 * breathe : 0);
     t.roll += push * way.s * 0.6 + clamp(input.turnRate * input.speed * 0.028, -0.26, 0.26) * (this._state === 'skill' ? 0.35 : 1);
     // The shoulders answer the hips and stay square to where he looks.
     const swing = feet.standing ? 0 : feet.swingOfHips;
-    t.twist = -0.8 * swing + 0.12 * feet.turned - t.yaw;
+    // A firm trunk: only the hips and the arms work, the chest hardly turns.
+    t.twist = -(0.4 + 0.4 * run) * swing + 0.12 * feet.turned - t.yaw;
 
     const wide = Math.max(low, input.hasBall ? 0.25 * (1 - 0.6 * s01) : 0, 0.6 * Math.abs(way.s) * run);
     for (const i of [0, 1] as const) {
       const at = feet.gait + (i === 0 ? 0 : 0.5);
       const walk = feet.standing ? 0 : smoothstep(0.35, 1.2, input.speed);
       // An arm hangs from a leaning chest: it swings about the vertical, not about the back.
-      t.swing[i] = t.lean + lerp(0.03 * walk + WalkArms.swing.at(at) * walk, RunArms.swing.at(at) * lerp(0.5, 1, s01), run);
-      t.elbow[i] = lerp(lerp(0.28, WalkArms.elbow.at(at), walk), RunArms.elbow.at(at) * lerp(0.7, 1, s01), run);
-      t.raise[i] = lerp(lerp(0.09, WalkArms.raise.at(at), walk), RunArms.raise.at(at), run);
+      t.swing[i] = t.lean + lerp(0.03 * walk + WalkArms.swing.at(at) * walk, RunArms.swing.at(at) * lerp(0.66, 1, feet.speeding), run);
+      t.elbow[i] = lerp(lerp(0.28, WalkArms.elbow.at(at), walk), RunArms.elbow.at(at), run);
+      t.raise[i] = lerp(lerp(0.15, WalkArms.raise.at(at), walk), RunArms.raise.at(at), run);
       t.reach[i] = lerp(WalkArms.reach.at(at) * walk, RunArms.reach.at(at), run);
       // Ready, or with the ball: arms out and bent for balance.
       t.swing[i] = lerp(t.swing[i], t.lean + 0.15 + 0.35 * (t.swing[i] - t.lean), wide);
@@ -353,7 +354,7 @@ export class PlayerAnimation {
     const w = Math.exp(-((x / (x < 0 ? 0.075 : 0.11)) ** 2));
     if (w < 0.02) return;
     // The ball of the foot just behind the ball, heel up: pushed with the laces.
-    this.footwork.bend(this.kickingLeg, clamp(input.ballForward - 0.2, -0.1, 0.66), clamp(input.ballSide, -0.42, 0.42), Math.max(0.03, input.ballHeight - BALL_RADIUS + 0.03), 0.42, w);
+    this.footwork.touch(this.kickingLeg, clamp(input.ballForward - 0.2, -0.1, 0.66), clamp(input.ballSide, -0.42, 0.42), Math.max(0.03, input.ballHeight - BALL_RADIUS + 0.03), 0.42, w);
   }
 
   /** Standing on the ball: the sole of the preferred foot rests on top of it (pisada). */
@@ -569,7 +570,7 @@ export class PlayerAnimation {
       t.swing[i] = lerp(t.swing[i], 0.25 + t.lean, hit);
       t.elbow[i] = lerp(t.elbow[i], 0.9, hit);
     }
-    return 0.24 * stoop * hit;
+    return 0.28 * stoop * hit;
   }
 
   // ---------------------------------------------------------------------------
@@ -881,8 +882,8 @@ export class PlayerAnimation {
     const waist = t.lean * 0.45;
     const hip = lerp(Math.min(this.footDrop(t), this.rig.dims.hipHeight), t.height * scale, t.heightWeight) + t.lift;
     return {
-      height: hip + scale * (0.09 + 0.2 * Math.cos(waist) + 0.2 * Math.cos(t.lean)),
-      ahead: scale * (0.2 * Math.sin(waist) + 0.2 * Math.sin(t.lean)),
+      height: hip + scale * (BUILD.waist + BUILD.ribs * Math.cos(waist) + BUILD.shoulder * Math.cos(t.lean)),
+      ahead: scale * (BUILD.ribs * Math.sin(waist) + BUILD.shoulder * Math.sin(t.lean)),
     };
   }
 
@@ -898,12 +899,12 @@ export class PlayerAnimation {
     const below = shoulder.height - height;
     const ahead = forward - shoulder.ahead;
     // The arm is the leg's mirror image: its elbow bends the other way.
-    solveLeg(-ahead, below, 0.29 * scale, 0.31 * scale, this.ik);
+    solveLeg(-ahead, below, BUILD.upperArm * scale, BUILD.foreArm * scale, this.ik);
     t.swing[i] = lerp(t.swing[i]!, -this.ik[0] + t.lean, weight);
     t.elbow[i] = lerp(t.elbow[i]!, -this.ik[1], weight);
     // Sideways: turning the shoulder moves a hand held out in front, raising it one that hangs or is
     // held up. Shared by how far the hand is each way in the chest's own frame.
-    const across = (i === 0 ? -1 : 1) * side - 0.245 * scale;
+    const across = (i === 0 ? -1 : 1) * side - BUILD.across * scale;
     const out = ahead * Math.cos(t.lean) + below * Math.sin(t.lean);
     const down = below * Math.cos(t.lean) - ahead * Math.sin(t.lean);
     const span = Math.max(0.06, out * out + down * down);
@@ -918,7 +919,7 @@ export class PlayerAnimation {
     const low = smoothstep(0, 1, clamp((0.95 - input.ballHeight) / 0.6, 0, 1)) * reach;
     t.lean += 1.08 * low;
     t.lift += 0.3 * clamp((input.ballHeight - 1.75) / 0.5, 0, 1) * reach * (this.rig.dims.hipHeight / STANDING_HIP);
-    return 0.36 * low;
+    return 0.42 * low;
   }
 
   private keeperReach(input: AnimationInput, held: boolean): number {

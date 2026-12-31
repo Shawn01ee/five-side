@@ -2,6 +2,7 @@ import { GameplayConfig } from '../../config/GameplayConfig';
 import { lerp, wrapAngle } from '../../domain/math/Vec';
 import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import { usesWeakFoot } from '../../domain/rules/Footedness';
+import { STANDING_HIP } from '../motion/Pose';
 import { PlayerAnimation, type AnimationInput } from './PlayerAnimation';
 import { PlayerRig, type RigLook, type RigMaterialCache } from './PlayerRig';
 
@@ -80,7 +81,7 @@ export class PlayerView {
 
   /** Height of the top of the head above the ground (for name tags). */
   get headHeight(): number {
-    return this.rig.dims.hipHeight + 0.9 * (this.rig.dims.hipHeight / 0.93);
+    return this.rig.dims.hipHeight + (1.83 - STANDING_HIP) * (this.rig.dims.hipHeight / STANDING_HIP);
   }
 
   update(prev: MatchSnapshot, curr: MatchSnapshot, alpha: number, dt: number, ball?: { x: number; y: number; z: number }): void {
