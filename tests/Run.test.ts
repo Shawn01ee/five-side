@@ -1,17 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { cardOf, PlayerPool, samePerson, StreetPool } from '../src/application/PlayerPool';
 import {
-  addRun, BENCH, BossTraits, buy, cardByOrigin, chooseCaptain, COIN_RELICS, Condition, conditionOf, extendRun, finishMatch, goOn, HEARTS, income, keepFive, kickOff, leaveShop, levelOf, mustRest, newRun, NO_RECORD, opponentAt, opponentPerks, opponentTeam, payRules,
-  placesFor, PLAY_RELICS, Plans, priceOf, readRecord, readRun, Relics, respin, restock, restockPrice, runPerks, runTeam, settle, SPINS, squadOf, stageAt, STAGES, swap, tiredBy, upgradePrice, type Offer, type PlanId, type RelicId, type Run,
+  addRun, BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, COIN_RELICS, Condition, conditionOf, extendRun, finishMatch, goOn, HEARTS, income, keepFive, kickOff, leaveShop, levelOf, mustRest, newRun, NO_RECORD, opponentAt, opponentPerks, opponentTeam, payRules,
+  placesFor, PLAY_RELICS, Plans, priceOf, readRecord, readRun, Relics, respin, restock, restockPrice, runPerks, runTeam, settle, SPINS, squadOf, stageAt, STAGES, swap, tiredBy, upgradePrice, withArmband, type Offer, type PlanId, type RelicId, type Run,
 } from '../src/application/Run';
 import { DIFFICULTY_ORDER } from '../src/config/DifficultyConfig';
 import type { PlayerSetup } from '../src/domain/models/TeamSetup';
 import { tierOf } from '../src/application/Tiers';
 import { StreetPlayers } from '../src/application/LocalTeam';
+import { LOCAL_RANGE } from '../src/application/LocalDraw';
+import { LOCAL_NAMES } from '../src/application/LocalNames';
 import { overall } from '../src/domain/rules/Overall';
 import { checkTeam, kitsClash } from '../src/domain/rules/RosterRules';
 
 const started = (seed = 1): Run => chooseCaptain(keepFive(newRun(seed)), 0);
+/** The same, with somebody from the neighbourhood on the bench. */
+const withSub = (seed: number): Run => {
+  const r = started(seed);
+  const sub = StreetPlayers.find((p) => p.role === 'FIX' && !r.team.players.some((q) => q.shirtNumber === p.shirtNumber || samePerson(p, q)))!;
+  return { ...r, bench: [sub] };
+};
 const play = (r: Run, gf: number, ga: number, o: { index?: number; earned?: number; work?: number[]; plan?: PlanId } = {}): Run => {
   const plan = o.plan ?? r.plans[0]!;
   return finishMatch(kickOff({ ...r, plans: r.plans.includes(plan) ? r.plans : [plan, ...r.plans.slice(1)] }, o.index ?? 0, plan), gf, ga, o.earned ?? 0, o.work ?? []);
@@ -25,21 +33,37 @@ const mains = (p: PlayerSetup): number => (p.role === 'GK' ? p.attributes.ref + 
 const total = (t: { players: readonly PlayerSetup[] }): number => t.players.reduce((a, p) => a + Object.values(p.attributes).reduce((x, y) => x + y, 0), 0);
 
 describe('The machine', () => {
-  it('draws a full five, mostly from the neighbourhood, now and then a real card', () => {
+  const isReal = (p: PlayerSetup): boolean => !p.origin!.startsWith('DNG');
+
+  it('draws a full five from the neighbourhood; a real card is a rarity', () => {
     let real = 0;
     const seen = new Set<string>();
-    for (let seed = 1; seed <= 200; seed++) {
+    for (let seed = 1; seed <= 400; seed++) {
       const r = newRun(seed);
       expect(r).toMatchObject({ phase: 'draw', spins: SPINS, coins: 0 });
       expect(checkTeam(r.team, '')).toEqual([]);
       for (const p of r.team.players) {
         seen.add(p.origin!);
-        if (!p.origin!.startsWith('DNG')) real++;
+        if (isReal(p)) real++;
       }
     }
-    expect(real / 1000).toBeGreaterThan(0.12);
-    expect(real / 1000).toBeLessThan(0.3);
+    expect(real / 2000).toBeGreaterThan(0.005);
+    expect(real / 2000).toBeLessThan(0.04);
     expect(StreetPool.every((c) => seen.has(c.player.origin!))).toBe(true);
+  });
+
+  it('even held and spun to the last, most runs start without one, and none with two', () => {
+    let lucky = 0;
+    for (let seed = 1; seed <= 600; seed++) {
+      let r = newRun(seed * 7);
+      for (let k = 0; k < SPINS; k++) r = respin(r, new Set(r.team.players.flatMap((p, i) => (isReal(p) ? [i] : []))));
+      const cards = r.team.players.filter(isReal);
+      expect(cards.length).toBeLessThanOrEqual(1);
+      for (const p of cards) expect(tierOf(p.origin!)).toBe('bronze');
+      lucky += cards.length;
+    }
+    expect(lucky / 600).toBeGreaterThan(0.15);
+    expect(lucky / 600).toBeLessThan(0.35);
   });
 
   it('keeps what is held, changes everything else, and stops after two more spins', () => {
@@ -56,16 +80,55 @@ describe('The machine', () => {
     expect(respin(r, new Set([0, 1, 2, 3, 4]))).toBe(r); // everything held is no spin
   });
 
-  it('the captain comes on top of the five: whoever had his position starts on the bench', () => {
+  it('locals have a name of their own every time, and stay on the level of the neighbourhood', () => {
+    const names = new Set<string>();
+    const faces = new Set<string>();
+    const ovr: number[] = [];
+    for (let seed = 1; seed <= 300; seed++) {
+      const r = respin(newRun(seed), new Set());
+      const five = r.team.players.filter((p) => !isReal(p));
+      expect(new Set(r.team.players.map((p) => p.name)).size).toBe(5);
+      for (const p of five) {
+        expect(LOCAL_NAMES).toContain(p.name);
+        names.add(p.name);
+        faces.add(`${p.skinTone} ${p.hairStyle} ${p.hairColor}`);
+        ovr.push(overall(p));
+      }
+    }
+    // Each of the hundred turns up sooner or later, with many a haircut.
+    expect(LOCAL_NAMES).toHaveLength(100);
+    expect(names.size).toBe(100);
+    expect(faces.size).toBeGreaterThan(20);
+    expect(Math.min(...ovr)).toBeGreaterThanOrEqual(LOCAL_RANGE.from);
+    expect(Math.max(...ovr)).toBeLessThanOrEqual(LOCAL_RANGE.to);
+    expect(new Set(ovr).size).toBeGreaterThan(8);
+    // The same seed is still the same night.
+    expect(newRun(77)).toEqual(newRun(77));
+  });
+
+  it('the captain is one of the five, and nobody comes for free', () => {
     for (let seed = 1; seed <= 30; seed++) {
       const five = keepFive(newRun(seed));
-      const r = chooseCaptain(five, 1);
-      expect(squadOf(r)).toHaveLength(6);
-      const captain = r.team.players.find((p) => p.shirtNumber === r.captain)!;
-      expect(captain.origin).toBe((five.offers[1] as { origin: string }).origin);
-      expect(checkTeam(r.team, '')).toEqual([]);
+      const r = chooseCaptain(five, seed % 5);
+      expect(squadOf(r)).toEqual(five.team.players);
+      expect(r.captain).toBe(five.team.players[seed % 5]!.shirtNumber);
       expect(r.route).toHaveLength(2);
       expect(new Set(r.plans).size).toBe(3);
+    }
+    const five = keepFive(newRun(1));
+    expect(chooseCaptain(five, 5)).toBe(five);
+    expect(chooseCaptain(newRun(1), 0)).toMatchObject({ phase: 'draw', captain: null });
+  });
+
+  it('the armband makes him better at what he does, on the pitch and wherever his number is shown', () => {
+    for (const place of [0, 4]) {
+      const r = chooseCaptain(keepFive(newRun(9)), place);
+      const p = r.team.players[place]!;
+      expect(overall(withArmband(r, p))).toBeGreaterThanOrEqual(overall(p) + CAPTAIN - 1);
+      expect(withArmband(r, r.team.players[2]!)).toBe(r.team.players[2]);
+      const plain = runTeam({ ...r, captain: null }, 'clear', null).players;
+      const led = runTeam(r, 'clear', null).players;
+      led.forEach((q, i) => (i === place ? expect(mains(q)).toBeGreaterThan(mains(plain[i]!)) : expect(q).toEqual(plain[i])));
     }
   });
 });
@@ -163,7 +226,7 @@ describe('The final whistle', () => {
 
 describe('Condition', () => {
   it('the five tire by how much they ran, the bench recovers', () => {
-    const r: Run = { ...started(5), condition: Object.fromEntries(squadOf(started(5)).map((p) => [p.shirtNumber, 60])) };
+    const r: Run = { ...withSub(5), condition: Object.fromEntries(squadOf(withSub(5)).map((p) => [p.shirtNumber, 60])) };
     const after = play(r, 1, 0, { plan: 'passing', work: [0.2, 0.5, 1, 1.5, 1] });
     const [, a, b, c] = r.team.players.map((p) => conditionOf(after, p));
     expect(a).toBeLessThan(60);
@@ -197,7 +260,7 @@ describe('Condition', () => {
   });
 
   it('a spent player cannot start while somebody else can; with nobody else he has to', () => {
-    const r = started(5);
+    const r = withSub(5);
     const bench = r.bench[0]!;
     const out = r.team.players.findIndex((p) => (p.role === 'GK') === (cardOf(bench)?.player.role === 'GK'));
     const tired: Run = { ...r, condition: { [r.team.players[out]!.shirtNumber]: 5 } };
@@ -210,17 +273,16 @@ describe('Condition', () => {
   });
 
   it('swapping keeps a valid five, and a keeper only changes with a keeper', () => {
-    const r = started(5);
+    const r = withSub(5);
     expect(swap(r, 0, 1)).toBe(r);
+    expect(swap(r, 0, 5)).toBe(r);
     const places = swap(r, 2, 4);
     expect(places.team.players[2]!.shirtNumber).toBe(r.team.players[4]!.shirtNumber);
     expect(checkTeam(places.team, '')).toEqual([]);
-    if (cardOf(r.bench[0]!)!.player.role !== 'GK') {
-      const on = swap(r, 3, 5);
-      expect(on.team.players[3]!.role).toBe(r.team.players[3]!.role);
-      expect(checkTeam(on.team, '')).toEqual([]);
-      expect(swap(swap(on, 3, 5), 0, 0)).toEqual(swap(on, 3, 5));
-    }
+    const on = swap(r, 3, 5);
+    expect(on.team.players[3]!.role).toBe(r.team.players[3]!.role);
+    expect(checkTeam(on.team, '')).toEqual([]);
+    expect(swap(on, 3, 5)).toEqual(r);
   });
 });
 
@@ -407,11 +469,10 @@ describe('A stored run', () => {
     expect(Math.max(...legend)).toBeLessThan(95);
   });
 
-  it('starts with the neighbourhood and at most a bronze card, and a captain below gold', () => {
-    for (let seed = 1; seed <= 60; seed++) {
-      const r = newRun(seed);
-      for (const p of r.team.players) if (!p.origin!.startsWith('DNG')) expect(tierOf(p.origin!)).toBe('bronze');
-      for (const o of keepFive(r).offers) expect(['bronze', 'silver']).toContain(tierOf((o as { origin: string }).origin));
-    }
+  it('stored while three captains were on offer, it lets one of the five lead instead', () => {
+    const waiting = keepFive(newRun(24));
+    const now = readRun(stored({ ...waiting, offers: [{ kind: 'card', origin: 'GER14-8' }] }))!;
+    expect(now).toEqual(waiting);
+    expect(chooseCaptain(now, 3).phase).toBe('route');
   });
 });
