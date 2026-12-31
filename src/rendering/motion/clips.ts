@@ -7,12 +7,15 @@ import { Clip } from './Pose';
  * feet on the ground and the foot on the ball are not drawn: IK puts them where they belong.
  */
 
-/** Arms of a runner over one gait cycle: left arm, which goes forward with the right leg (0.75). */
+/**
+ * Arms of a runner over one gait cycle: left arm, which goes forward with the right leg (0.75). They
+ * swing from the shoulder, past the hips, with the hands low: held up at the chest they look timid.
+ */
 export const RunArms = {
-  swing: new Curve([[0, -0.3], [0.25, -1.0], [0.5, -0.25], [0.75, 0.72], [0.9, 0.3]], true),
-  elbow: new Curve([[0, 1.5], [0.25, 1.32], [0.5, 1.5], [0.75, 1.95]], true),
-  raise: new Curve([[0.25, 0.3], [0.75, 0.12]], true),
-  reach: new Curve([[0.25, 0.05], [0.75, -0.42]], true),
+  swing: new Curve([[0.25, -0.95], [0.75, 0.4]], true),
+  elbow: new Curve([[0.25, 1.2], [0.75, 1.1]], true),
+  raise: new Curve([[0.25, 0.16], [0.75, 0.1]], true),
+  reach: new Curve([[0.25, 0], [0.75, -0.1]], true),
 } as const;
 
 /** The same for a walk: hanging, easy, from the shoulder. */

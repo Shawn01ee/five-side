@@ -241,6 +241,8 @@ export const SCENARIOS: readonly Scenario[] = [
     referenceLabel: 's',
   }),
   drawn('walk', 'Walk', { duration: 2.4, at: 1.4, instants: [0, 0.12, 0.24, 0.36, 0.48, 0.6], ball: { x: 30, z: 0 }, move: (t) => ({ vx: 1.4 * ramp(t, 0, 0.4), vz: 0, facing: 0 }) }),
+  drawn('jogOn', 'Steady jog', { duration: 3, at: 2, instants: [0, 0.1, 0.2, 0.3, 0.4, 0.5], ball: { x: 40, z: 0 }, move: (t) => ({ vx: 3.8 * ramp(t, 0, 0.4), vz: 0, facing: 0 }) }),
+  drawn('run', 'Steady sprint', { duration: 3, at: 2, instants: [0, 0.07, 0.14, 0.21, 0.28, 0.35], ball: { x: 40, z: 0 }, move: (t) => ({ vx: 7 * ramp(t, 0, 0.5), vz: 0, facing: 0 }) }),
   drawn('jockeySide', 'Sideways, facing the ball', { duration: 2, at: 1.1, instants: [0, 0.08, 0.16, 0.24, 0.32, 0.4], ball: { x: 5, z: 0 }, move: (t) => ({ vx: 0, vz: 2.6 * ramp(t, 0, 0.3), facing: 0 }) }),
   drawn('backpedal', 'Backwards, facing the ball', { duration: 2, at: 1.1, instants: [0, 0.08, 0.16, 0.24, 0.32, 0.4], ball: { x: 5, z: 0 }, move: (t) => ({ vx: -2.8 * ramp(t, 0, 0.3), vz: 0, facing: 0 }) }),
   drawn('stop', 'Sprint to a stop', { duration: 2.4, at: 1.35, instants: [0, 0.1, 0.2, 0.3, 0.45, 0.7], ball: { x: 14, z: 0 }, move: (t) => ({ vx: 6.6 * ramp(t, 0, 0.5) * (1 - ramp(t, 1.4, 1.85)), vz: 0, facing: 0 }) }),

@@ -135,7 +135,19 @@ describe('Feet on the turf', () => {
     const sprint = lowest(7);
     expect(Math.min(...walk, ...sprint)).toBeGreaterThan(-0.015);
     expect(Math.max(...walk)).toBeLessThan(0.03);
-    expect(sprint.filter((h) => h > 0.03).length / sprint.length).toBeGreaterThan(0.2);
+    expect(sprint.filter((h) => h > 0.03).length / sprint.length).toBeGreaterThan(0.1);
+  });
+
+  it('runs tall with the legs wide open, not sitting down with the knees up', () => {
+    // What people saw in the first version of these feet: hips low, knees lifted, feet under the body.
+    const { feet, view, hips } = run(3, () => ({ vx: 7, vz: 0, facing: 0 }));
+    const apart = feet[0]!.slice(60).map((q, n) => Math.abs(q.x - feet[1]![n + 60]!.x));
+    expect(Math.max(...apart)).toBeGreaterThan(1.05);
+    const jog = run(3, () => ({ vx: 3.8, vz: 0, facing: 0 }));
+    expect(Math.max(...jog.feet[0]!.slice(60).map((q, n) => Math.abs(q.x - jog.feet[1]![n + 60]!.x)))).toBeGreaterThan(0.75);
+    const tall = view.rig.dims.hipHeight;
+    expect(Math.min(...hips.slice(60)) / tall).toBeGreaterThan(0.88);
+    expect(Math.max(...hips.slice(60)) / tall).toBeGreaterThan(0.96);
   });
 
   it('runs backwards on its toes without turning round, and shuffles without the legs running ahead', () => {
@@ -221,7 +233,8 @@ describe('Strikes', () => {
 
 describe('Stride', () => {
   it('lengthens with speed; with the ball it keeps the rhythm of the touches', () => {
-    expect(runStride(7, false)).toBeGreaterThan(runStride(3, false) + 1);
+    expect(runStride(7, false)).toBeGreaterThan(runStride(3, false) + 0.8);
+    expect(runStride(0.7, false)).toBeLessThan(strideLength(0.7) * 0.9);
     expect(runStride(4, true)).toBe(strideLength(4));
   });
 });

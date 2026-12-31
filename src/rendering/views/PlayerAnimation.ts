@@ -266,7 +266,6 @@ export class PlayerAnimation {
       case 'soleHold':
         return 0.25;
       case 'dribble':
-        return 0.12;
       case 'gkHold':
       case 'celebrate':
       case 'kick':
@@ -274,7 +273,8 @@ export class PlayerAnimation {
       default: {
         const across = input.speed > 0.6 ? clamp((Math.abs(Math.atan2(input.aside, input.ahead)) - 0.6) / 0.7, 0, 1) : 0;
         const near = input.ballDistance >= NO_BALL ? 0 : 1 - smoothstep(2.5, 7, input.ballDistance);
-        return Math.max(0.6 * across, (input.speed < 2.2 ? 0.42 : 0.12) * near);
+        // On his way he runs tall. Only shuffling, or waiting on the spot near the ball, does he sit down a little.
+        return Math.max(0.45 * across, 0.25 * near * (1 - smoothstep(0.3, 1.1, input.speed)));
       }
     }
   }
@@ -290,20 +290,20 @@ export class PlayerAnimation {
     const { low } = this;
 
     // Into the run and into the turn: forward as he pushes off, back on his heels as he brakes.
-    const push = clamp(input.accel * 0.022, -0.2, 0.2);
-    t.lean = 0.04 + 0.17 * s01 * Math.max(0, way.f) + push * way.f + 0.24 * low + (input.hasBall ? 0.05 : 0) + (feet.standing ? 0.012 * breathe : 0);
-    t.roll += push * way.s * 0.6 + clamp(input.turnRate * input.speed * 0.024, -0.22, 0.22) * (this._state === 'skill' ? 0.35 : 1);
+    const push = clamp(input.accel * 0.022, -0.12, 0.16);
+    t.lean = 0.05 + 0.24 * s01 * Math.max(0, way.f) + push * way.f + 0.24 * low + (input.hasBall ? 0.05 : 0) + (feet.standing ? 0.012 * breathe : 0);
+    t.roll += push * way.s * 0.6 + clamp(input.turnRate * input.speed * 0.028, -0.26, 0.26) * (this._state === 'skill' ? 0.35 : 1);
     // The shoulders answer the hips and stay square to where he looks.
     const swing = feet.standing ? 0 : feet.swingOfHips;
     t.twist = -0.8 * swing + 0.12 * feet.turned - t.yaw;
 
-    const wide = Math.max(low, input.hasBall ? 0.5 * (1 - 0.5 * s01) : 0, 0.6 * Math.abs(way.s) * run);
+    const wide = Math.max(low, input.hasBall ? 0.25 * (1 - 0.6 * s01) : 0, 0.6 * Math.abs(way.s) * run);
     for (const i of [0, 1] as const) {
       const at = feet.gait + (i === 0 ? 0 : 0.5);
       const walk = feet.standing ? 0 : smoothstep(0.35, 1.2, input.speed);
       // An arm hangs from a leaning chest: it swings about the vertical, not about the back.
-      t.swing[i] = t.lean + lerp(0.03 * walk + WalkArms.swing.at(at) * walk, RunArms.swing.at(at) * lerp(0.72, 1, s01), run);
-      t.elbow[i] = lerp(lerp(0.28, WalkArms.elbow.at(at), walk), RunArms.elbow.at(at), run);
+      t.swing[i] = t.lean + lerp(0.03 * walk + WalkArms.swing.at(at) * walk, RunArms.swing.at(at) * lerp(0.5, 1, s01), run);
+      t.elbow[i] = lerp(lerp(0.28, WalkArms.elbow.at(at), walk), RunArms.elbow.at(at) * lerp(0.7, 1, s01), run);
       t.raise[i] = lerp(lerp(0.09, WalkArms.raise.at(at), walk), RunArms.raise.at(at), run);
       t.reach[i] = lerp(WalkArms.reach.at(at) * walk, RunArms.reach.at(at), run);
       // Ready, or with the ball: arms out and bent for balance.
