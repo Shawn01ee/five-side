@@ -188,6 +188,13 @@ export class PixelRenderPipeline implements IRenderPipeline {
     renderer.render(this.postScene, this.postCamera);
   }
 
+  /** Draws the scene for the graphics card only: nothing of it reaches the screen. */
+  rehearse(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
+    renderer.setRenderTarget(this.sceneTarget);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+  }
+
   dispose(): void {
     this.sceneTarget.depthTexture?.dispose();
     this.sceneTarget.dispose();
