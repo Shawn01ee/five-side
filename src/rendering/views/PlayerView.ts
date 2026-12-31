@@ -36,7 +36,13 @@ export class PlayerView {
     hasBall: false,
     holdingBall: false,
     isGoalkeeper: false,
+    x: 0,
+    z: 0,
+    facing: 0,
+    ahead: 0,
+    aside: 0,
     distance: 0,
+    teleported: false,
     touchIn: 99,
     sinceTouch: 99,
     ballForward: 9,
@@ -89,7 +95,10 @@ export class PlayerView {
     r.z = lerp(a.z, b.z, t);
     r.facing = a.facing + wrapAngle(b.facing - a.facing) * t;
 
-    const distance = Number.isNaN(this.lastX) || jump ? 0 : Math.hypot(r.x - this.lastX, r.z - this.lastZ);
+    // Put somewhere else between two frames (a restart, a replay beginning or ending): no run took him there.
+    const covered = Number.isNaN(this.lastX) ? 0 : Math.hypot(r.x - this.lastX, r.z - this.lastZ);
+    const moved = jump || covered > 1.2;
+    const distance = moved ? 0 : covered;
     this.lastX = r.x;
     this.lastZ = r.z;
 
@@ -107,13 +116,22 @@ export class PlayerView {
     i.holdingBall = b.hasBall && b.isGoalkeeper && curr.possession.state === 'gkHeld';
     i.isGoalkeeper = b.isGoalkeeper;
     i.distance = distance;
+    i.teleported = moved;
+    i.x = r.x;
+    i.z = r.z;
+    i.facing = r.facing;
+    // Which way he goes, as he sees it: running, backpedalling and shuffling sideways are different steps.
+    const vx = lerp(a.vx, b.vx, t);
+    const vz = lerp(a.vz, b.vz, t);
+    i.ahead = vx * Math.cos(r.facing) + vz * Math.sin(r.facing);
+    i.aside = vz * Math.cos(r.facing) - vx * Math.sin(r.facing);
     // Touch timing advances with the frame's interpolation point.
     const late = (1 - t) * (curr.time - prev.time);
     i.touchIn = b.touchIn + late;
     i.sinceTouch = b.sinceTouch - late;
     // Turning rate and acceleration (smoothed), so the body leans into turns.
     const speed = i.speed;
-    if (dt > 0 && !Number.isNaN(this.lastFacing) && !jump) {
+    if (dt > 0 && !Number.isNaN(this.lastFacing) && !moved) {
       const turn = wrapAngle(r.facing - this.lastFacing) / dt;
       const accel = (speed - this.lastSpeed) / dt;
       const k = Math.min(1, dt * 10);
@@ -136,6 +154,8 @@ export class PlayerView {
       i.ballDistance = Math.hypot(dx, dz);
     } else {
       i.ballDistance = 9;
+      i.ballForward = 9;
+      i.ballSide = 0;
     }
     // The kick's leg is chosen as it starts, from where the ball is going: a strike sharply
     // to the strong-foot side is made with the weak foot, as the shot and pass accuracy assume.

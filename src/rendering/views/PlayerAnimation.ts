@@ -3,7 +3,13 @@ import { clamp, lerp, smoothstep } from '../../domain/math/Vec';
 import type { ActionKind, ActionPhase, KickKind } from '../../domain/models/MatchSnapshot';
 import type { SkillMove } from '../../domain/models/PlayerCommand';
 import type { CelebrationStyle } from '../../domain/models/Types';
+import { ElasticoPath, RunArms, StepOverPath, Strikes, WalkArms, type BallPath, type Strike } from '../motion/clips';
+import { Footwork, type FootworkInput } from '../motion/Footwork';
+import { footOf, reachAnkle, solveLeg, type FootPlace } from '../motion/LegIK';
+import { CHANNELS, packPose, resetPose, STANCE_SPREAD, STANDING_HIP, unpackPose, zeroPose, type Pose } from '../motion/Pose';
 import type { PlayerRig } from './PlayerRig';
+
+export { solveLeg };
 
 /** Interpolated per-frame inputs (read from simulation snapshots, never written back). */
 export interface AnimationInput {
@@ -19,8 +25,17 @@ export interface AnimationInput {
   readonly hasBall: boolean;
   readonly holdingBall: boolean;
   readonly isGoalkeeper: boolean;
-  /** Metres travelled this frame (drives the gait cycle, preventing foot sliding). */
+  /** Where he is on the pitch and which way he faces: his feet are planted there. */
+  readonly x: number;
+  readonly z: number;
+  readonly facing: number;
+  /** Velocity in his own frame (m/s): ahead, and to the right. */
+  readonly ahead: number;
+  readonly aside: number;
+  /** Metres travelled this frame. */
   readonly distance: number;
+  /** He was put somewhere else (a restart): the feet start afresh. */
+  readonly teleported: boolean;
   /** Dribbling: seconds until the next planned touch, and since the last one. */
   readonly touchIn: number;
   readonly sinceTouch: number;
@@ -36,20 +51,6 @@ export interface AnimationInput {
   readonly skillMove: SkillMove | null;
   readonly celebrationStyle: CelebrationStyle | null;
 }
-
-/**
- * Sagittal two-bone IK: thigh and knee angles (rig convention: positive thigh swings the
- * leg forward, negative knee bends it back) that put the ankle `forward` metres ahead of
- * and `below` metres under the hip. Unreachable targets stretch the leg straight at them.
- */
-export const solveLeg = (forward: number, below: number, thigh: number, shin: number, out: [number, number]): [number, number] => {
-  const d = clamp(Math.hypot(forward, below), Math.abs(thigh - shin) + 1e-3, thigh + shin - 1e-6);
-  const interior = Math.acos(clamp((thigh * thigh + shin * shin - d * d) / (2 * thigh * shin), -1, 1));
-  const alpha = Math.acos(clamp((thigh * thigh + d * d - shin * shin) / (2 * thigh * d), -1, 1));
-  out[0] = Math.atan2(forward, below) + alpha;
-  out[1] = -(Math.PI - interior);
-  return out;
-};
 
 /** Ball radius used to place the sole on top of the ball. */
 const BALL_RADIUS = 0.11;
@@ -73,123 +74,25 @@ export type AnimationState =
   | 'gkReady'
   | 'gkHold';
 
-interface Pose {
-  lean: number;
-  roll: number;
-  hipPitch: number;
-  legOut: [number, number];
-  /** Chest turned against the hips (rad, + = toward the right shoulder). */
-  twist: number;
-  /** Leg swung out to the side (rad, + = away from the other leg). */
-  spread: [number, number];
-  /** Toes bent up at the ball of the foot (flicks, rolls under the sole). */
-  toe: [number, number];
-  /** Extra hip height (jumps, dives); negative lowers the body. */
-  lift: number;
-  /** Hip height (for a 1.8 m player) used when `heightWeight` is 1 (slides, dives). */
-  height: number;
-  /** 0 = hips rest on the feet, 1 = hips at `height`. */
-  heightWeight: number;
-  thigh: [number, number];
-  knee: [number, number];
-  ankle: [number, number];
-  swing: [number, number];
-  raise: [number, number];
-  /** An arm held out in front, turned outward at the shoulder (rad, negative = across the body). */
-  reach: [number, number];
-  elbow: [number, number];
-  head: number;
-}
-
-const STANDING_HIP = 0.93;
-/** Each thigh is turned out this much at rest (rad): feet about a shoe-width further apart. */
-const STANCE_SPREAD = 0.045;
-
-const zeroPose = (): Pose => ({
-  lean: 0,
-  roll: 0,
-  hipPitch: 0,
-  legOut: [0, 0],
-  twist: 0,
-  spread: [0, 0],
-  toe: [0, 0],
-  lift: 0,
-  height: STANDING_HIP,
-  heightWeight: 0,
-  thigh: [0, 0],
-  knee: [0, 0],
-  ankle: [0, 0],
-  swing: [0, 0],
-  raise: [0, 0],
-  reach: [0, 0],
-  elbow: [0, 0],
-  head: 0,
-});
-
-/** Pose channels, in a fixed order, for inertialization. */
-const CHANNELS = 28;
-
-const packPose = (p: Pose, out: Float64Array): void => {
-  out[0] = p.lean;
-  out[1] = p.roll;
-  out[2] = p.lift;
-  out[3] = p.height;
-  out[4] = p.heightWeight;
-  out[5] = p.head;
-  out[18] = p.hipPitch;
-  out[21] = p.twist;
-  for (let i = 0; i < 2; i++) {
-    out[6 + i] = p.thigh[i]!;
-    out[8 + i] = p.knee[i]!;
-    out[10 + i] = p.ankle[i]!;
-    out[12 + i] = p.swing[i]!;
-    out[14 + i] = p.raise[i]!;
-    out[16 + i] = p.elbow[i]!;
-    out[19 + i] = p.legOut[i]!;
-    out[22 + i] = p.spread[i]!;
-    out[24 + i] = p.toe[i]!;
-    out[26 + i] = p.reach[i]!;
-  }
-};
-
-const unpackPose = (a: Float64Array, p: Pose): void => {
-  p.lean = a[0]!;
-  p.roll = a[1]!;
-  p.lift = a[2]!;
-  p.height = a[3]!;
-  p.heightWeight = a[4]!;
-  p.head = a[5]!;
-  p.hipPitch = a[18]!;
-  p.twist = a[21]!;
-  for (let i = 0; i < 2; i++) {
-    p.thigh[i] = a[6 + i]!;
-    p.knee[i] = a[8 + i]!;
-    p.ankle[i] = a[10 + i]!;
-    p.swing[i] = a[12 + i]!;
-    p.raise[i] = a[14 + i]!;
-    p.elbow[i] = a[16 + i]!;
-    p.legOut[i] = a[19 + i]!;
-    p.spread[i] = a[22 + i]!;
-    p.toe[i] = a[24 + i]!;
-    p.reach[i] = a[26 + i]!;
-  }
-};
-
 const TAU = Math.PI * 2;
+/** No ball in sight (nothing was passed in). */
+const NO_BALL = 9;
 
 /**
- * Procedural animation with an explicit state machine. Each frame it builds a target
- * pose for the current state and blends the live pose toward it with frame-rate
- * independent damping, so state changes never pop. Kicks follow
- * backswing → strike → follow-through, keyed to the simulation's action phases so the
- * foot meets the ball exactly when the ball leaves.
+ * A player's movement. The feet come first (`Footwork`): on the ground they stay where they
+ * are, and the legs, hips and trunk follow from them by IK. Over that lie drawn key frames
+ * (`clips`) for the arms, the strikes and the tricks, and the foot or the hands are put exactly
+ * on the ball. Moves that leave the ground (slides, dives, overhead kicks) pose the whole body
+ * themselves, and the feet take over again from wherever they end up.
  *
- * Hip height is solved from leg angles so the lower foot always rests on the ground.
+ * Each frame builds a target pose; only the jump when one movement takes over from another is
+ * blended away (inertialization), so a strike keeps its snap and nothing pops. Kicks are keyed to
+ * the simulation's phases: the foot meets the ball exactly when the ball leaves.
  */
 export class PlayerAnimation {
   private readonly current = zeroPose();
   private readonly target = zeroPose();
-  private gait = 0;
+  private readonly footwork: Footwork;
   private time = 0;
   private readonly ik: [number, number] = [0, 0];
   // Inertialization state (see inertialize()).
@@ -202,6 +105,13 @@ export class PlayerAnimation {
   private lastKey = '';
   private _state: AnimationState = 'idle';
   private initialised = false;
+  /** The feet were in charge last frame. */
+  private onFeet = false;
+  /** How far he is down in a ready stance (eased), and how far through the action he was last frame. */
+  private low = 0;
+  private lastProgress = 0;
+  private look = 0;
+  private readonly place: FootPlace = { f: 0, s: 0, h: 0, heel: 0 };
 
   constructor(
     private readonly rig: PlayerRig,
@@ -209,7 +119,8 @@ export class PlayerAnimation {
     private kickingLeg: 0 | 1,
     phaseSeed: number,
   ) {
-    this.gait = phaseSeed % 1;
+    this.footwork = new Footwork(rig.dims);
+    this.footwork.gait = phaseSeed % 1;
     this.time = phaseSeed * 10;
   }
 
@@ -228,79 +139,494 @@ export class PlayerAnimation {
 
   update(input: AnimationInput, dt: number): void {
     this.time += dt;
-    const t = this.target;
-    this.resetTarget();
+    resetPose(this.target);
     this._state = this.chooseState(input);
-    let sharpness = 16;
+    const airborne = this.wholeBody(input);
+    if (airborne === null) this.stepping(input, dt);
+    this.onFeet = airborne === null;
+    this.lastProgress = input.progress;
+    this.inertialize(input, dt, (1.5 * Math.LN2) / (airborne ?? this.sharpness(input)));
+    this.apply();
+  }
 
+  /** How quickly the last movement gives way to this one. */
+  private sharpness(input: AnimationInput): number {
     switch (this._state) {
       case 'kick':
-        this.kick(input);
-        sharpness = input.kickKind === 'sideVolley' ? 125 : 75;
-        break;
+        return input.kickKind === 'sideVolley' ? 125 : 75;
+      case 'skill':
+        return 34;
+      case 'dribble':
+        return 28;
+      case 'celebrate':
+        return 26;
+      default:
+        return 18;
+    }
+  }
+
+  /** The movements that pose the whole body, feet and all; returns how sharply, or null if the feet are in charge. */
+  private wholeBody(input: AnimationInput): number | null {
+    switch (this._state) {
       case 'tackle':
         this.tackle(input);
-        sharpness = 26;
-        break;
+        return 26;
       case 'slide':
         this.slide(input);
-        sharpness = 20;
-        break;
+        return 20;
       case 'dive':
         this.dive(input);
-        sharpness = 18;
-        break;
+        return 18;
       case 'stumble':
         this.stumble(input);
-        sharpness = 24;
-        break;
-      case 'celebrate':
-        this.celebrate(input);
-        sharpness = 26;
-        break;
-      case 'dribble':
-        this.locomotion(input);
-        this.dribbleTouch(input, dt);
-        sharpness = 28;
+        return 24;
+      case 'kick': {
+        const kind = input.kickKind;
+        if (kind === 'overhead') this.overheadKick(input);
+        else if (kind === 'sideVolley') this.sideVolley(input);
+        else if (kind === 'throw') this.rollOut(input);
+        else if (input.skillMove === 'rabona') this.rabona(input, this.kickingLeg, (1 - this.kickingLeg) as 0 | 1, 0.8);
+        else return null;
+        return kind === 'sideVolley' ? 125 : 75;
+      }
+      default:
+        return null;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // On his feet
+  // ---------------------------------------------------------------------------
+
+  /** Everything done standing or running: the feet first, then the trunk over them, then what the free limbs do. */
+  private stepping(input: AnimationInput, dt: number): void {
+    const t = this.target;
+    const feet = this.footwork;
+    const state = this._state;
+    const k = this.kickingLeg;
+    const sup = (1 - k) as 0 | 1;
+    this.low += (this.readiness(input) - this.low) * (1 - Math.exp(-dt * 9));
+    const at: FootworkInput = { x: input.x, z: input.z, facing: input.facing, ahead: input.ahead, aside: input.aside, distance: input.distance, hasBall: input.hasBall, low: this.low };
+    if (input.teleported) feet.forget();
+    else if (!this.onFeet && this.initialised) feet.adopt(this.current, this.rig.hips.position.y, at);
+
+    const strike = state === 'kick' && input.kickKind !== 'header' ? Strikes[strikeOf(input.kickKind)] : null;
+    if (strike && input.phase === 'windup') {
+      const pace = Math.max(3, (input.progress - this.lastProgress) / Math.max(dt, 1e-3));
+      const right = k === 1 ? 1 : -1;
+      const near = input.ballDistance < 1.3 && input.ballHeight < 0.5;
+      feet.brace(sup, (1 - input.progress) / pace, input.speed, near ? { f: clamp(input.ballForward - 0.12, -0.1, 0.5), s: clamp(input.ballSide - right * 0.24, -0.4, 0.4) } : null, dt);
+    }
+    if (state === 'dribble') this.meetTheTouch(input, dt);
+    feet.update(at, dt);
+    if (state === 'dribble') this.dribbleTouch(input);
+
+    feet.carry(t);
+    this.trunk(input);
+    let drop = 0.12 * this.low;
+    let free: 0 | 1 | null = null;
+    switch (state) {
+      case 'kick':
+        if (strike) {
+          free = k;
+          (input.phase === 'windup' ? strike.bodyBefore : strike.bodyAfter).over(t, input.progress, k, this.strikeWeight(input));
+        } else drop = this.header(input);
         break;
       case 'skill':
-        this.skill(input);
-        sharpness = 30;
+        free = this.trick(input);
         break;
       case 'soleHold':
         this.soleHold(input);
-        sharpness = 14;
+        free = k;
         break;
       case 'gkHold':
-        this.locomotion(input);
-        // Both hands on the ball, wherever it is: a ball just caught is still on its way to the chest.
-        this.keeperHands(input, true);
+        drop += this.crouchFor(input, true);
         break;
       case 'gkReady':
-        t.thigh[0] = t.thigh[1] = 0.38;
-        t.knee[0] = t.knee[1] = -0.78;
-        t.ankle[0] = t.ankle[1] = 0.4;
-        t.lean = 0.32;
-        t.raise[0] = t.raise[1] = 0.45;
-        t.swing[0] = t.swing[1] = 0.55;
-        t.elbow[0] = t.elbow[1] = 0.7;
-        t.lift = 0.02 * Math.sin(this.time * 3);
-        // A ball coming in: hands go up to meet it.
-        this.keeperHands(input, false);
+        drop += this.crouchFor(input, false);
+        break;
+      case 'celebrate':
+        this.celebrate(input);
         break;
       default:
-        this.locomotion(input);
+        break;
     }
+    feet.legs(t, drop, free, dt);
+    if (strike) this.strikingLeg(input, strike, k);
+    else if (state === 'skill' && input.phase === 'windup') this.trickLeg(input, k);
+    if (state === 'gkHold' || state === 'gkReady') this.keeperHands(input, state === 'gkHold');
+    this.gaze(input, dt);
+  }
 
-    // Lean into turns and with acceleration (centripetal / effort lean).
+  /** How far down in a ready stance he should be: keepers, defenders shuffling, anyone waiting near the ball. */
+  private readiness(input: AnimationInput): number {
+    switch (this._state) {
+      case 'gkReady':
+        return 1;
+      case 'soleHold':
+        return 0.25;
+      case 'dribble':
+        return 0.12;
+      case 'gkHold':
+      case 'celebrate':
+      case 'kick':
+        return 0;
+      default: {
+        const across = input.speed > 0.6 ? clamp((Math.abs(Math.atan2(input.aside, input.ahead)) - 0.6) / 0.7, 0, 1) : 0;
+        const near = input.ballDistance >= NO_BALL ? 0 : 1 - smoothstep(2.5, 7, input.ballDistance);
+        return Math.max(0.6 * across, (input.speed < 2.2 ? 0.42 : 0.12) * near);
+      }
+    }
+  }
+
+  /** Back, shoulders and arms of a man standing or running. */
+  private trunk(input: AnimationInput): void {
+    const t = this.target;
+    const feet = this.footwork;
+    const run = feet.standing ? 0 : feet.pace;
+    const s01 = clamp(input.speed / 7.2, 0, 1);
+    const way = feet.heading;
+    const breathe = Math.sin(this.time * 2.1);
+    const { low } = this;
+
+    // Into the run and into the turn: forward as he pushes off, back on his heels as he brakes.
+    const push = clamp(input.accel * 0.022, -0.2, 0.2);
+    t.lean = 0.04 + 0.17 * s01 * Math.max(0, way.f) + push * way.f + 0.24 * low + (input.hasBall ? 0.05 : 0) + (feet.standing ? 0.012 * breathe : 0);
+    t.roll += push * way.s * 0.6 + clamp(input.turnRate * input.speed * 0.024, -0.22, 0.22) * (this._state === 'skill' ? 0.35 : 1);
+    // The shoulders answer the hips and stay square to where he looks.
+    const swing = feet.standing ? 0 : feet.swingOfHips;
+    t.twist = -0.8 * swing + 0.12 * feet.turned - t.yaw;
+
+    const wide = Math.max(low, input.hasBall ? 0.5 * (1 - 0.5 * s01) : 0, 0.6 * Math.abs(way.s) * run);
+    for (const i of [0, 1] as const) {
+      const at = feet.gait + (i === 0 ? 0 : 0.5);
+      const walk = feet.standing ? 0 : smoothstep(0.35, 1.2, input.speed);
+      // An arm hangs from a leaning chest: it swings about the vertical, not about the back.
+      t.swing[i] = t.lean + lerp(0.03 * walk + WalkArms.swing.at(at) * walk, RunArms.swing.at(at) * lerp(0.72, 1, s01), run);
+      t.elbow[i] = lerp(lerp(0.28, WalkArms.elbow.at(at), walk), RunArms.elbow.at(at), run);
+      t.raise[i] = lerp(lerp(0.09, WalkArms.raise.at(at), walk), RunArms.raise.at(at), run);
+      t.reach[i] = lerp(WalkArms.reach.at(at) * walk, RunArms.reach.at(at), run);
+      // Ready, or with the ball: arms out and bent for balance.
+      t.swing[i] = lerp(t.swing[i], t.lean + 0.15 + 0.35 * (t.swing[i] - t.lean), wide);
+      t.raise[i] = lerp(t.raise[i], 0.5 + 0.02 * breathe, wide);
+      t.elbow[i] = lerp(t.elbow[i], 0.95, wide);
+    }
+  }
+
+  /** The head stays up while the back leans, and turns to the ball. */
+  private gaze(input: AnimationInput, dt: number): void {
+    const t = this.target;
+    const seen = input.ballDistance !== NO_BALL;
+    const to = Math.atan2(input.ballSide, input.ballForward);
+    const chest = t.yaw + t.twist;
+    // A ball behind him is not worth breaking his neck for.
+    const want = seen && Math.abs(to) < 2.3 ? clamp(to - chest, -1.05, 1.05) : 0;
+    this.look += (want - this.look) * (1 - Math.exp(-dt * 8));
+    t.look = this.look;
     const s = this._state;
-    if (s === 'jog' || s === 'sprint' || s === 'walk' || s === 'dribble' || s === 'idle' || (s === 'celebrate' && input.phase === 'active')) {
-      t.roll += clamp(input.turnRate * input.speed * 0.03, -0.28, 0.28);
-      t.lean += clamp(input.accel * 0.02, -0.1, 0.12);
-    }
+    if (s === 'kick' || s === 'celebrate') return;
+    const down = seen ? clamp(Math.atan2(1.6 - input.ballHeight, Math.max(1.2, input.ballDistance)), -0.6, 0.62) : 0;
+    t.head = -0.75 * t.lean + (s === 'gkHold' ? 0 : 0.55 * down);
+  }
 
-    this.inertialize(input, dt, (1.5 * Math.LN2) / sharpness);
-    this.apply();
+  // ---------------------------------------------------------------------------
+  // The ball at his feet
+  // ---------------------------------------------------------------------------
+
+  /** The cycle is nudged so that the preferred foot swings forward as the planned touch falls due. */
+  private meetTheTouch(input: AnimationInput, dt: number): void {
+    if (input.touchIn <= 0 || input.touchIn >= 0.6) return;
+    const want = this.kickingLeg === 0 ? 0.25 : 0.75;
+    const predicted = this.footwork.gait + (input.speed * input.touchIn) / strideLength(input.speed);
+    let err = want - (predicted - Math.floor(predicted));
+    if (err > 0.5) err -= 1;
+    if (err < -0.5) err += 1;
+    // Gently (at most ~0.8 of a cycle per second), so the legs never jump.
+    this.footwork.hurry(clamp(err * Math.min(1, dt / Math.max(input.touchIn, 0.06)) * 0.6, -0.8 * dt, 0.8 * dt));
+  }
+
+  /** Around the touch the swinging foot goes to the ball, wherever it is, then on to its landing. */
+  private dribbleTouch(input: AnimationInput): void {
+    if (input.ballDistance > 1.25 || input.ballHeight > 0.45) return;
+    // Signed time from the touch: negative before it, positive after.
+    const x = input.touchIn > 0 && input.touchIn < input.sinceTouch ? -input.touchIn : input.sinceTouch;
+    const w = Math.exp(-((x / (x < 0 ? 0.075 : 0.11)) ** 2));
+    if (w < 0.02) return;
+    // The ball of the foot just behind the ball, heel up: pushed with the laces.
+    this.footwork.bend(this.kickingLeg, clamp(input.ballForward - 0.2, -0.1, 0.66), clamp(input.ballSide, -0.42, 0.42), Math.max(0.03, input.ballHeight - BALL_RADIUS + 0.03), 0.42, w);
+  }
+
+  /** Standing on the ball: the sole of the preferred foot rests on top of it (pisada). */
+  private soleHold(input: AnimationInput): void {
+    const roll = 0.03 * Math.sin(this.time * 2.4);
+    if (input.ballDistance < 0.85 && input.ballHeight < 0.3) {
+      this.footwork.bend(this.kickingLeg, input.ballForward + 0.02 + roll, input.ballSide, input.ballHeight + BALL_RADIUS - 0.01, -0.12, 1);
+    }
+  }
+
+  /** Follows a drawn way round the ball with one foot. */
+  private round(input: AnimationInput, path: BallPath, p: number, leg: 0 | 1, mirror = 1): void {
+    const w = path.weight.at(p);
+    if (w <= 0 || input.ballDistance > 1.3) return;
+    const right = leg === 1 ? 1 : -1;
+    this.footwork.bend(leg, clamp(input.ballForward + path.f.at(p), -0.35, 0.75), clamp(input.ballSide + right * mirror * path.out.at(p), -0.6, 0.6), path.h.at(p), path.heel.at(p), w);
+  }
+
+  /** Skill moves: what the trunk sells and what the free foot does. Returns the leg that is off the ground for it. */
+  private trick(input: AnimationInput): 0 | 1 | null {
+    const t = this.target;
+    const k = this.kickingLeg;
+    const sup = (1 - k) as 0 | 1;
+    const right = k === 1 ? 1 : -1;
+    const p = clamp(input.progress, 0, 1);
+    const side = input.actionSide >= 0 ? 1 : -1;
+    const near = input.ballDistance < 1.1;
+    const hump = Math.sin(Math.PI * p);
+    const arms = (raise: number, elbow: number): void => {
+      for (const i of [0, 1] as const) {
+        t.raise[i] = Math.max(t.raise[i], raise);
+        t.elbow[i] = lerp(t.elbow[i], elbow, Math.min(1, raise * 1.6));
+      }
+    };
+    switch (input.skillMove) {
+      case 'stepOver': {
+        this.round(input, StepOverPath, p, k);
+        // The shoulders go the way of the foot, then come back.
+        t.roll += 0.2 * right * hump;
+        t.yaw += 0.3 * right * hump;
+        t.twist += 0.12 * right * hump;
+        t.lean += 0.08;
+        arms(0.35 + 0.35 * hump, 0.75);
+        return k;
+      }
+      case 'elastico': {
+        // Outside of the foot pushes the ball out, then the inside whips it back across.
+        this.round(input, ElasticoPath, p, k, -side * right);
+        const back = smoothstep(0.35, 0.7, p);
+        t.roll += 0.26 * side * back - 0.16 * side * (1 - back) * smoothstep(0, 0.2, p);
+        t.twist += 0.25 * side * back;
+        t.lean += 0.08;
+        arms(0.45 + 0.25 * hump, 0.7);
+        return k;
+      }
+      case 'dragBack': {
+        if (p < 0.5 && near) {
+          // Sole on the ball, rolling it back under the body.
+          this.footwork.bend(k, input.ballForward + 0.02, input.ballSide, input.ballHeight + BALL_RADIUS - 0.01, -0.1, smoothstep(0, 0.08, p) * (1 - smoothstep(0.38, 0.5, p)));
+          t.lean -= 0.14 * (1 - smoothstep(0.3, 0.5, p));
+          arms(0.45, 0.8);
+          return k;
+        }
+        t.roll += 0.14 * side;
+        return null;
+      }
+      case 'roulette': {
+        // Sole on the ball, then the other sole as he comes round; arms out for balance.
+        const leg = p < 0.5 ? k : sup;
+        const u = Math.sin(Math.PI * ((p % 0.5) / 0.5));
+        if (near) this.footwork.bend(leg, input.ballForward + 0.02, input.ballSide, input.ballHeight + BALL_RADIUS - 0.01, 0.12, smoothstep(0, 0.35, u));
+        t.lean += 0.04;
+        arms(0.85, 0.45);
+        return leg;
+      }
+      case 'fakeShot': {
+        if (input.phase === 'windup') {
+          // The shot's back-swing, which then never comes through.
+          const strike = Strikes.shot;
+          strike.bodyBefore.over(t, p * 0.5, k, 1);
+          return k;
+        }
+        t.roll += 0.12 * side * (1 - p);
+        t.lean += 0.08;
+        return null;
+      }
+      case 'sideStep': {
+        // Outside of the foot across the body, hips leaning into the new direction.
+        const push = 1 - smoothstep(0.25, 0.55, p);
+        if (near) this.footwork.bend(k, clamp(input.ballForward - 0.14, -0.1, 0.6), clamp(input.ballSide - side * 0.1, -0.5, 0.5), 0.04, 0.3, push * smoothstep(0, 0.12, p));
+        t.roll += 0.2 * side * Math.min(1, p * 2);
+        arms(0.45, 0.8);
+        return push > 0.05 ? k : null;
+      }
+      case 'bodyFeint': {
+        // The shoulder drops hard to the feint side and the leg on that side steps out.
+        const leg = side > 0 ? 1 : 0;
+        const a = smoothstep(0, 0.45, p) * (1 - smoothstep(0.62, 1, p));
+        this.footwork.bend(leg, 0.12, 0.42 * side, 0.1 * Math.sin(Math.PI * Math.min(1, p / 0.45)), 0, a);
+        t.roll += 0.3 * side * a;
+        t.twist += 0.42 * side * a;
+        t.lean += 0.12 * a;
+        arms(0.4 + 0.3 * a, 0.7);
+        return null;
+      }
+      case 'rainbow':
+      case 'sombrero': {
+        if (input.phase === 'windup') {
+          const e = smoothstep(0, 1, p);
+          t.lean += (input.skillMove === 'rainbow' ? 0.2 : -0.12) * e;
+          arms(0.6 * e, 0.7);
+          // The toe scoops under the ball and lifts it (the rainbow's heel is posed after the legs).
+          if (input.skillMove === 'sombrero' && near) this.footwork.bend(k, clamp(input.ballForward - 0.1, -0.1, 0.7), input.ballSide, 0.02 + 0.22 * smoothstep(0.55, 1, p), -0.25 * e, smoothstep(0, 0.3, p));
+          return k;
+        }
+        // Off after it, arms still up from the flick for a moment.
+        arms(0.1 + 0.6 * (1 - smoothstep(0, 0.25, p)), 0.8);
+        return null;
+      }
+      case 'nutmeg': {
+        // A quick poke with the outside of the foot, then the sprint round him.
+        const poke = 1 - smoothstep(0.04, 0.16, p);
+        if (near) this.footwork.bend(k, clamp(input.ballForward - 0.16, -0.1, 0.75), input.ballSide, 0.03, 0.3, poke);
+        t.lean += 0.12;
+        return poke > 0.05 ? k : null;
+      }
+      default:
+        // Burst: an explosive, low sprint after the knock-on.
+        t.lean += 0.12;
+        return null;
+    }
+  }
+
+  /** Tricks whose free leg is drawn rather than put on the ball. */
+  private trickLeg(input: AnimationInput, k: 0 | 1): void {
+    const t = this.target;
+    const p = input.progress;
+    if (input.skillMove === 'fakeShot') Strikes.shot.legBefore.over(t, p * 0.5, k, smoothstep(0, 0.2, p));
+    else if (input.skillMove === 'rainbow') {
+      // The ball is rolled up the back of the standing leg: the heel kicks up behind.
+      const e = smoothstep(0, 1, p);
+      t.thigh[k] = lerp(t.thigh[k], -0.25, e);
+      t.knee[k] = lerp(t.knee[k], -1.9, e);
+      t.ankle[k] = lerp(t.ankle[k], -0.4, e);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Strikes
+  // ---------------------------------------------------------------------------
+
+  /** A strike's hold on the body: all of it through the ball, then the run takes over again. */
+  private strikeWeight(input: AnimationInput): number {
+    return input.phase === 'windup' ? 1 : 1 - smoothstep(0.42, 0.95, input.progress);
+  }
+
+  /** The leg that strikes: drawn swing, with the foot put on the ball for the contact. */
+  private strikingLeg(input: AnimationInput, strike: Strike, k: 0 | 1): void {
+    const t = this.target;
+    const p = input.progress;
+    const windup = input.phase === 'windup';
+    const right = k === 1 ? 1 : -1;
+    const weight = this.strikeWeight(input);
+    const thigh = t.thigh[k];
+    const knee = t.knee[k];
+    const ankle = t.ankle[k];
+    const spread = t.spread[k];
+    // The drawn leg hangs from hips that lean and turn; it is drawn upright, so the hips' tilt is taken out.
+    t.thigh[k] = t.knee[k] = t.ankle[k] = t.spread[k] = t.toe[k] = 0;
+    (windup ? strike.legBefore : strike.legAfter).over(t, p, k, 1);
+    const contact = windup ? smoothstep(0.7, 1, p) : 1 - smoothstep(0, 0.2, p);
+    if (contact > 0 && input.ballDistance < 1.45) {
+      const drawn = [t.thigh[k], t.knee[k], t.spread[k]] as const;
+      const k1 = this.rig.dims.hipHeight / STANDING_HIP;
+      t.legOut[k] = strike.open * right;
+      reachAnkle(t, k, input.ballForward - strike.behind * k1, Math.max(0.09, input.ballHeight + strike.above), input.ballSide - right * (strike.open > 0 ? 0.02 : 0.03), this.footwork.hipsUp, this.rig.dims);
+      t.thigh[k] = lerp(drawn[0], t.thigh[k], contact);
+      t.knee[k] = lerp(drawn[1], t.knee[k], contact);
+      t.spread[k] = lerp(drawn[2], t.spread[k], contact);
+    }
+    t.thigh[k] = lerp(thigh, t.thigh[k], weight);
+    t.knee[k] = lerp(knee, t.knee[k], weight);
+    t.ankle[k] = lerp(ankle, t.ankle[k], weight);
+    t.spread[k] = lerp(spread, t.spread[k], weight);
+    t.legOut[k] *= weight;
+    // A keeper's long kick starts in his hands: they let the ball drop on to the swinging foot.
+    if (input.holdingBall && windup) {
+      const holding = 1 - smoothstep(0.35, 0.65, p);
+      this.handTo(0, input.ballForward, input.ballHeight, input.ballSide - HAND_APART, holding);
+      this.handTo(1, input.ballForward, input.ballHeight, input.ballSide + HAND_APART, holding);
+    }
+  }
+
+  /**
+   * A header. The simulation releases the ball almost at once (0.05 s), so there is no time to
+   * show a back-swing: the pose is the contact itself, the head arriving at the ball, then it
+   * settles. A ball below the head is met by bending the knees and folding forward; a ball
+   * above it, by springing up. Returns how far he is down on his knees.
+   */
+  private header(input: AnimationInput): number {
+    const t = this.target;
+    const p = input.progress;
+    const hit = input.phase === 'windup' ? smoothstep(0, 1, p) : 1 - smoothstep(0.2, 1, p);
+    const scale = this.rig.dims.hipHeight / STANDING_HIP;
+    const need = clamp((input.ballHeight - 1.68 * scale) / scale, -0.5, 0.5);
+    const stoop = clamp(-need / 0.4, 0, 1);
+    const spring = clamp(need / 0.4, 0, 1);
+    t.lean = lerp(t.lean, 0.24 + 0.55 * stoop, hit);
+    t.head = 0.45 * hit;
+    t.lift = 0.48 * spring * hit * scale;
+    for (const i of [0, 1] as const) {
+      t.raise[i] = lerp(t.raise[i], 0.65, hit);
+      t.swing[i] = lerp(t.swing[i], 0.25 + t.lean, hit);
+      t.elbow[i] = lerp(t.elbow[i], 0.9, hit);
+    }
+    return 0.24 * stoop * hit;
+  }
+
+  // ---------------------------------------------------------------------------
+  // The rest of the repertoire
+  // ---------------------------------------------------------------------------
+
+  /** Only the upper body celebrates; the legs run on. The arms come down as the runner brakes. */
+  private celebrate(input: AnimationInput): void {
+    if (input.phase !== 'active') return;
+    const p = input.progress;
+    const weight = smoothstep(0.05, 0.26, p) * (1 - smoothstep(0.73, 1, p)) * smoothstep(0.6, 2.1, input.speed);
+    const t = this.target;
+    if (input.celebrationStyle === 'fistPump') {
+      const arm = this.kickingLeg;
+      const pump = 0.5 + 0.5 * Math.sin(p * TAU * 2);
+      t.raise[arm] = lerp(t.raise[arm], 1.65 + 0.9 * pump, weight);
+      t.swing[arm] = lerp(t.swing[arm], 0.28, weight);
+      t.elbow[arm] = lerp(t.elbow[arm], 0.62 + 0.5 * (1 - pump), weight);
+      t.reach[arm] *= 1 - weight;
+      return;
+    }
+    const spread = input.celebrationStyle === 'armsSpread';
+    const lift = spread ? 1.46 : 2.55;
+    for (const arm of [0, 1] as const) {
+      t.raise[arm] = lerp(t.raise[arm], lift, weight);
+      t.swing[arm] = lerp(t.swing[arm], spread ? -0.15 : 0.2, weight);
+      t.elbow[arm] = lerp(t.elbow[arm], spread ? 0.12 : 0.46, weight);
+      t.reach[arm] *= 1 - weight;
+    }
+    t.head -= 0.13 * weight;
+  }
+
+  private chooseState(input: AnimationInput): AnimationState {
+    switch (input.action) {
+      case 'kick':
+        return 'kick';
+      case 'tackle':
+        return 'tackle';
+      case 'slide':
+        return 'slide';
+      case 'dive':
+        return 'dive';
+      case 'stumble':
+        return 'stumble';
+      case 'celebrate':
+        return 'celebrate';
+      case 'skill':
+        return 'skill';
+      default:
+        break;
+    }
+    if (input.holdingBall) return 'gkHold';
+    if (input.isGoalkeeper && input.speed < 1.2) return 'gkReady';
+    if (input.hasBall) return input.speed < 0.6 ? 'soleHold' : 'dribble';
+    if (input.speed < 0.25) return 'idle';
+    if (input.speed < 2.4) return 'walk';
+    return input.sprinting || input.speed > 5.6 ? 'sprint' : 'jog';
   }
 
   /**
@@ -323,7 +649,8 @@ export class PlayerAnimation {
       this.initialised = true;
     } else {
       const transition = key !== this.lastKey;
-      const jump = 0.25 + 15 * dt;
+      // A sprinter's knee turns at up to about 25 rad/s; a strike is meant to whip through faster still.
+      const jump = this._state === 'kick' ? Infinity : 0.25 + 26 * dt;
       const y = (2 * Math.LN2) / (halflife + 1e-5);
       const e = Math.exp(-y * dt);
       for (let i = 0; i < CHANNELS; i++) {
@@ -347,187 +674,6 @@ export class PlayerAnimation {
     this.pArr.set(tgt);
     this.lastKey = key;
     unpackPose(cur, this.current);
-  }
-
-  /**
-   * Skill moves. The legs only move fore and aft, so side-to-side feints are sold with
-   * the hips' roll and the arms.
-   */
-  private skill(input: AnimationInput): void {
-    const t = this.target;
-    const k = this.kickingLeg;
-    const sup = k === 1 ? 0 : 1;
-    const p = input.progress;
-    const side = input.actionSide >= 0 ? 1 : -1;
-    switch (input.skillMove) {
-      case 'stepOver': {
-        // The leg sweeps up and over the ball while the hips dip to the feint side.
-        const a = Math.sin(Math.PI * clamp(p, 0, 1));
-        t.thigh[k] = 0.2 + 0.95 * a;
-        t.knee[k] = -0.3 - 1.35 * a;
-        t.ankle[k] = 0.3 * a;
-        t.thigh[sup] = -0.08;
-        t.knee[sup] = -0.45 * a - 0.2;
-        t.roll = 0.42 * a * (k === 1 ? -1 : 1);
-        t.lean = 0.12;
-        t.raise[0] = t.raise[1] = 0.55 * a + 0.15;
-        t.swing[sup] = 0.3 * a;
-        t.elbow[0] = t.elbow[1] = 0.5;
-        break;
-      }
-      case 'dragBack': {
-        if (p < 0.45 && input.ballDistance < 1.0) {
-          // Sole on the ball, rolling it back under the body.
-          this.legTo(input.ballForward - 0.04, input.ballHeight + BALL_RADIUS - 0.01);
-          t.thigh[k] = this.ik[0];
-          t.knee[k] = this.ik[1];
-          t.ankle[k] = -(this.ik[0] + this.ik[1]) - 0.08;
-          t.knee[sup] = -0.3;
-          t.lean = -0.12;
-          t.raise[0] = t.raise[1] = 0.35;
-          t.swing[0] = t.swing[1] = 0.2;
-        } else {
-          this.locomotion(input);
-          t.roll = 0.18 * side;
-          t.lean = 0.15;
-        }
-        break;
-      }
-      case 'sideStep': {
-        // Outside of the foot across the body, hips leaning into the new direction.
-        const a = Math.sin(Math.PI * clamp(p * 1.4, 0, 1));
-        this.locomotion(input);
-        t.thigh[k] = 0.35 * a + t.thigh[k]! * (1 - a);
-        t.knee[k] = -0.35 * a + t.knee[k]! * (1 - a);
-        t.roll = 0.3 * side * Math.min(1, p * 2);
-        t.raise[0] = t.raise[1] = 0.3;
-        break;
-      }
-      case 'fakeShot': {
-        if (input.phase === 'windup') {
-          // The shot's back-swing, which then never comes through.
-          const e = smoothstep(0, 1, p);
-          t.thigh[k] = -0.55 * e;
-          t.knee[k] = -1.4 * e;
-          t.ankle[k] = 0.3 * e;
-          t.thigh[sup] = 0.18;
-          t.knee[sup] = -0.32;
-          t.raise[0] = t.raise[1] = 0.45 * e;
-          t.swing[sup] = 0.55 * e;
-          t.lean = 0.02;
-        } else {
-          this.locomotion(input);
-          t.roll = 0.26 * side * (1 - p);
-          t.lean = 0.18;
-        }
-        break;
-      }
-      case 'elastico': {
-        // Outside of the foot pushes the ball out, then the inside whips it back across;
-        // the hips follow the second touch.
-        const out = clamp(p / 0.35, 0, 1);
-        const back = clamp((p - 0.35) / 0.35, 0, 1);
-        const away = k === 1 ? 1 : -1; // the kicking foot's outside
-        const reach = Math.sin(Math.PI * Math.min(1, p * 1.15));
-        t.thigh[k] = 0.4 * reach;
-        t.knee[k] = -0.45 * reach;
-        t.ankle[k] = 0.25 * reach;
-        // First the leg goes away from the chosen side, then across to it (spread > 0 = toward the foot's own side).
-        t.spread[k] = away * side * (-0.42 * out * (1 - back) + 0.3 * back);
-        t.legOut[k] = 0.5 * (out - back) * away;
-        t.knee[sup] = -0.4;
-        t.roll = 0.32 * side * back - 0.12 * side * out * (1 - back);
-        t.twist = 0.25 * side * back;
-        t.lean = 0.12;
-        t.raise[0] = t.raise[1] = 0.45 + 0.25 * reach;
-        t.elbow[0] = t.elbow[1] = 0.5;
-        break;
-      }
-      case 'roulette': {
-        // Sole on the ball, then the other sole as he comes round; arms out for balance.
-        const first = p < 0.5;
-        const leg = first ? k : sup;
-        const other = first ? sup : k;
-        const u = Math.sin(Math.PI * ((p % 0.5) / 0.5));
-        if (input.ballDistance < 0.9) {
-          this.legTo(input.ballForward - 0.04, input.ballHeight + BALL_RADIUS - 0.01);
-          t.thigh[leg] = this.ik[0] * u;
-          t.knee[leg] = this.ik[1] * u - 0.2 * (1 - u);
-          t.ankle[leg] = -(this.ik[0] + this.ik[1]) * u;
-          t.toe[leg] = 0.35 * u;
-        }
-        t.knee[other] = -0.45;
-        t.thigh[other] = -0.05;
-        t.spread[leg] = 0.12 * u;
-        t.raise[0] = t.raise[1] = 0.75;
-        t.swing[0] = t.swing[1] = 0.15;
-        t.elbow[0] = t.elbow[1] = 0.35;
-        t.lean = 0.08;
-        t.heightWeight = 0;
-        break;
-      }
-      case 'bodyFeint': {
-        // The shoulder drops hard to the feint side and the leg on that side steps out.
-        const a = Math.sin(Math.PI * clamp(p, 0, 1));
-        const feintLeg = side > 0 ? 1 : 0;
-        this.locomotion(input);
-        t.roll = 0.5 * side * a;
-        t.twist = 0.35 * side * a;
-        t.lean += 0.15 * a;
-        t.spread[feintLeg] = 0.3 * a;
-        t.knee[feintLeg] = t.knee[feintLeg]! - 0.35 * a;
-        t.raise[0] = t.raise[1] = 0.35 + 0.3 * a;
-        t.swing[feintLeg] = 0.4 * a;
-        t.head = -0.1 * a;
-        break;
-      }
-      case 'rainbow':
-      case 'sombrero': {
-        if (input.phase === 'windup') {
-          const e = smoothstep(0, 1, p);
-          if (input.skillMove === 'rainbow') {
-            // Ball rolled up the back of the standing leg; the striking heel kicks up behind.
-            t.thigh[k] = -0.25 * e;
-            t.knee[k] = -1.9 * e;
-            t.ankle[k] = -0.4 * e;
-            t.thigh[sup] = 0.05;
-            t.knee[sup] = -0.25;
-            t.lean = 0.2 * e;
-          } else {
-            // The toe scoops under the ball and lifts it.
-            t.thigh[k] = 0.55 * e;
-            t.knee[k] = -0.25 * e;
-            t.ankle[k] = 0.45 * e;
-            t.toe[k] = 0.6 * e;
-            t.knee[sup] = -0.35;
-            t.lean = -0.08 * e;
-          }
-          t.raise[0] = t.raise[1] = 0.5 * e;
-          t.elbow[0] = t.elbow[1] = 0.6;
-        } else {
-          // Off after it, arms still up from the flick for a moment.
-          this.locomotion(input);
-          const lift = 1 - smoothstep(0, 0.25, p);
-          t.raise[0] = t.raise[1] = t.raise[0]! + 0.5 * lift;
-          t.head = -0.3 * lift;
-        }
-        break;
-      }
-      case 'nutmeg': {
-        // A quick poke with the outside of the foot, then the sprint round him.
-        this.locomotion(input);
-        const poke = 1 - smoothstep(0, 0.18, p);
-        t.thigh[k] = t.thigh[k]! * (1 - poke) + 0.5 * poke;
-        t.knee[k] = t.knee[k]! * (1 - poke) - 0.15 * poke;
-        t.legOut[k] = 0.35 * poke * (k === 1 ? 1 : -1);
-        t.lean += 0.14;
-        break;
-      }
-      default:
-        // Burst: an explosive, low sprint after the knock-on.
-        this.locomotion(input);
-        t.lean += 0.12;
-    }
   }
 
   /**
@@ -563,274 +709,6 @@ export class PlayerAnimation {
       t.knee[sup] = -0.3 * f;
       t.twist = 0.25 * f * (k === 1 ? 1 : -1);
       t.raise[0] = t.raise[1] = 0.5 * f;
-    }
-  }
-
-  private celebrate(input: AnimationInput): void {
-    this.locomotion(input);
-    if (input.phase !== 'active') return;
-
-    // Only the upper body layers over the stride. Lower the arms as the runner brakes.
-    const p = input.progress;
-    const weight = smoothstep(0.05, 0.26, p) * (1 - smoothstep(0.73, 1, p)) *
-      smoothstep(0.6, 2.1, input.speed);
-    const t = this.target;
-    if (input.celebrationStyle === 'fistPump') {
-      const arm = this.kickingLeg;
-      const pump = 0.5 + 0.5 * Math.sin(p * TAU * 2);
-      t.raise[arm] = lerp(t.raise[arm], 1.65 + 0.9 * pump, weight);
-      t.swing[arm] = lerp(t.swing[arm], 0.28, weight);
-      t.elbow[arm] = lerp(t.elbow[arm], 0.62 + 0.5 * (1 - pump), weight);
-      return;
-    }
-
-    const spread = input.celebrationStyle === 'armsSpread';
-    const lift = spread ? 1.46 : 2.55;
-    for (const arm of [0, 1] as const) {
-      t.raise[arm] = lerp(t.raise[arm], lift, weight);
-      t.swing[arm] = lerp(t.swing[arm], spread ? -0.15 : 0.2, weight);
-      t.elbow[arm] = lerp(t.elbow[arm], spread ? 0.12 : 0.46, weight);
-    }
-    t.head -= 0.13 * weight;
-  }
-
-  private chooseState(input: AnimationInput): AnimationState {
-    switch (input.action) {
-      case 'kick':
-        return 'kick';
-      case 'tackle':
-        return 'tackle';
-      case 'slide':
-        return 'slide';
-      case 'dive':
-        return 'dive';
-      case 'stumble':
-        return 'stumble';
-      case 'celebrate':
-        return 'celebrate';
-      case 'skill':
-        return 'skill';
-      default:
-        break;
-    }
-    if (input.holdingBall) return 'gkHold';
-    if (input.isGoalkeeper && input.speed < 1.2) return 'gkReady';
-    if (input.hasBall) return input.speed < 0.6 ? 'soleHold' : 'dribble';
-    if (input.speed < 0.25) return 'idle';
-    if (input.speed < 2.4) return 'walk';
-    return input.sprinting || input.speed > 5.6 ? 'sprint' : 'jog';
-  }
-
-  private locomotion(input: AnimationInput): void {
-    const t = this.target;
-    const s01 = clamp(input.speed / 7.2, 0, 1);
-    const stride = strideLength(input.speed); // metres per full gait cycle (shared with the dribble rhythm)
-    this.gait = (this.gait + input.distance / stride) % 1;
-    if (input.speed < 0.25) {
-      // Idle: weight shift and breathing.
-      const breathe = Math.sin(this.time * 2.1);
-      t.thigh[0] = 0.04;
-      t.thigh[1] = -0.04;
-      t.knee[0] = t.knee[1] = -0.12;
-      t.swing[0] = t.swing[1] = 0.05;
-      t.elbow[0] = t.elbow[1] = 0.25;
-      t.raise[0] = t.raise[1] = 0.08;
-      t.lean = 0.04 + 0.01 * breathe;
-      return;
-    }
-    const amp = 0.22 + 0.58 * s01;
-    const kneeAmp = 0.45 + 1.05 * s01;
-    for (let i = 0; i < 2; i++) {
-      const a = this.gait * TAU + (i === 0 ? 0 : Math.PI);
-      t.thigh[i] = amp * Math.sin(a);
-      t.knee[i] = -(0.1 + kneeAmp * Math.max(0, Math.cos(a + Math.PI / 4)));
-      t.ankle[i] = 0.15 * Math.max(0, -Math.sin(a));
-      t.swing[i] = -amp * 0.85 * Math.sin(a);
-      t.elbow[i] = 0.35 + 0.95 * s01;
-      t.raise[i] = 0.08 + (input.hasBall ? 0.12 : 0);
-    }
-    t.lean = 0.06 + 0.22 * s01 + (input.hasBall ? 0.05 : 0);
-    t.head = -0.05 * s01;
-  }
-
-  /**
-   * The dribbling foot meets the ball: the gait is nudged so the preferred foot is at
-   * the front of its stride when the planned touch is due, and the leg reaches for the
-   * ball around that instant.
-   */
-  private dribbleTouch(input: AnimationInput, dt: number): void {
-    const k = this.kickingLeg;
-    const stride = strideLength(input.speed);
-    if (input.touchIn > 0 && input.touchIn < 0.6) {
-      // Phase lock: leg k swings fully forward at gait 0.25 (left) or 0.75 (right).
-      const want = k === 0 ? 0.25 : 0.75;
-      const predicted = this.gait + (input.speed * input.touchIn) / stride;
-      let err = want - (predicted - Math.floor(predicted));
-      if (err > 0.5) err -= 1;
-      if (err < -0.5) err += 1;
-      // Nudge the cycle gently (at most ~0.8 of a cycle per second) so the legs never jump.
-      const nudge = clamp(err * Math.min(1, dt / Math.max(input.touchIn, 0.06)) * 0.6, -0.8 * dt, 0.8 * dt);
-      this.gait = (this.gait + nudge + 1) % 1;
-    }
-    // Signed time from the touch: negative before it, positive after.
-    const x = input.touchIn > 0 && input.touchIn < input.sinceTouch ? -input.touchIn : input.sinceTouch;
-    // The foot arrives quickly and follows through a little longer.
-    const w = Math.exp(-((x / (x < 0 ? 0.07 : 0.11)) ** 2));
-    if (w < 0.01) return;
-    const t = this.target;
-    // The instep meets the ball where it actually is (IK), or a generic reach if it is far.
-    let thigh = 0.68;
-    let knee = -0.22;
-    let ankle = 0.18;
-    if (input.ballDistance < 1.3 && input.ballHeight < 0.45) {
-      this.legTo(input.ballForward - 0.16, input.ballHeight - BALL_RADIUS + 0.04);
-      thigh = this.ik[0];
-      knee = this.ik[1];
-      ankle = 0.15 - (thigh + knee) * 0.6;
-    }
-    t.thigh[k] = t.thigh[k]! + (thigh - t.thigh[k]!) * w;
-    t.knee[k] = t.knee[k]! + (knee - t.knee[k]!) * w;
-    t.ankle[k] = t.ankle[k]! + (ankle - t.ankle[k]!) * w;
-    t.lean += 0.04 * w;
-  }
-
-  /** IK for the preferred leg: ankle `forward` m ahead of the hips, sole `soleHeight` m up. */
-  private legTo(forward: number, soleHeight: number): void {
-    const d = this.rig.dims;
-    // Aim from the standing hip height: using last frame's hips (which are solved from
-    // the legs) would feed back into itself and sink the body into a crouch.
-    const hip = d.hipHeight * 0.97;
-    solveLeg(forward, Math.max(0.05, hip - (soleHeight + d.foot)), d.thigh, d.shin, this.ik);
-  }
-
-  /** Standing on the ball: the sole of the preferred foot rests on top of it (pisada). */
-  private soleHold(input: AnimationInput): void {
-    const t = this.target;
-    const k = this.kickingLeg;
-    const sup = k === 1 ? 0 : 1;
-    const roll = 0.03 * Math.sin(this.time * 2.4);
-    if (input.ballDistance < 0.8 && input.ballHeight < 0.3) {
-      // IK: ankle just behind the top of the ball, sole flat on it, rolling it slightly.
-      this.legTo(input.ballForward - 0.06 + roll, input.ballHeight + BALL_RADIUS - 0.01);
-      t.thigh[k] = this.ik[0];
-      t.knee[k] = this.ik[1];
-      t.ankle[k] = -(this.ik[0] + this.ik[1]) - 0.08;
-    } else {
-      t.thigh[k] = 0.46 + roll;
-      t.knee[k] = -0.62;
-      t.ankle[k] = -0.3;
-    }
-    t.thigh[sup] = -0.04;
-    t.knee[sup] = -0.2;
-    t.swing[k] = -0.2;
-    t.swing[sup] = 0.25;
-    t.elbow[0] = t.elbow[1] = 0.35;
-    t.raise[0] = t.raise[1] = 0.18;
-    t.lean = 0.08;
-    t.head = 0.12;
-  }
-
-  private kick(input: AnimationInput): void {
-    const t = this.target;
-    const kick = input.kickKind ?? 'pass';
-    if (kick === 'overhead') {
-      this.overheadKick(input);
-      return;
-    }
-    if (kick === 'sideVolley') {
-      this.sideVolley(input);
-      return;
-    }
-    if (kick === 'throw') {
-      this.rollOut(input);
-      return;
-    }
-    if (kick === 'header') {
-      // The simulation releases the ball almost at once (0.05 s), so there is no time to
-      // show a back-swing: the pose is the contact itself, the head arriving at the ball, then it
-      // settles. A ball below the head is met by bending the knees and folding forward; a ball
-      // above it, by springing up with the legs tucked.
-      const p = input.progress;
-      const windup = input.phase === 'windup';
-      const hit = windup ? smoothstep(0, 1, p) : 1 - smoothstep(0.2, 1, p);
-      const scale = this.rig.dims.hipHeight / STANDING_HIP;
-      const need = clamp((input.ballHeight - 1.68 * scale) / scale, -0.5, 0.5);
-      const stoop = clamp(-need / 0.4, 0, 1);
-      const spring = clamp(need / 0.4, 0, 1);
-      t.lean = (0.3 + 0.55 * stoop) * hit;
-      t.head = 0.45 * hit;
-      t.lift = 0.5 * spring * hit * scale;
-      for (const leg of [0, 1] as const) {
-        const trail = leg === this.kickingLeg ? 1 : 0;
-        t.thigh[leg] = (0.1 + 0.6 * stoop + 0.35 * spring * trail) * hit;
-        t.knee[leg] = -(0.1 + 1.0 * stoop + 0.9 * spring * (0.4 + 0.6 * trail)) * hit;
-        t.ankle[leg] = 0.2 * hit;
-      }
-      t.raise[0] = t.raise[1] = 0.55 * hit;
-      t.swing[0] = t.swing[1] = 0.25 * hit;
-      t.elbow[0] = t.elbow[1] = 0.6;
-      return;
-    }
-    const power = kick === 'shot' ? 1 : kick === 'lofted' ? 0.9 : kick === 'chip' ? 0.8 : 0.7;
-    const k = this.kickingLeg;
-    const sup = k === 1 ? 0 : 1;
-    if (input.skillMove === 'rabona') {
-      this.rabona(input, k, sup, power);
-      return;
-    }
-    if (input.phase === 'windup') {
-      // Back-swing over the first 60 %, then the leg whips through so the foot arrives
-      // at the ball exactly when the simulation releases it (the end of the windup).
-      const p = input.progress;
-      const e = smoothstep(0, 0.6, p);
-      const through = smoothstep(0.6, 1, p);
-      t.thigh[k] = -0.6 * power * e;
-      t.knee[k] = -1.45 * e;
-      t.ankle[k] = 0.3 * e;
-      if (through > 0) {
-        if (input.ballDistance < 1.4) {
-          this.legTo(input.ballForward - 0.14, Math.max(0, input.ballHeight - BALL_RADIUS));
-        } else {
-          this.ik[0] = 0.55;
-          this.ik[1] = -0.35;
-        }
-        t.thigh[k] = t.thigh[k]! + (this.ik[0] - t.thigh[k]!) * through;
-        t.knee[k] = t.knee[k]! + (this.ik[1] - t.knee[k]!) * through;
-        t.ankle[k] = t.ankle[k]! * (1 - through) + 0.25 * through;
-      }
-      t.thigh[sup] = 0.18;
-      t.knee[sup] = -0.32;
-      t.lean = 0.04 - 0.1 * e * (kick === 'lofted' || kick === 'chip' ? 1.6 : 1);
-      t.raise[0] = t.raise[1] = 0.45 * e;
-      t.swing[sup] = 0.55 * e;
-      t.swing[k] = -0.35 * e;
-    } else {
-      // Strike happened at the end of the windup; this is the follow-through.
-      const p = input.progress;
-      const f = Math.pow(1 - p, 1.3);
-      t.thigh[k] = (0.25 + 1.0 * power) * f;
-      t.knee[k] = -0.12 * f - 0.1;
-      t.ankle[k] = -0.2 * f;
-      // The first instant of the follow-through is the contact: put the foot on the ball.
-      const contact = 1 - smoothstep(0, 0.22, p);
-      if (contact > 0 && input.ballDistance < 1.4) {
-        this.legTo(input.ballForward - 0.14, Math.max(0, input.ballHeight - BALL_RADIUS));
-        t.thigh[k] = t.thigh[k]! + (this.ik[0] - t.thigh[k]!) * contact;
-        t.knee[k] = t.knee[k]! + (this.ik[1] - t.knee[k]!) * contact;
-      }
-      t.thigh[sup] = 0.1 * f;
-      t.knee[sup] = -0.28;
-      t.lean = 0.12 * f - (kick === 'lofted' || kick === 'chip' ? 0.12 * f : 0);
-      t.raise[0] = t.raise[1] = 0.4 * f;
-      t.swing[sup] = -0.4 * f;
-      t.swing[k] = 0.4 * f;
-    }
-    t.elbow[0] = t.elbow[1] = 0.4;
-    // A keeper's long kick starts in his hands: they let the ball drop on to the swinging foot.
-    if (input.holdingBall && input.phase === 'windup') {
-      const holding = 1 - smoothstep(0.35, 0.65, input.progress);
-      this.handTo(0, input.ballForward, input.ballHeight, input.ballSide - HAND_APART, holding);
-      this.handTo(1, input.ballForward, input.ballHeight, input.ballSide + HAND_APART, holding);
     }
   }
 
@@ -1033,29 +911,24 @@ export class PlayerAnimation {
     t.raise[i] = lerp(t.raise[i]!, clamp((across * down) / span, -0.9, 0.9), weight);
   }
 
-  /**
-   * A keeper's hands and legs meet a ball that is close: a low one is met right down on his
-   * haunches with the hands behind it, a high one springing up. `held` is a ball he has caught:
-   * the hands stay on it while it comes in to his chest.
-   */
-  private keeperHands(input: AnimationInput, held: boolean): void {
+  /** A ball low in front of a keeper is met down on his haunches, a high one by springing up. Returns how far down (m). */
+  private crouchFor(input: AnimationInput, held: boolean): number {
+    const reach = this.keeperReach(input, held);
     const t = this.target;
-    const scale = this.rig.dims.hipHeight / STANDING_HIP;
-    const reach = held ? 1 : smoothstep(0, 1, clamp((2.4 - input.ballDistance) / 1.5, 0, 1)) * (input.ballHeight < 2.7 ? 1 : 0);
-    if (reach <= 0.001) return;
     const low = smoothstep(0, 1, clamp((0.95 - input.ballHeight) / 0.6, 0, 1)) * reach;
-    const high = clamp((input.ballHeight - 1.75) / 0.5, 0, 1) * reach;
-    // Down on his haunches: one knee nearly to the turf, the other foot planted.
-    t.thigh[0] = lerp(t.thigh[0]!, 1.25, low);
-    t.knee[0] = lerp(lerp(t.knee[0]!, -1.9, low), -0.7, high);
-    t.ankle[0] = lerp(t.ankle[0]!, 0.65, low);
-    t.thigh[1] = lerp(t.thigh[1]!, 0.75, low);
-    t.knee[1] = lerp(lerp(t.knee[1]!, -2.05, low), -0.7, high);
-    t.ankle[1] = lerp(t.ankle[1]!, 0.5, low);
-    t.lean += 1.12 * low;
-    t.head -= 0.5 * low;
-    t.lift += 0.3 * high * scale;
-    // A hand on each side of the ball (or held out where it will arrive).
+    t.lean += 1.08 * low;
+    t.lift += 0.3 * clamp((input.ballHeight - 1.75) / 0.5, 0, 1) * reach * (this.rig.dims.hipHeight / STANDING_HIP);
+    return 0.36 * low;
+  }
+
+  private keeperReach(input: AnimationInput, held: boolean): number {
+    return held ? 1 : smoothstep(0, 1, clamp((2.4 - input.ballDistance) / 1.5, 0, 1)) * (input.ballHeight < 2.7 ? 1 : 0);
+  }
+
+  /** Both hands on the ball, or held out where it will arrive. A ball just caught is still on its way to the chest. */
+  private keeperHands(input: AnimationInput, held: boolean): void {
+    const reach = this.keeperReach(input, held);
+    if (reach <= 0.001) return;
     const forward = clamp(input.ballForward, 0.12, 0.62);
     const height = clamp(input.ballHeight, 0.1, 2.4);
     const side = clamp(input.ballSide, -0.5, 0.5);
@@ -1154,30 +1027,6 @@ export class PlayerAnimation {
     }
   }
 
-  private resetTarget(): void {
-    const t = this.target;
-    t.lean = 0;
-    t.roll = 0;
-    t.hipPitch = 0;
-    t.twist = 0;
-    t.lift = 0;
-    t.height = STANDING_HIP;
-    t.heightWeight = 0;
-    t.head = 0;
-    for (let i = 0; i < 2; i++) {
-      t.thigh[i] = 0;
-      t.legOut[i] = 0;
-      t.spread[i] = 0;
-      t.toe[i] = 0;
-      t.knee[i] = 0;
-      t.ankle[i] = 0;
-      t.swing[i] = 0;
-      t.raise[i] = 0;
-      t.reach[i] = 0;
-      t.elbow[i] = 0;
-    }
-  }
-
   /** How far the lower foot hangs below the hips in a pose. */
   private footDrop(p: Pose): number {
     const { thigh: T, shin: S, foot: F } = this.rig.dims;
@@ -1220,12 +1069,20 @@ export class PlayerAnimation {
     rig.chest.rotation.z = -c.lean * 0.55;
     rig.chest.rotation.y = -c.twist * 0.7;
     rig.head.rotation.z = -c.head;
+    rig.head.rotation.y = -c.look;
     rig.hips.rotation.x = c.roll;
+    rig.hips.rotation.y = -c.yaw;
     rig.hips.rotation.z = c.hipPitch;
 
     // Ground contact: the lower foot rests on the turf.
     const footHeight = Math.min(this.footDrop(c), hipHeight);
     const posed = c.height * (hipHeight / STANDING_HIP);
-    rig.hips.position.y = Math.max(0.12, footHeight + (posed - footHeight) * c.heightWeight + c.lift);
+    let hips = Math.max(0.12, footHeight + (posed - footHeight) * c.heightWeight + c.lift);
+    // While one movement gives way to another a foot may dip: the body rides up rather than sink into the turf.
+    if (this.onFeet) hips -= Math.min(0, footOf(c, 0, hips, rig.dims, this.place).h, footOf(c, 1, hips, rig.dims, this.place).h);
+    rig.hips.position.y = hips;
   }
 }
+
+/** The strike a kick is drawn as. */
+const strikeOf = (kind: KickKind | null): keyof typeof Strikes => (kind === 'shot' || kind === 'lofted' || kind === 'chip' ? kind : 'pass');
