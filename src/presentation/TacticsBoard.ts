@@ -14,6 +14,8 @@ export interface BoardMemory {
 
 export interface TacticsBoardOptions {
   readonly team: TeamSetup;
+  /** Shirt number of the captain. */
+  readonly captain: number | null;
   /** Whose shirt a player wears on his picture. */
   readonly shirtOf: (p: PlayerSetup) => TeamSetup;
   /** The opponents, once they are known. */
@@ -91,7 +93,7 @@ export class TacticsBoard {
     o.team.players.forEach((p, i) => {
       const man = button('', () => o.onPick(i), `tb-man${this.formation.key.includes(p.role) ? ' key' : ''}`);
       man.setAttribute('aria-pressed', String(o.picked === i));
-      man.append(portraitImg(o.shirtOf(p), p), el('b', '', p.nickname || p.name));
+      man.append(portraitImg(o.shirtOf(p), p), el('b', '', `${p.shirtNumber === o.captain ? '© ' : ''}${p.nickname || p.name}`));
       this.men.set(p.role, man);
       pitch.append(man);
     });

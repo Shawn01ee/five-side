@@ -1,6 +1,7 @@
 import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
 import { tr } from '../i18n/Language';
 import { player } from './DefaultRosters';
+import { localNameNow } from './LocalNames';
 
 type Edge = Partial<PlayerSetup['attributes']>;
 /** What each of the five is good at, on the scale rosters are written on. */
@@ -76,8 +77,12 @@ const OLD_NAMES: Readonly<Record<number, readonly [string, string]>> = {
   31: ['장갑곰', 'Glovebear'],
 };
 
-/** A saved local player who still has his old nickname gets his name. One you have named yourself is left alone. */
+/**
+ * A saved local player who still has his old nickname gets his name, and one with a name from the
+ * neighbourhood has it in the language of the game. One you have named yourself is left alone.
+ */
 export const properName = <P extends PlayerSetup>(p: P): P => {
+  if (p.origin && localNameNow(p.name) !== p.name) return { ...p, name: localNameNow(p.name), nickname: localNameNow(p.nickname) };
   const local = StreetPlayers.find((s) => OLD_NAMES[s.shirtNumber]!.includes(p.name));
   return local ? { ...p, name: local.name, nickname: OLD_NAMES[local.shirtNumber]!.includes(p.nickname) ? local.nickname : p.nickname } : p;
 };

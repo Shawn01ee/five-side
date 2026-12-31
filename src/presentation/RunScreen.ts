@@ -1,8 +1,8 @@
 import { Difficulty } from '../config/DifficultyConfig';
 import { StreetPool, PlayerPool, cardOf } from '../application/PlayerPool';
 import {
-  BENCH, BossTraits, buy, cardByOrigin, chooseCaptain, colourExtra, COIN_RELICS, coloursWith, Condition, conditionOf, goOn, HEARTS, keepFive, leaveShop, levelOf, mustRest, newRun, opponentAt, opponentTeam, placesFor, PLAY_RELICS, Plans, priceOf, Relics, respin,
-  restock, restockPrice, runTeam, settle, squadOf, stageAt, STAGES, swap, tiredBy, UPGRADE, upgradePrice, winPay, type PlanId, type RelicId, type Run, type RunRecord,
+  BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, colourExtra, COIN_RELICS, coloursWith, Condition, conditionOf, goOn, HEARTS, keepFive, leaveShop, levelOf, mustRest, newRun, opponentAt, opponentTeam, placesFor, PLAY_RELICS, Plans, priceOf, Relics, respin,
+  restock, restockPrice, runTeam, settle, squadOf, stageAt, STAGES, swap, tiredBy, UPGRADE, upgradePrice, winPay, withArmband, type PlanId, type RelicId, type Run, type RunRecord,
 } from '../application/Run';
 import { teamColours } from '../application/TeamColour';
 import { tierOf } from '../application/Tiers';
@@ -273,12 +273,26 @@ export class RunScreen extends Screen {
     return box;
   }
 
+  /** One of the five you drew puts on the armband. */
   private captain(run: Run): HTMLElement[] {
-    const list = el('div', 'rn-offers');
-    run.offers.forEach((o, i) => {
-      if (o.kind === 'card') list.append(this.card(o.origin, run, null, () => this.go(chooseCaptain(run, i))));
+    const list = el('div', 'rn-offers rn-five');
+    const face = (p: PlayerSetup): HTMLElement => cardFace({ club: cardOf(p)?.club ?? run.team, season: cardOf(p)?.season ?? null, player: p });
+    run.team.players.forEach((p, i) => {
+      const card = button('', () => {
+        const chosen = chooseCaptain(run, i);
+        if (calm()) return this.go(chosen);
+        // The armband goes on, his numbers go up, and off you go.
+        for (const b of list.querySelectorAll('button')) b.disabled = true;
+        list.classList.add('chosen');
+        card.classList.add('crowned');
+        card.replaceChildren(face(withArmband(chosen, p)), el('span', 'rn-armband', '©'));
+        this.ctx.sound('lucky', 0.8);
+        window.setTimeout(() => card.isConnected && this.go(chosen), 850);
+      }, 'rn-card player');
+      card.append(face(p));
+      list.append(card);
     });
-    return [el('p', 'ca-intro', tr('주장을 고르세요. 같은 클럽·나라를 모으면 팀컬러가 켜집니다.', 'Choose your captain. Collect his club or country for a team colour.')), list];
+    return [el('p', 'ca-intro', tr(`주장을 고르세요. 완장을 차면 능력치 +${CAPTAIN}`, `Choose your captain. The armband gives +${CAPTAIN}.`)), list];
   }
 
   // ---------------------------------------------------------------------------
@@ -356,7 +370,7 @@ export class RunScreen extends Screen {
         const less = tiredBy(condition);
         b.append(
           portraitImg(cardOf(p)?.club ?? run.team, p), name,
-          el('span', 'rn-role', `${RoleLabels[p.role]} ${overall(p)}${level > 0 ? ` +${level}` : ''}`),
+          el('span', 'rn-role', `${RoleLabels[p.role]} ${overall(withArmband(run, p))}${level > 0 ? ` +${level}` : ''}`),
           bar,
           el('small', less > 0 ? 'low' : '', choice?.note ?? (condition < Condition.spent ? tr('탈진', 'Spent') : less > 0 ? `${condition}% · -${less}` : `${condition}%`)),
         );
@@ -438,6 +452,7 @@ export class RunScreen extends Screen {
     tactics.append(
       new TacticsBoard({
         team: run.team,
+        captain: run.captain,
         shirtOf: (p) => cardOf(p)?.club ?? run.team,
         foe: this.foe === null ? null : opponentTeam(opponentAt(run, this.foe), this.plan),
         phase,

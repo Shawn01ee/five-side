@@ -4403,6 +4403,48 @@ details.howto summary {
 
 
 
+/* Your five, one of whom is about to be captain. */
+.rn-five {
+  gap: 12px 10px;
+}
+
+.rn-five .rn-card {
+  position: relative;
+}
+
+.rn-five.chosen .rn-card:not(.crowned) {
+  opacity: 0.35;
+}
+
+.rn-card.crowned:disabled {
+  filter: none;
+}
+
+.rn-card.crowned .fc {
+  border-color: var(--ball);
+}
+
+.rn-card.crowned .fc-rank b {
+  color: var(--ball);
+  animation: rn-hit 0.4s 0.12s steps(6) both;
+}
+
+/* The armband lands like a stamp. */
+.rn-armband {
+  position: absolute;
+  top: -14px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  font: 700 34px/1 var(--hangul);
+  color: var(--ink);
+  background: var(--ball);
+  border: 4px solid var(--ink);
+  animation: rn-stamp 0.24s steps(4) both;
+}
+
 @keyframes rn-deal {
   from {
     opacity: 0;
@@ -6079,6 +6121,18 @@ details.howto summary {
 
   .rn-draw .btn {
     flex: 1 1 auto;
+  }
+}
+
+/* All five side by side on a phone on its side. */
+@media (max-height: 480px) and (min-width: 780px) {
+  .rn-five {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .rn-five .fc {
+    zoom: 0.7;
   }
 }
 
