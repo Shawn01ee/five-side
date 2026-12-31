@@ -19,6 +19,9 @@ const MIX = {
   busy: 26,
 } as const;
 
+/** How the recording of the ball is laid out: this many hits of a kind, each this long (s). */
+const HITS = { each: 5, length: 0.2 } as const;
+
 /** Sounds the crowd makes way for, and by how much. */
 const PIERCING: Partial<Record<SoundCue['kind'], number>> = { shot: 0.45, post: 0.4, whistle: 0.6, block: 0.7 };
 const MINOR: ReadonlySet<SoundCue['kind']> = new Set<SoundCue['kind']>(['step', 'cut', 'touch', 'move']);
@@ -32,11 +35,11 @@ interface Voice {
 }
 
 /**
- * Turns sound cues into sound. Everything is synthesised with the Web Audio API or rendered
- * by `CrowdClips`: no recordings, so there is nothing to license.
+ * Turns sound cues into sound. The ball is a recording of a real one (`samples/`, public domain);
+ * everything else is synthesised with the Web Audio API or rendered by `CrowdClips`.
  *
- * A ball strike has three parts: a low thump, the hollow knock of the ball around 300 Hz
- * (the part a phone speaker can actually play), and the slap of the boot. Works on a live
+ * Until the recording is there, or without it, a ball strike is a falling sine, the thump, with a
+ * little of the slap of the boot. Works on a live
  * or an offline context, so the balance can be measured.
  */
 export class SoundEngine {
@@ -57,6 +60,8 @@ export class SoundEngine {
   readonly noise: AudioBuffer;
   private readonly clips = new Map<ClipId, AudioBuffer>();
   private readonly lastClip = new Map<ClipId, number>();
+  private ball: AudioBuffer | null = null;
+  private lastHit = 0;
   private sounding = 0;
   private whistleFree = 0;
   private sceneAt = -1;
@@ -123,6 +128,11 @@ export class SoundEngine {
     src.start();
   }
 
+  /** The recorded ball: `HITS.each` kicks, then as many bounces, all equally long. */
+  addBall(buffer: AudioBuffer): void {
+    this.ball = buffer;
+  }
+
   setVolume(volume: number): void {
     this.master.gain.setTargetAtTime(volume, this.ctx.currentTime, 0.05);
   }
@@ -159,72 +169,61 @@ export class SoundEngine {
     if (duck !== undefined && k > 0.5) this.duck(t, duck);
     /** A place for this sound: `gain` overall, `echo` its share of the court's echo. */
     const voice = (echo: number, gain = 1): Voice => ({ out: this.place(gain * loud, pan, echo), t, p });
+    /** The ball's own place: no echo, the same every time but for slow motion, and as loud as without a place (the panner takes 3 dB). */
+    const plain = (): Voice => ({ out: this.place(Math.SQRT2 / MIX.effects, pan, 0), t, p: rate });
 
     switch (cue.kind) {
+      // The ball: a recorded hit, lower and duller the softer it is struck. Dry, and close.
       case 'shot': {
-        const v = voice(0.16 + 0.2 * k);
-        this.thump(v, 165, 52, 0.15, 0.36 + 0.28 * k);
-        this.knock(v, 560, 320, 0.09, 0.6 + 0.5 * k);
-        this.slap(v, 1250, 0.06, 0.8 + 1.3 * k, 0.8);
-        this.slap(v, 3800, 0.012, 0.3 + 0.7 * k, 0.6);
-        // The one everybody hears: a real thunderbolt cracks, and the air follows it.
-        if (k > 0.62) {
-          this.slap(v, 850, 0.13, 2.6 * (k - 0.45), 0.7);
-          this.sweep({ ...v, t: t + 0.04 }, 700, 2400, 0.34, 0.24 * k);
-        }
+        const v = plain();
+        if (this.hit(v, 'kick', 0.5 + 0.62 * k, 1.04 - 0.1 * k, 5000 + 9000 * k)) break;
+        this.thump(v, 150, 45, 0.16, 0.55 + 0.45 * k);
+        this.slap(v, 1400, 0.035, 0.35 + 0.4 * k);
         break;
       }
       case 'pass': {
-        const v = voice(0.1);
-        this.thump(v, 190, 85, 0.08, 0.16 + 0.14 * k);
-        this.knock(v, 500, 330, 0.06, 0.34 + 0.36 * k);
-        this.slap(v, 1500, 0.03, 0.5 + 0.6 * k, 0.9);
+        const v = plain();
+        if (this.hit(v, 'kick', 0.2 + 0.28 * k, 1.2 - 0.08 * k, 1700 + 1900 * k)) break;
+        this.thump(v, 200, 80, 0.09, 0.25 + 0.25 * k);
+        this.slap(v, 1800, 0.02, 0.15 + 0.15 * k);
         break;
       }
       case 'lob': {
-        const v = voice(0.14);
-        this.thump(v, 170, 65, 0.11, 0.24 + 0.16 * k);
-        this.knock(v, 470, 300, 0.08, 0.42 + 0.34 * k);
-        this.slap(v, 1050, 0.045, 0.75, 0.8);
-        this.sweep({ ...v, t: t + 0.03 }, 500, 1500, 0.32, 0.1 + 0.08 * k);
+        const v = plain();
+        if (this.hit(v, 'kick', 0.42 + 0.34 * k, 1.02, 2600 + 2400 * k)) break;
+        this.thump(v, 170, 60, 0.12, 0.35 + 0.3 * k);
+        this.slap(v, 1200, 0.03, 0.2);
         break;
       }
       case 'throw':
-        this.slap(voice(0.08), 900, 0.07, 0.6 + 0.4 * k, 0.8);
+        this.slap(plain(), 900, 0.05, 0.2 + 0.1 * k);
         break;
       case 'head': {
-        // Bone, not leather: higher, shorter and without the slap.
-        const v = voice(0.12);
-        this.thump(v, 230, 120, 0.06, 0.26 + 0.14 * k);
-        this.knock(v, 560, 390, 0.045, 0.42 + 0.3 * k);
-        this.slap(v, 700, 0.022, 0.26);
+        const v = plain();
+        if (!this.hit(v, 'bounce', 0.26 + 0.24 * k, 1.12, 1500)) this.thump(v, 230, 120, 0.07, 0.22 + 0.18 * k);
         break;
       }
       case 'touch': {
-        const v = voice(0.04);
-        this.knock(v, 460, 340, 0.036, 0.16 + 0.12 * k);
-        this.slap(v, 1700, 0.016, 0.22 + 0.16 * k);
+        // A dribble: the same leather, stroked. Short, so that quick feet stay apart.
+        const v = plain();
+        if (!this.hit(v, 'bounce', 0.09 + 0.1 * k, 1.3 + 0.12 * k, 1500, 0.07)) this.thump(v, 260, 140, 0.05, 0.08 + 0.06 * k);
         break;
       }
       case 'trap': {
-        const v = voice(0.07);
-        this.thump(v, 180, 95, 0.07, 0.12 + 0.18 * k);
-        this.knock(v, 410, 290, 0.055, 0.24 + 0.36 * k);
-        this.slap(v, 850, 0.045, 0.34 + 0.6 * k);
+        const v = plain();
+        if (!this.hit(v, 'kick', 0.09 + 0.16 * k, 1.12, 1100, 0.1)) this.thump(v, 190, 90, 0.07, 0.1 + 0.14 * k);
         break;
       }
       case 'block': {
-        const v = voice(0.12);
-        this.thump(v, 140, 70, 0.1, 0.3 + 0.24 * k);
-        this.knock(v, 380, 240, 0.08, 0.44 + 0.36 * k);
-        this.slap(v, 620, 0.08, 0.9 + 0.9 * k, 0.8);
+        const v = plain();
+        if (this.hit(v, 'kick', 0.32 + 0.3 * k, 0.94, 1600)) break;
+        this.thump(v, 140, 65, 0.1, 0.28 + 0.24 * k);
+        this.slap(v, 620, 0.05, 0.2);
         break;
       }
       case 'bounce': {
-        const v = voice(0.08);
-        this.thump(v, 125, 75, 0.07, 0.05 + 0.14 * k);
-        this.knock(v, 390, 280, 0.06, 0.1 + 0.44 * k);
-        this.slap(v, 1100, 0.022, 0.1 + 0.4 * k);
+        const v = plain();
+        if (!this.hit(v, 'bounce', 0.07 + 0.36 * k, 1, 2200 + 3000 * k)) this.thump(v, 120, 70, 0.08, 0.08 + 0.25 * k);
         break;
       }
       case 'post': {
@@ -247,26 +246,20 @@ export class SoundEngine {
         break;
       }
       case 'catch': {
-        const v = voice(0.12);
-        this.thump(v, 135, 72, 0.09, 0.26 + 0.16 * k);
-        this.knock(v, 360, 240, 0.06, 0.3 + 0.24 * k);
-        this.slap(v, 760, 0.075, 1 + 0.9 * k, 0.8);
+        const v = plain();
+        this.thump(v, 110, 60, 0.1, 0.35 + 0.2 * k);
+        this.slap(v, 600, 0.06, 0.25);
         break;
       }
       case 'parry': {
-        const v = voice(0.15);
-        this.slap(v, 1550, 0.06, 1 + 1 * k, 0.8);
-        this.knock(v, 390, 225, 0.06, 0.34 + 0.3 * k);
-        this.thump(v, 165, 82, 0.07, 0.22);
+        const v = plain();
+        this.slap(v, 1600, 0.05, 0.35 + 0.2 * k);
+        this.thump(v, 160, 80, 0.07, 0.25);
         break;
       }
-      case 'tackle': {
-        const v = voice(0.08);
-        this.slap(v, 520, 0.1, 0.8 + 0.6 * k, 0.7);
-        this.knock(v, 240, 160, 0.05, 0.2 + 0.1 * k);
-        this.sweep(v, 1300, 500, 0.18, 0.45 + 0.35 * k);
+      case 'tackle':
+        this.sweep(plain(), 500, 300, 0.16, 0.18 * k + 0.08);
         break;
-      }
       case 'slide':
         // Kit and skin over turf: a long scrape that catches as it goes.
         for (let i = 0; i < 5; i++) this.sweep({ out: this.place(1 - i * 0.16, pan, 0.05), t: t + i * 0.075, p }, 1500 - i * 150, 700, 0.13, 0.75 * k);
@@ -397,6 +390,30 @@ export class SoundEngine {
     src.connect(g).connect(this.crowdFilter);
     this.count(src);
     src.start(t);
+  }
+
+  /**
+   * One of the recorded hits, never the same twice running, at a pitch and with everything above `dull` (Hz)
+   * taken off. `length`: faded out by then. False while there is no recording.
+   */
+  private hit(v: Voice, kind: 'kick' | 'bounce', gain: number, pitch: number, dull: number, length: number = HITS.length): boolean {
+    if (!this.ball) return false;
+    this.lastHit = (this.lastHit + 1 + Math.floor(this.random() * (HITS.each - 1))) % HITS.each;
+    const rate = v.p * pitch * (1 + (this.random() - 0.5) * 0.06);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.ball;
+    src.playbackRate.value = rate;
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = Math.min(dull, this.ctx.sampleRate * 0.45);
+    f.Q.value = 0.5;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(gain, v.t);
+    if (length < HITS.length) g.gain.setTargetAtTime(0, v.t + length * 0.4, length * 0.2);
+    src.connect(f).connect(g).connect(v.out);
+    this.count(src);
+    src.start(v.t, (this.lastHit + (kind === 'kick' ? 0 : HITS.each)) * HITS.length, HITS.length);
+    return true;
   }
 
   private count(node: AudioScheduledSourceNode): void {

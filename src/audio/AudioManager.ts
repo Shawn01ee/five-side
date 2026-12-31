@@ -1,4 +1,5 @@
 import type { CrowdScene } from './CrowdMood';
+import ballUrl from './samples/ball.wav?url';
 import { CLIP_ORDER, renderClip, type ClipId } from './CrowdClips';
 import type { StereoClip } from './Dsp';
 import { MusicPlayer } from './Music';
@@ -154,12 +155,23 @@ export class AudioManager implements IGameAudio {
     this.engine = engine;
     this.applyVolume();
     engine.setRain(this.rainLevel);
+    void this.fetchBall(ctx, engine);
     this.gatherCrowd(engine);
 
     // Start the selected music level once the first input has unlocked audio.
     this.music = new MusicPlayer(ctx, engine.music, engine.noise);
     this.music.setLevel(this.musicLevel);
     if (this.musicLevel > 0.001) this.music.start();
+  }
+
+  /** The recorded ball. Without it (offline, an old browser) the engine makes its own. */
+  private async fetchBall(ctx: AudioContext, engine: SoundEngine): Promise<void> {
+    try {
+      const file = await fetch(ballUrl);
+      if (file.ok) engine.addBall(await ctx.decodeAudioData(await file.arrayBuffer()));
+    } catch {
+      // The synthesised ball stays.
+    }
   }
 
   /** Renders the crowd's voices a few at a time while the menus are up; each clip is used as soon as it is ready. */
