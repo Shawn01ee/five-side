@@ -33,8 +33,8 @@ export interface FootPlace {
 
 /** Sizes of a 1.8 m player: hip joint from the middle, ankle behind the ball of the foot, heel behind it. */
 const HIP = 0.11;
-const INSTEP = 0.075;
-const HEEL = 0.15;
+export const INSTEP = 0.075;
+export const HEEL = 0.15;
 
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -108,8 +108,8 @@ export const placeFoot = (p: Pose, i: 0 | 1, place: FootPlace, height: number, d
  * A leg never snaps straight: over its last few centimetres it gives less and less. (At full
  * stretch the smallest move of the foot would swing the knee a long way.)
  */
-const SOFT = 0.965;
-const FULL = 0.992;
+const SOFT = 0.98;
+const FULL = 0.997;
 const straighten = (length: number, whole: number): number => {
   const from = SOFT * whole;
   const room = (FULL - SOFT) * whole;

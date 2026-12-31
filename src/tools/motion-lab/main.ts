@@ -146,7 +146,8 @@ if (film) {
     const s = f.players[rec.subjectId]!;
     ball.update(rec.frames[at - 1]!, f, 1);
     target.set(s.x, 0.85, s.z);
-    if (params.has('front')) camera.position.set(s.x + 5.4, 1.7, s.z + 1.6);
+    if (params.has('above')) camera.position.set(s.x - 1.5, 5.2, s.z + 6.2);
+    else if (params.has('front')) camera.position.set(s.x + 5.4, 1.7, s.z + 1.6);
     else camera.position.set(s.x + 0.9, 1.6, s.z + 5);
     camera.lookAt(target);
     sun.position.set(s.x - 3, 8, s.z + 4);
