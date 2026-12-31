@@ -1,5 +1,5 @@
 import { clamp } from '../../domain/math/Vec';
-import { STANCE_SPREAD, STANDING_HIP, type Pose } from './Pose';
+import { BUILD, STANCE_SPREAD, STANDING_HIP, type Pose } from './Pose';
 
 /**
  * Sagittal two-bone IK: thigh and knee angles (rig convention: positive thigh swings the
@@ -32,7 +32,7 @@ export interface FootPlace {
 }
 
 /** Sizes of a 1.8 m player: hip joint from the middle, ankle behind the ball of the foot, heel behind it. */
-const HIP = 0.11;
+const HIP = BUILD.hip;
 export const INSTEP = 0.075;
 export const HEEL = 0.15;
 

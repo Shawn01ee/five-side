@@ -33,9 +33,11 @@ interface Foot extends FootPlace {
   cycle: number;
   /** Where this step should land, if not simply under the run (body frame). */
   aim: { readonly f: number; readonly s: number } | null;
+  /** How much of the last step was spent on the ball (0–1): it lands where the ball took it. */
+  busy: number;
 }
 
-const newFoot = (): Foot => ({ planted: false, x: 0, z: 0, f: 0, s: 0, h: 0, heel: 0, from: { f: 0, s: 0, h: 0, heel: 0 }, start: 0, through: 1, cycle: 0, aim: null });
+const newFoot = (): Foot => ({ planted: false, x: 0, z: 0, f: 0, s: 0, h: 0, heel: 0, from: { f: 0, s: 0, h: 0, heel: 0 }, start: 0, through: 1, cycle: 0, aim: null, busy: 0 });
 
 /** In a leg's cycle the foot comes down here, walking and running (the left foot's cycle is the gait itself, the right one's half a turn on). */
 const DOWN = { walk: 0.28, run: 0.37 } as const;
@@ -43,7 +45,7 @@ const DOWN = { walk: 0.28, run: 0.37 } as const;
 export const STANDS_BELOW = 0.35;
 
 /** Share of the cycle a foot is on the ground: more than half is walking, less is running (both feet off in between). */
-const ON_GROUND = new Curve([[0.3, 0.64], [1.3, 0.6], [2.2, 0.48], [3.2, 0.38], [4.5, 0.35], [6, 0.33], [7.5, 0.31]]);
+const ON_GROUND = new Curve([[0.3, 0.64], [1.3, 0.6], [2.2, 0.47], [3.2, 0.35], [4.5, 0.32], [6, 0.3], [7.5, 0.28]]);
 /** How high the ball of the foot comes in the middle of a step to the side or backwards (m). */
 const CLEARANCE = new Curve([[0.3, 0.05], [1.3, 0.08], [2.4, 0.16], [3.6, 0.27], [5, 0.36], [7.2, 0.45]]);
 
@@ -56,25 +58,36 @@ const WALK_HEEL = new Curve([[0, 0.62], [0.25, 0.66], [0.6, 0.05], [0.85, -0.22]
 const RUN_ROLL = new Curve([[0, -0.08], [0.18, 0], [0.5, 0.04], [0.8, 0.42], [1, 0.8]]);
 const WALK_ROLL = new Curve([[0, -0.2], [0.16, 0], [0.6, 0.02], [0.85, 0.32], [1, 0.62]]);
 
-/** Side of the body's middle a foot belongs on (1.8 m player): standing, down in a ready stance, at a sprint. */
-const WIDTH = { stand: 0.125, low: 0.2, sprint: 0.09 } as const;
+/** Side of the body's middle a foot belongs on (1.8 m player): standing with his legs apart, down in a ready stance, walking, at a sprint. */
+const WIDTH = { stand: 0.165, low: 0.23, walk: 0.1, sprint: 0.075 } as const;
 
-/** How far a runner's thighs swing out either way (rad), by the length of his stride (m). */
-const OPEN = new Curve([[1.6, 0.42], [2, 0.58], [2.7, 0.8]]);
-/** How far his knee folds behind him (rad), by the same. */
-const FOLD = new Curve([[1.6, 0.85], [2, 1.1], [2.7, 1.5]]);
+/** The leg in the air from push-off (0) to landing (1): the thigh from the vertical (+ = forward) and the bend of the knee (rad). */
+interface Flight {
+  readonly thigh: Curve;
+  readonly knee: Curve;
+  /** Toes pulled up toward the shin (+), or pointed. */
+  readonly toes: Curve;
+}
 
 /**
- * The leg of a man running forward, over its cycle (0.25 = furthest forward). It opens like a pair of
- * scissors: straight out in front, straight all the way back under him, and only then folded, behind
- * him, on its way forward again. Never knees up to the chest: that is marching.
+ * Drawn after sprinters, and a little larger than life: the players are small on the screen. The back
+ * leg pushes until it is long and kicks out behind him, the heel whips up to the seat, and the knee
+ * drives up as the other leg pushes off. In the air the shin swings out, so that for a moment both
+ * legs are stretched, one ahead and one behind. Then the foot is pulled back under him to land.
  */
-const LEG = {
-  /** The knee is folded most here. */
-  foldAt: { walk: 0.95, run: 0.9 },
-  /** A walker folds it this much; it is never quite straight (rad). */
-  fold: 0.8, straight: 0.1,
-} as const;
+const SPRINT: Flight = {
+  thigh: new Curve([[0, -0.44], [0.11, -0.62], [0.22, -0.52], [0.33, -0.12], [0.46, 0.42], [0.6, 0.9], [0.71, 1.1], [0.82, 0.98], [0.91, 0.72], [1, 0.42]]),
+  knee: new Curve([[0, 0.2], [0.11, 0.72], [0.22, 1.35], [0.33, 1.85], [0.44, 2.05], [0.58, 1.8], [0.69, 1.3], [0.8, 0.5], [0.89, 0.2], [1, 0.27]]),
+  toes: new Curve([[0, -0.5], [0.25, -0.35], [0.5, 0.15], [0.8, 0.25], [1, 0.05]]),
+};
+/** The same, easier: a lower heel and a lower knee. */
+const JOG: Flight = {
+  thigh: new Curve([[0, -0.36], [0.12, -0.48], [0.24, -0.38], [0.35, -0.08], [0.47, 0.26], [0.6, 0.54], [0.71, 0.68], [0.82, 0.62], [0.92, 0.46], [1, 0.34]]),
+  knee: new Curve([[0, 0.2], [0.12, 0.65], [0.24, 1.1], [0.35, 1.42], [0.46, 1.5], [0.6, 1.2], [0.71, 0.8], [0.82, 0.38], [0.91, 0.22], [1, 0.25]]),
+  toes: new Curve([[0, -0.45], [0.25, -0.25], [0.5, 0.1], [0.8, 0.15], [1, 0.05]]),
+};
+/** A walker's leg swings like a pendulum: it is folded most at this point of its cycle, and by this much. */
+const WALK = { foldAt: 0.95, fold: 0.8, straight: 0.1 } as const;
 
 const side = (i: number): -1 | 1 => (i === 0 ? -1 : 1);
 const hermite = (a: number, b: number, ma: number, mb: number, u: number): number => {
@@ -103,6 +116,8 @@ export class Footwork {
   /** This frame: the share of the cycle on the ground, 0 (walk) to 1 (run), and the way he goes (body frame). */
   private ground = 0.6;
   private running = 0;
+  /** How much of the sprinter's leg there is in his stride: some at a jog, all of it at a sprint. */
+  private fast = 0;
   /** Where in a leg's cycle its foot comes down, and how much this is plain running ahead (1) and not sideways or back. */
   private down: number = DOWN.walk;
   private onward = 1;
@@ -132,6 +147,11 @@ export class Footwork {
   /** The hips' turn toward the run, without the swing of the stride. */
   get turned(): number {
     return this.yaw;
+  }
+
+  /** 0 at a walk, some of it at a jog, 1 at a sprint. */
+  get speeding(): number {
+    return this.fast * this.running;
   }
 
   get standing(): boolean {
@@ -184,6 +204,14 @@ export class Footwork {
     else this.stride(at, speed);
   }
 
+  /** The foot on its way through meets the ball: like `bend`, but a foot that is down stays down. */
+  touch(i: 0 | 1, f: number, s: number, h: number, heel: number, weight: number): void {
+    const foot = this.feet[i];
+    if (foot.planted) return;
+    this.bend(i, f, s, h, heel, weight);
+    foot.busy = weight;
+  }
+
   /** Bends a step toward a point (the ball), `weight` of the way: the foot is off to it and goes on from there. */
   bend(i: 0 | 1, f: number, s: number, h: number, heel: number, weight: number): void {
     const foot = this.feet[i];
@@ -200,12 +228,12 @@ export class Footwork {
     const moving = this.stands ? 0 : 1;
     p.yaw = this.yaw + moving * this.swingOfHips;
     // The hip of the swinging leg drops a little.
-    p.roll += moving * 0.025 * Math.cos((this.gait - this.down - this.ground / 2) * 2 * Math.PI);
+    p.roll += moving * 0.012 * Math.cos((this.gait - this.down - this.ground / 2) * 2 * Math.PI);
   }
 
   /** How far the stride alone turns the hips now (+ = to the right: the left leg is forward). */
   get swingOfHips(): number {
-    return lerp(0.06, 0.09, this.running) * Math.sin(this.gait * 2 * Math.PI);
+    return lerp(0.04, lerp(0.06, 0.09, this.fast), this.running) * Math.sin(this.gait * 2 * Math.PI);
   }
 
   /**
@@ -214,9 +242,10 @@ export class Footwork {
    */
   legs(p: Pose, drop: number, free: 0 | 1 | null, dt: number): void {
     const k = this.scale;
-    // Tall over his standing leg, and down a little as the legs open.
-    const beat = this.stands ? 1 : 0.5 + 0.5 * Math.cos((this.gait - this.down - this.ground / 2) * 4 * Math.PI);
-    let height = this.dims.hipHeight - ((this.stands ? Math.min(0.012, 0.004 + 0.2 * drop) : 0.012) + drop + lerp(0.022, 0.066, this.running) * (1 - beat)) * k;
+    // A walker is tall over his standing leg. A runner gives a little there, and springs up off it.
+    const beat = 0.5 + 0.5 * Math.cos((this.gait - this.down - this.ground / 2) * 4 * Math.PI);
+    const down = this.stands ? Math.min(0.012, 0.004 + 0.2 * drop) : lerp(0.012 + 0.022 * (1 - beat), lerp(0.012, 0.006, this.fast) + lerp(0.03, 0.04, this.fast) * beat, this.running);
+    let height = this.dims.hipHeight - (down + drop) * k;
     // Never higher than the legs on the ground can reach, up on the toes if it takes that.
     const longest = (this.dims.thigh + this.dims.shin) * LEG_REACH;
     for (const i of [0, 1] as const) {
@@ -283,10 +312,11 @@ export class Footwork {
     else if (Math.abs(off) < 1.66) this.backwards = false;
     const along = this.backwards ? wrapAngle(off + Math.PI) : off;
     const want = clamp(along * 0.78, -0.9, 0.9) * smoothstep(0.5, 1.6, speed);
-    this.yaw += (want - this.yaw) * (1 - Math.exp(-dt * 11));
+    this.yaw += (want - this.yaw) * (1 - Math.exp(-dt * 18));
 
     const across = this.backwards ? 1 : smoothstep(0.5, 1.3, Math.abs(off));
     this.running = smoothstep(1.7, 3.4, speed) * (1 - 0.45 * across);
+    this.fast = smoothstep(2.4, 5.8, speed);
     this.onward = this.backwards ? 0 : 1 - smoothstep(0.35, 0.9, Math.abs(off - this.yaw));
     this.down = lerp(DOWN.walk, DOWN.run, this.running);
     this.ground = Math.min(0.64, ON_GROUND.at(speed) + 0.1 * across);
@@ -297,9 +327,14 @@ export class Footwork {
     if (this.stood) {
       // Off from a stand: the foot that is behind goes first.
       const along = (foot: Foot): number => foot.f * this.way.f + foot.s * this.way.s;
+      const up = this.feet.findIndex((foot) => !foot.planted);
       const first = along(this.feet[0]) < along(this.feet[1]) ? 0 : 0.5;
-      this.gait = (this.down + this.ground - 0.02 + first) % 1;
-      this.feet.forEach((foot, i) => (foot.cycle = this.cycleOf(i)));
+      // One that is in the air already goes on through; it is not on the ground just because its turn would be.
+      this.gait = up >= 0 ? (this.down + (1 + this.ground) / 2 + (up === 0 ? 0 : 0.5)) % 1 : (this.down + this.ground - 0.02 + first) % 1;
+      this.feet.forEach((foot, i) => {
+        foot.cycle = this.cycleOf(i);
+        if (!foot.planted) this.leave(foot, foot.cycle);
+      });
       this.stood = false;
     }
     this.gait = (this.gait + at.distance / this.reach) % 1;
@@ -314,11 +349,13 @@ export class Footwork {
       const round = u < foot.cycle - 0.3;
       foot.cycle = u;
       const base = this.base(i, at);
-      const ahead = travel * lerp(0.47, 0.45, running);
+      const ahead = travel * lerp(0.47, 0.43, running);
       const end = foot.aim ?? { f: base.f + way.f * ahead, s: base.s + way.s * ahead };
       if (!foot.planted && round) {
-        foot.f = end.f;
-        foot.s = end.s;
+        // From the ball it comes down where it is, and not back where the step was due.
+        foot.f = lerp(end.f, foot.f, foot.busy);
+        foot.s = lerp(end.s, foot.s, foot.busy);
+        foot.busy = 0;
         foot.aim = null;
         this.plant(foot, at);
       }
@@ -340,8 +377,9 @@ export class Footwork {
       let heel = lerp(foot.from.heel, lerp(WALK_HEEL.at(t), RUN_HEEL.at(t), running) * (this.backwards ? 0.5 : 1), smoothstep(0, 0.2, t));
       if (this.onward > 0) {
         // The drawn leg, from wherever the foot left the ground to wherever it is due.
-        const now = this.swing(u, ahead, base, this.drawn);
-        const was = this.swing(foot.start, ahead, base, this.drawnFrom);
+        const off = Math.min(foot.start, ground);
+        const now = this.swing(u, clamp((u - off) / (1 - off), 0, 1), ahead, base, this.drawn);
+        const was = this.swing(foot.start, clamp((foot.start - off) / (1 - off), 0, 1), ahead, base, this.drawnFrom);
         const left = 1 - smoothstep(0, 0.27, t);
         const due = smoothstep(foot.aim ? 0.35 : 0.78, 1, t);
         const w = this.onward;
@@ -357,23 +395,22 @@ export class Footwork {
     }
   }
 
-  /** Where the drawn leg has its foot at `u` of its cycle, if it is to land `ahead` of the hip. */
-  private swing(u: number, ahead: number, base: { readonly f: number; readonly s: number }, out: FootPlace): FootPlace {
+  /** Where the drawn leg has its foot at `u` of its cycle (`t`: of its time in the air), if it is to land `ahead` of the hip. */
+  private swing(u: number, t: number, ahead: number, base: { readonly f: number; readonly s: number }, out: FootPlace): FootPlace {
     const { thigh, shin } = this.dims;
+    const { running, fast } = this;
+    const k = this.scale;
     const turn = (u + this.down) * 2 * Math.PI;
-    const whole = thigh + shin;
-    // Far enough to pass its landing on the way back from its furthest point, and a runner opens up more than that.
-    const landing = Math.asin(clamp((ahead - 0.06 * this.scale) / whole, 0, 0.6)) / Math.max(0.5, Math.sin(this.down * 2 * Math.PI));
-    const reach = lerp(landing, Math.max(landing, OPEN.at(this.reach / this.scale)), this.running);
-    const a = reach * Math.sin(turn);
-    const fold = lerp(LEG.fold, FOLD.at(this.reach / this.scale), this.running) * Math.max(0, Math.cos(turn - lerp(LEG.foldAt.walk, LEG.foldAt.run, this.running) * 2 * Math.PI));
-    const b = a - LEG.straight - fold;
-    const d = thigh * Math.sin(a) + shin * Math.sin(b);
+    // Walking, the thigh passes its landing on the way back from its furthest point.
+    const reach = Math.asin(clamp((ahead - 0.06 * k) / (thigh + shin), 0, 0.6)) / Math.max(0.5, Math.sin(this.down * 2 * Math.PI));
+    const walk = reach * Math.sin(turn);
+    const bend = WALK.straight + WALK.fold * Math.max(0, Math.cos(turn - WALK.foldAt * 2 * Math.PI));
+    const a = lerp(walk, lerp(JOG.thigh.at(t), SPRINT.thigh.at(t), fast), running);
+    const b = a - lerp(bend, lerp(JOG.knee.at(t), SPRINT.knee.at(t), fast), running);
     const hips = this.hips > 0 ? this.hips : this.dims.hipHeight;
     // The foot goes with the shin; its ball is ahead of the ankle and below it.
-    const heel = clamp(-b, -0.35, 1.9);
-    const k = this.scale;
-    const along = d + (INSTEP * Math.cos(heel) - 0.07 * Math.sin(heel)) * k;
+    const heel = clamp(-b - running * lerp(JOG.toes.at(t), SPRINT.toes.at(t), fast), -0.35, 2.2);
+    const along = thigh * Math.sin(a) + shin * Math.sin(b) + (INSTEP * Math.cos(heel) - 0.07 * Math.sin(heel)) * k;
     out.f = base.f + this.way.f * along;
     out.s = base.s + this.way.s * along;
     out.h = hips - thigh * Math.cos(a) - shin * Math.cos(b) - (0.07 * Math.cos(heel) + INSTEP * Math.sin(heel) + (heel < 0 ? -HEEL * Math.sin(heel) : 0)) * k;
@@ -413,7 +450,7 @@ export class Footwork {
 
   /** The point under the body a foot belongs to. */
   private base(i: 0 | 1, at: FootworkInput): { f: number; s: number } {
-    const width = (this.stands ? lerp(WIDTH.stand, WIDTH.low, at.low) : lerp(lerp(WIDTH.stand, WIDTH.low, at.low), WIDTH.sprint, this.running * (1 - Math.abs(this.way.s)))) * this.scale * side(i);
+    const width = (this.stands ? lerp(WIDTH.stand, WIDTH.low, at.low) : lerp(lerp(WIDTH.walk, WIDTH.low, at.low), WIDTH.sprint, this.running * (1 - Math.abs(this.way.s)))) * this.scale * side(i);
     // Standing he has his ankles under him, and one foot a little in front.
     const stagger = this.stands ? (0.065 + 0.045 * -side(i)) * this.scale : 0;
     const c = Math.cos(this.yaw);

@@ -4,11 +4,12 @@ import { runStride, strideLength } from '../src/domain/models/Gait';
 import { createMatchSnapshot, type MatchSnapshotState } from '../src/domain/models/MatchSnapshot';
 import { Curve } from '../src/rendering/motion/Curve';
 import { footOf, placeFoot, type FootPlace } from '../src/rendering/motion/LegIK';
-import { Clip, zeroPose } from '../src/rendering/motion/Pose';
+import { BUILD, Clip, STANDING_HIP, zeroPose } from '../src/rendering/motion/Pose';
 import { RigMaterialCache } from '../src/rendering/views/PlayerRig';
 import { PlayerView } from '../src/rendering/views/PlayerView';
+import { SCENARIOS } from '../src/tools/motion-lab/Scenarios';
 
-const DIMS = { thigh: 0.44, shin: 0.42, foot: 0.07, hipHeight: 0.93 };
+const DIMS = { thigh: BUILD.thigh, shin: BUILD.shin, foot: BUILD.foot, hipHeight: STANDING_HIP };
 const LOOK = { height: 1.8, skin: 1, hair: 1, hairStyle: 0, jersey: 1, sleeve: 1, shorts: 1, socks: 1, boots: 1, longSleeves: false, numberTexture: null };
 const FRAME = 1 / 60;
 
@@ -148,6 +149,25 @@ describe('Feet on the turf', () => {
     const tall = view.rig.dims.hipHeight;
     expect(Math.min(...hips.slice(60)) / tall).toBeGreaterThan(0.88);
     expect(Math.max(...hips.slice(60)) / tall).toBeGreaterThan(0.96);
+  });
+
+  it('dribbling, a foot that has touched the ball comes down again: he never hangs in the air', () => {
+    // It used to go on swinging after the touch, and both feet were up for a whole step.
+    for (const id of ['dribble', 'sprint', 'jog']) {
+      const rec = SCENARIOS.find((s) => s.id === id)!.record();
+      const view = new PlayerView(rec.subjectId, LOOK, new RigMaterialCache(), 1);
+      let up = 0;
+      let longest = 0;
+      for (let n = 0; n + 1 < rec.frames.length; n++) {
+        const to = rec.frames[n + 1]!;
+        view.update(rec.frames[n]!, to, 1, 1 / 120, to.ball);
+        view.rig.root.updateMatrixWorld(true);
+        const low = Math.min(...view.rig.toes.map((g) => g.getWorldPosition(new Vector3()).y));
+        up = low > 0.03 && to.players[rec.subjectId]!.speed > 2 ? up + 1 : 0;
+        longest = Math.max(longest, up / 120);
+      }
+      expect(longest, id).toBeLessThan(0.13);
+    }
   });
 
   it('runs backwards on its toes without turning round, and shuffles without the legs running ahead', () => {

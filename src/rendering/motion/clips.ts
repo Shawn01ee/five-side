@@ -8,14 +8,15 @@ import { Clip } from './Pose';
  */
 
 /**
- * Arms of a runner over one gait cycle: left arm, which goes forward with the right leg (0.75). They
- * swing from the shoulder, past the hips, with the hands low: held up at the chest they look timid.
+ * Arms of a runner over one gait cycle: left arm, which goes forward with the right leg (0.75). Bent
+ * at a right angle, driven back from the shoulder: the elbow high behind him, the hand from the hip
+ * pocket to the chest and no further.
  */
 export const RunArms = {
-  swing: new Curve([[0.25, -0.95], [0.75, 0.4]], true),
-  elbow: new Curve([[0.25, 1.2], [0.75, 1.1]], true),
-  raise: new Curve([[0.25, 0.16], [0.75, 0.1]], true),
-  reach: new Curve([[0.25, 0], [0.75, -0.1]], true),
+  swing: new Curve([[0.25, -1.05], [0.75, 0.36]], true),
+  elbow: new Curve([[0.25, 1.5], [0.75, 1.58]], true),
+  raise: new Curve([[0.25, 0.2], [0.75, 0.12]], true),
+  reach: new Curve([[0.25, 0.05], [0.75, -0.3]], true),
 } as const;
 
 /** The same for a walk: hanging, easy, from the shoulder. */

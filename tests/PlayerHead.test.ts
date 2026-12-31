@@ -1,4 +1,4 @@
-import { Mesh, Texture } from 'three';
+import { Box3, Mesh, Texture, type MeshLambertMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DefaultHomeTeam } from '../src/application/DefaultRosters';
 import { repairTeam } from '../src/domain/rules/RosterRules';
@@ -139,14 +139,16 @@ describe('back number', () => {
     const materials = new RigMaterialCache();
     for (const digits of [1, 2]) {
       const rig = new PlayerRig(look(digits), materials);
-      const plate = rig.chest.children.find((c) => c instanceof Mesh && Math.abs(c.rotation.y + Math.PI / 2) < 1e-9)!;
+      const plate = rig.chest.children.find((c): c is Mesh => c instanceof Mesh && Boolean((c.material as MeshLambertMaterial).map))!;
       expect(plate).toBeDefined();
-      // Square texels: width / height is the texture's aspect, and the patch sits on the back.
+      // Square texels: width / height is the texture's aspect. The patch follows the back, just outside the shirt.
       const { width, height } = shirtNumberSize(digits);
-      expect(plate.scale.x / plate.scale.y).toBeCloseTo(width / height, 6);
-      expect(plate.scale.y).toBeGreaterThan(0.18);
-      expect(plate.scale.x).toBeLessThan(0.34);
-      expect(plate.position.x).toBeLessThan(-0.11);
+      const box = new Box3().setFromObject(plate);
+      expect((box.max.z - box.min.z) / (box.max.y - box.min.y)).toBeCloseTo(width / height, 6);
+      expect(box.max.y - box.min.y).toBeGreaterThan(0.18);
+      expect(box.max.z - box.min.z).toBeLessThan(0.34);
+      expect(box.min.x).toBeLessThan(-0.105);
+      expect(box.max.x).toBeLessThan(0);
     }
     materials.dispose();
   });
