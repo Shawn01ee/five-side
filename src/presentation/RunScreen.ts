@@ -16,6 +16,7 @@ import { FORMATION, FormationPicker } from './FormationPicker';
 import { cardFace } from './PlayerCard';
 import { portraitImg } from './Portrait';
 import { btn, header, kit, Screen } from './Screens';
+import { TacticsBoard, type BoardMemory } from './TacticsBoard';
 
 export type RunSound = 'tick' | 'card' | 'coin' | 'lucky';
 
@@ -50,6 +51,8 @@ export class RunScreen extends Screen {
   private pending: number | null = null;
   private quitArmed = false;
   private shownCoins = 0;
+  /** The tactics board as it was last drawn. */
+  private board: BoardMemory | null = null;
 
   constructor(parent: HTMLElement, private readonly ctx: RunContext) {
     super(parent, 'fe rn-screen');
@@ -93,6 +96,7 @@ export class RunScreen extends Screen {
     this.spinning = false;
     this.foe = this.plan = this.moving = this.pending = null;
     this.quitArmed = false;
+    this.board = null;
   }
 
   /** On to the next step: from the top, with the cards dealt afresh. */
@@ -118,7 +122,10 @@ export class RunScreen extends Screen {
       : run.phase === 'shop' ? this.shop(run)
       : run.phase === 'route' ? this.route(run)
       : this.finish(run);
+    // The same screen drawn again keeps the keyboard where it was.
+    const focused = fresh ? -1 : [...this.body.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement);
     this.body.replaceChildren(...parts);
+    if (focused >= 0) this.body.querySelectorAll('button')[focused]?.focus({ preventScroll: true });
     this.root.classList.toggle('dealt', !fresh);
     this.root.scrollTop = fresh ? 0 : top;
     [...this.root.querySelectorAll<HTMLElement>('.rn-card')].forEach((c, i) => {
@@ -326,12 +333,13 @@ export class RunScreen extends Screen {
     requestAnimationFrame(step);
   }
 
-  /** Everybody you have, with how fresh they are. `pick`: who can be chosen, and what then happens. */
-  private squad(run: Run, title: string, pick: (place: number) => { readonly note?: string; readonly run: () => void } | null): HTMLElement {
+  /** Everybody you have, with how fresh they are. `pick`: who can be chosen, and what then happens. `beside`: what stands next to them. */
+  private squad(run: Run, title: string, pick: (place: number) => { readonly note?: string; readonly run: () => void } | null, beside?: HTMLElement): HTMLElement {
     const panel = el('section', 'rn-squad panel');
     const head = el('div', 'su-heading');
     head.append(kit(run.team), el('span', 'tname', title), el('span', 'rn-count', `${squadOf(run).length}/${5 + BENCH}`));
-    panel.append(head);
+    const men = el('div', 'rn-men');
+    panel.append(head, men);
     const spent = new Set(mustRest(run));
     const row = (label: string, from: number, players: readonly PlayerSetup[]): void => {
       const list = el('div', 'rn-row');
@@ -354,11 +362,15 @@ export class RunScreen extends Screen {
         );
         list.append(b);
       });
-      panel.append(el('h4', '', label), list);
+      men.append(el('h4', '', label), list);
     };
     row(tr('주전', 'STARTING FIVE'), 0, run.team.players);
     if (run.bench.length > 0) row(tr(`벤치 · 쉬면 +${Condition.rest}%`, `BENCH · rest +${Condition.rest}%`), 5, run.bench);
-    panel.append(colourChips(run.team.players, colourExtra(run)));
+    men.append(colourChips(run.team.players, colourExtra(run)));
+    if (beside) {
+      panel.classList.add('with-board');
+      panel.append(beside);
+    }
     return panel;
   }
 
@@ -411,19 +423,34 @@ export class RunScreen extends Screen {
       plans.append(b);
     }
 
-    const board = this.squad(run, tr('3. 선수', '3. PLAYERS'), (place) => ({
-      run: () => {
-        if (this.moving === null) this.moving = place;
-        else {
-          const next = swap(run, this.moving, place);
-          this.moving = null;
-          if (next !== run) return this.stay(next);
-        }
-        this.show(false);
-      },
-    }));
-    const shapes = new FormationPicker(FORMATION, run.team.formationId, (formationId) => this.stay({ ...run, team: { ...run.team, formationId } })).root;
-    board.append(el('p', 'rn-hint', this.moving === null ? tr('두 명을 눌러 교체', 'Press two to swap') : tr('누구와 바꿀까요?', 'Swap with whom?')), shapes);
+    /** The first press chooses a player, the second who changes places with him: on the board or among the cards. */
+    const change = (place: number): void => {
+      if (this.moving === null) this.moving = place;
+      else {
+        const next = swap(run, this.moving, place);
+        this.moving = null;
+        if (next !== run) return this.stay(next);
+      }
+      this.show(false);
+    };
+    const phase = this.board?.phase ?? 'attack';
+    const tactics = el('div', 'rn-tactics');
+    tactics.append(
+      new TacticsBoard({
+        team: run.team,
+        shirtOf: (p) => cardOf(p)?.club ?? run.team,
+        foe: this.foe === null ? null : opponentTeam(opponentAt(run, this.foe), this.plan),
+        phase,
+        picked: this.moving !== null && this.moving < run.team.players.length ? this.moving : null,
+        from: this.board,
+        onPick: change,
+        onPhase: (to) => (this.board = { formationId: run.team.formationId, phase: to }),
+      }).root,
+      new FormationPicker(FORMATION, run.team.formationId, (formationId) => this.stay({ ...run, team: { ...run.team, formationId } })).root,
+    );
+    this.board = { formationId: run.team.formationId, phase };
+    const board = this.squad(run, tr('3. 선수 · 전술', '3. TEAM · TACTICS'), (place) => ({ run: () => change(place) }), tactics);
+    board.querySelector('.su-heading')!.after(el('p', 'rn-hint', this.moving === null ? tr('두 명을 눌러 교체', 'Press two to swap') : tr('누구와 바꿀까요?', 'Swap with whom?')));
 
     const spent = mustRest(run);
     const missing = this.foe === null && this.plan === null ? tr('상대와 작전을 고르세요', 'Choose an opponent and a plan') : this.foe === null ? tr('상대를 고르세요', 'Choose an opponent') : this.plan === null ? tr('작전을 고르세요', 'Choose a plan') : '';

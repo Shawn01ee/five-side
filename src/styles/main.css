@@ -4623,7 +4623,7 @@ details.howto summary {
 
 .rn-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   gap: 8px;
 }
 
@@ -4686,9 +4686,276 @@ details.howto summary {
 }
 
 .rn-hint {
-  margin: 10px 0;
+  margin: 8px 0 0;
   font: 400 14px/1.35 var(--hangul);
   color: var(--mute);
+}
+
+/* The players on the left, where they stand on the right; one above the other when it gets narrow. */
+.rn-squad.with-board {
+  display: grid;
+  grid-template: 'head' auto 'hint' auto 'board' auto 'men' auto / minmax(0, 1fr);
+}
+
+.with-board > .su-heading {
+  grid-area: head;
+}
+
+.with-board > .rn-hint {
+  grid-area: hint;
+}
+
+.with-board > .rn-men {
+  grid-area: men;
+}
+
+.rn-tactics {
+  grid-area: board;
+  width: min(100%, 360px);
+  margin: 10px auto 0;
+}
+
+@media (min-width: 700px) {
+  .rn-squad.with-board {
+    grid-template: 'head head' auto 'hint board' auto 'men board' 1fr / minmax(0, 1fr) clamp(320px, 34%, 372px);
+    column-gap: 18px;
+  }
+
+  .rn-tactics {
+    width: auto;
+    margin: 0;
+  }
+}
+
+.tb {
+  margin-bottom: 10px;
+}
+
+.tb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.tb-phase {
+  display: flex;
+  border: 2px solid var(--deep);
+}
+
+.tb-phase button {
+  min-width: 60px;
+  min-height: 32px;
+  padding: 4px 12px;
+  font: 700 14px/1.2 var(--hangul);
+  color: var(--mute);
+  background: var(--ink);
+  border: 0;
+}
+
+.tb-phase button[aria-pressed='true'] {
+  color: var(--chalk);
+  background: var(--blue);
+}
+
+.tb-phase button:is(:hover, :focus-visible) {
+  outline: 2px solid var(--sky);
+  outline-offset: -2px;
+}
+
+.tb-foe {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 400 14px/1.2 var(--hangul);
+  color: var(--ice);
+  white-space: nowrap;
+}
+
+.tb-foe i {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--ink);
+}
+
+.tb-pitch {
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 10 / 11;
+  overflow: hidden;
+  border: 2px solid #79bd9d;
+  background:
+    linear-gradient(transparent calc(50% - 1px), #a5dbc280 0 calc(50% + 1px), transparent 0),
+    repeating-linear-gradient(#1e614d 0 12.5%, #205844 12.5% 25%);
+}
+
+.tb-pitch::before,
+.tb-pitch::after,
+.tb-circle {
+  content: '';
+  position: absolute;
+  border: 2px solid #a5dbc280;
+}
+
+.tb-pitch::before,
+.tb-pitch::after {
+  left: 28%;
+  width: 44%;
+  height: 14%;
+  box-sizing: border-box;
+}
+
+.tb-pitch::before {
+  top: -2px;
+  border-radius: 0 0 50% 50%;
+}
+
+.tb-pitch::after {
+  bottom: -2px;
+  border-radius: 50% 50% 0 0;
+}
+
+.tb-circle {
+  inset: 39% 37.8%;
+  border-radius: 50%;
+}
+
+.tb-pitch svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.tb-pitch line {
+  stroke: #dff7ee66;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.tb-man,
+.tb-them {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  transition: left 0.32s ease-out, top 0.32s ease-out;
+}
+
+.tb-them {
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--ink);
+  opacity: 0.85;
+}
+
+.tb-man {
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  width: 72px;
+  padding: 0;
+  color: var(--chalk);
+  background: none;
+  border: 0;
+}
+
+.tb-man img {
+  box-sizing: border-box;
+  width: 34px;
+  height: auto;
+  border: 2px solid var(--chalk);
+  image-rendering: pixelated;
+}
+
+.tb-man.key img {
+  border-color: var(--ball);
+}
+
+.tb-man b {
+  overflow: hidden;
+  max-width: 100%;
+  padding: 1px 4px;
+  font: 700 12px/1.15 var(--hangul);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: #0e1b20d9;
+}
+
+.tb-man:is(:hover, :focus-visible) img,
+.tb-man[aria-pressed='true'] img {
+  outline: 3px solid var(--sky);
+}
+
+.tb-man[aria-pressed='true'] img {
+  outline-color: var(--coral);
+}
+
+.touch-device .tb-phase button {
+  min-height: 38px;
+}
+
+/* A phone on its side: the whole board fits above the kick-off bar. */
+@media (max-height: 480px) {
+  .rn-screen .ca-foot {
+    padding-block: 5px;
+  }
+
+  .rn-squad.with-board {
+    padding-top: 8px;
+  }
+
+  .tb-head {
+    margin-bottom: 5px;
+  }
+
+  .tb-pitch {
+    aspect-ratio: 10 / 7.8;
+  }
+
+  .tb-man img {
+    width: 24px;
+  }
+
+  .tb-man b {
+    font-size: 11px;
+    line-height: 1.05;
+  }
+
+  .tb-them {
+    width: 9px;
+    height: 9px;
+  }
+}
+
+.ca-acts .btn {
+  white-space: nowrap;
+}
+
+/* A phone held upright: the score line and "give up" share a row, the kick-off gets its own. */
+@media (max-width: 540px) {
+  .rn-screen .ca-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .rn-screen .ca-foot .ca-acts {
+    display: contents;
+  }
+
+  .rn-screen .ca-foot .go {
+    flex: 1 0 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tb-man,
+  .tb-them {
+    transition: none;
+  }
 }
 
 
