@@ -11,3 +11,10 @@ Three strikes on a steel bar, 0.6 s each: the ring of the goal post. The game pl
 
 - "Falling Sheet Steel Bar" 1, 4 and 5 (https://bigsoundbank.com/falling-sheet-steel-bar-1-s1771.html, https://bigsoundbank.com/falling-sheet-steel-bar-4-s1774.html, https://bigsoundbank.com/falling-sheet-steel-bar-5-s1775.html), recorded by Joseph Sardin, BigSoundBank. CC0 1.0 (public domain): no conditions, credited with thanks.
 - Changed here: cut to the first strike, the later bounces evened out into one fading ring, below 120 Hz and above 6 kHz taken down, levelled, faded out, 22 kHz mono.
+
+# rain.mp3
+
+Rain that goes round every 11 s (stereo, 32 kHz, 96 kbit/s). Only fetched when it rains.
+
+- "Summer rain on terrace" (https://bigsoundbank.com/summer-rain-on-terrace-s1019.html), recorded by Joseph Sardin, BigSoundBank. CC0 1.0 (public domain): no conditions, credited with thanks.
+- Changed here: 11 steady seconds cut out from 2:05 on, the end faded into the beginning, rumble below 80 Hz taken out, softened above 9 kHz.

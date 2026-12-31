@@ -1,6 +1,7 @@
 import type { CrowdScene } from './CrowdMood';
 import ballUrl from './samples/ball.wav?url';
 import postUrl from './samples/post.wav?url';
+import rainUrl from './samples/rain.mp3?url';
 import { CLIP_ORDER, renderClip, type ClipId } from './CrowdClips';
 import type { StereoClip } from './Dsp';
 import { MusicPlayer } from './Music';
@@ -44,6 +45,7 @@ export class AudioManager implements IGameAudio {
   private crowdVolume = 1;
   private _muted = false;
   private rainLevel = 0;
+  private rainAsked = false;
   private music: MusicPlayer | null = null;
   private musicLevel = 0;
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
@@ -110,6 +112,7 @@ export class AudioManager implements IGameAudio {
   setRain(level: number): void {
     this.rainLevel = level;
     this.engine?.setRain(level);
+    this.fetchRain();
   }
 
   play(cue: SoundCue, pan = 0, rate = 1): void {
@@ -158,12 +161,20 @@ export class AudioManager implements IGameAudio {
     engine.setRain(this.rainLevel);
     void this.fetchSample(ctx, engine, 'ball', ballUrl);
     void this.fetchSample(ctx, engine, 'post', postUrl);
+    this.fetchRain();
     this.gatherCrowd(engine);
 
     // Start the selected music level once the first input has unlocked audio.
     this.music = new MusicPlayer(ctx, engine.music, engine.noise);
     this.music.setLevel(this.musicLevel);
     if (this.musicLevel > 0.001) this.music.start();
+  }
+
+  /** The rain is only fetched once it rains. */
+  private fetchRain(): void {
+    if (this.rainAsked || this.rainLevel <= 0 || !this.ctx || !this.engine) return;
+    this.rainAsked = true;
+    void this.fetchSample(this.ctx, this.engine, 'rain', rainUrl);
   }
 
   /** A recording. Without it (offline, an old browser) the engine makes the sound itself. */

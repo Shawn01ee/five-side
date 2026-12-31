@@ -3,7 +3,7 @@ import { BandPass, bell, between, emptyClip, levelTo, panGains, seeded, type Rng
 /**
  * The people around the court, made from scratch: every voice is a buzzing source through
  * the resonances of a mouth, and a few dozen of them, none quite together, are a crowd.
- * Hands clapping and rain on the roof are made the same way, one small sound at a time.
+ * Hands clapping are made the same way, one small sound at a time.
  *
  * Rendering takes a moment, so each clip is a generator that stops after every few voices;
  * the caller spreads the work over several frames.
@@ -25,9 +25,7 @@ export type ClipId =
   | 'groan'
   | 'applause'
   /** Everybody's hands, once. */
-  | 'clap'
-  /** Loop: rain on the roof. */
-  | 'rain';
+  | 'clap';
 
 /** Mouth shapes: the first three resonances (Hz) and how strong each is. */
 const VOWELS = {
@@ -267,36 +265,11 @@ const RECIPES: Record<ClipId, (rng: Rng) => Generator<void, StereoClip>> = {
     for (let i = 0; i < 46; i++) hands(out, Math.max(0, 0.05 + bell(rng) * 0.013), between(rng, 0.4, 1), between(rng, -1, 1), rng);
     return levelTo(out, 0.2, 0.05);
   },
-
-  *rain(rng) {
-    const out = emptyClip(CLIP_RATE, 5);
-    const n = out.left.length;
-    for (let i = 0; i < 1500; i++) {
-      // A drop is a tiny ping; a few are close, most are far away.
-      const near = rng() ** 5;
-      const [gl, gr] = panGains(between(rng, -1, 1));
-      const hz = between(rng, 1100, 5200) * (1 - 0.5 * near);
-      const fade = between(rng, 0.0015, 0.006) * (1 + 2 * near) * CLIP_RATE;
-      const gain = 0.05 + 0.5 * near;
-      const start = Math.floor(rng() * n);
-      const w = (2 * Math.PI * hz) / CLIP_RATE;
-      for (let k = 0; k < fade * 5; k++) {
-        const v = Math.sin(w * k) * Math.exp(-k / fade) * gain;
-        const at = (start + k) % n;
-        out.left[at]! += v * gl;
-        out.right[at]! += v * gr;
-      }
-      if (i % 300 === 299) yield;
-    }
-    air(out, 0.09, 3000, rng);
-    air(out, 0.05, 420, rng);
-    return levelTo(out, 0.09, 1);
-  },
 };
 
 /** Clips in the order they are needed: first the ones a match opens with. */
-export const CLIP_ORDER: readonly ClipId[] = ['murmur', 'buzz', 'roar', 'ooh', 'groan', 'applause', 'clap', 'rain'];
-export const LOOPS: ReadonlySet<ClipId> = new Set<ClipId>(['murmur', 'buzz', 'rain']);
+export const CLIP_ORDER: readonly ClipId[] = ['murmur', 'buzz', 'roar', 'ooh', 'groan', 'applause', 'clap'];
+export const LOOPS: ReadonlySet<ClipId> = new Set<ClipId>(['murmur', 'buzz']);
 
 export const renderClip = (id: ClipId, seed = 7): Generator<void, StereoClip> => RECIPES[id](seeded(seed * 7919 + CLIP_ORDER.indexOf(id)));
 
