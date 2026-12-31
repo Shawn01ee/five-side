@@ -20,12 +20,15 @@ const MIX = {
 } as const;
 
 /** The recordings, and where in them a kind of hit is found: the first one, how many follow each other, and how long each is (s). */
-export type SampleId = 'ball' | 'post';
+export type SampleId = 'ball' | 'post' | 'rain';
 const HITS = {
   kick: { sample: 'ball', from: 0, takes: 5, length: 0.2 },
   bounce: { sample: 'ball', from: 1, takes: 5, length: 0.2 },
   post: { sample: 'post', from: 0, takes: 3, length: 0.6 },
 } as const satisfies Record<string, { readonly sample: SampleId; readonly from: number; readonly takes: number; readonly length: number }>;
+
+/** The recorded rain is the same again after this long (s); the file is a little longer than that at both ends. */
+const RAIN_LOOP = { from: 0.08, length: 11 } as const;
 
 /** Sounds the crowd makes way for, and by how much. */
 const PIERCING: Partial<Record<SoundCue['kind'], number>> = { shot: 0.45, post: 0.4, whistle: 0.6, block: 0.7 };
@@ -130,13 +133,22 @@ export class SoundEngine {
     const src = this.ctx.createBufferSource();
     src.buffer = buffer;
     src.loop = true;
-    src.connect(id === 'murmur' ? this.murmur : id === 'buzz' ? this.buzz : this.rain);
+    src.connect(id === 'murmur' ? this.murmur : this.buzz);
     src.start();
   }
 
   /** A recording, laid out as `HITS` says. */
   addSample(id: SampleId, buffer: AudioBuffer): void {
     this.samples.set(id, buffer);
+    if (id !== 'rain') return;
+    // It goes round and round; its level decides whether it is heard. Without the recording rain is silent.
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    src.loopStart = RAIN_LOOP.from;
+    src.loopEnd = RAIN_LOOP.from + RAIN_LOOP.length;
+    src.connect(this.rain);
+    src.start(0, RAIN_LOOP.from);
   }
 
   setVolume(volume: number): void {
