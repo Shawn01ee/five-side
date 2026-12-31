@@ -167,6 +167,43 @@ const scripted = (
   },
 });
 
+/** A walk-through without a match: the subject follows drawn velocities (m/s) and headings, for steps no key press isolates. */
+const drawn = (
+  id: string,
+  label: string,
+  opts: { duration: number; instants: readonly number[]; at: number; ball?: { x: number; z: number }; move: (t: number) => { vx: number; vz: number; facing: number } },
+): Scenario => ({
+  id,
+  label,
+  group: 'locomotion',
+  instants: opts.instants,
+  referenceLabel: 's',
+  record(): Recording {
+    const { rt } = stage(3);
+    const subject = pivot(rt);
+    const frames: MatchSnapshotState[] = [];
+    let x = 0;
+    let z = 0;
+    for (let i = 0; i < Math.round(opts.duration / DT); i++) {
+      const f = createMatchSnapshot(rt.world.players.length);
+      copyMatchSnapshot(rt.coordinator.snapshot, f);
+      const { vx, vz, facing } = opts.move(i * DT);
+      x += vx * DT;
+      z += vz * DT;
+      const p = f.players[subject.id]!;
+      Object.assign(p, { x, z, vx, vz, facing, speed: Math.hypot(vx, vz), action: 'none', hasBall: false, sprinting: false });
+      f.possession.state = 'free';
+      f.possession.ownerId = null;
+      Object.assign(f.ball, { x: opts.ball?.x ?? 6, y: 0.11, z: opts.ball?.z ?? 0, vx: 0, vy: 0, vz: 0 });
+      f.time = i * DT;
+      frames.push(f);
+    }
+    return { frames, subjectId: subject.id, reference: Math.round(opts.at / DT) };
+  },
+});
+
+const ramp = (t: number, from: number, to: number): number => Math.min(1, Math.max(0, (t - from) / (to - from)));
+
 export const SCENARIOS: readonly Scenario[] = [
   // --- locomotion ----------------------------------------------------------------
   scripted('jog', 'Jog', 'locomotion', {
@@ -203,6 +240,11 @@ export const SCENARIOS: readonly Scenario[] = [
     reference: { time: 0.2 },
     referenceLabel: 's',
   }),
+  drawn('walk', 'Walk', { duration: 2.4, at: 1.4, instants: [0, 0.12, 0.24, 0.36, 0.48, 0.6], ball: { x: 30, z: 0 }, move: (t) => ({ vx: 1.4 * ramp(t, 0, 0.4), vz: 0, facing: 0 }) }),
+  drawn('jockeySide', 'Sideways, facing the ball', { duration: 2, at: 1.1, instants: [0, 0.08, 0.16, 0.24, 0.32, 0.4], ball: { x: 5, z: 0 }, move: (t) => ({ vx: 0, vz: 2.6 * ramp(t, 0, 0.3), facing: 0 }) }),
+  drawn('backpedal', 'Backwards, facing the ball', { duration: 2, at: 1.1, instants: [0, 0.08, 0.16, 0.24, 0.32, 0.4], ball: { x: 5, z: 0 }, move: (t) => ({ vx: -2.8 * ramp(t, 0, 0.3), vz: 0, facing: 0 }) }),
+  drawn('stop', 'Sprint to a stop', { duration: 2.4, at: 1.35, instants: [0, 0.1, 0.2, 0.3, 0.45, 0.7], ball: { x: 14, z: 0 }, move: (t) => ({ vx: 6.6 * ramp(t, 0, 0.5) * (1 - ramp(t, 1.4, 1.85)), vz: 0, facing: 0 }) }),
+  drawn('turnOnSpot', 'Turning on the spot', { duration: 2, at: 0.4, instants: [0, 0.15, 0.3, 0.45, 0.6, 0.9], ball: { x: 0, z: 6 }, move: (t) => ({ vx: 0, vz: 0, facing: 1.57 * ramp(t, 0.4, 0.9) }) }),
   // --- kicks ------------------------------------------------------------------------
   scripted('pass', 'Short pass (S)', 'kicks', {
     seed: 6,

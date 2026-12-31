@@ -1,5 +1,5 @@
 import type { GameEventMap, Technique } from '../domain/events/GameEvents';
-import { strideLength } from '../domain/models/Gait';
+import { runStride } from '../domain/models/Gait';
 import type { MatchSnapshot, PlayerSnapshot } from '../domain/models/MatchSnapshot';
 import type { PlayerId, TeamSide } from '../domain/models/Types';
 
@@ -257,7 +257,7 @@ export class FootSounds {
             r.lastCut = s.time;
           }
           r.travelled += moved;
-          const half = strideLength(p.speed) / 2;
+          const half = runStride(p.speed, p.hasBall) / 2;
           if (r.travelled >= half) {
             r.travelled %= half;
             const intensity = clamp01(loud * (0.3 + p.speed / 10));

@@ -122,8 +122,43 @@ const tau = (text: string, left: number, top: number): void => {
   sheet.append(d);
 };
 
+/** `?film=<id>`: one scenario as a film. A script draws frame after frame with `labFilm(seconds)`. */
+const film = params.get('film');
+if (film) {
+  const scenario = SCENARIOS.find((s) => s.id === film)!;
+  const rec = scenario.record();
+  const figure = makeFigure(variants.includes('after') ? 'after' : 'before', rec.subjectId);
+  scene.add(figure.root);
+  const wide = 480;
+  const high = 360;
+  renderer.setSize(wide, high);
+  sheet.style.width = `${wide}px`;
+  sheet.style.height = `${high}px`;
+  title.remove();
+  camera.aspect = wide / high;
+  camera.updateProjectionMatrix();
+  let at = 0;
+  const first = rec.reference + Math.round(Number(params.get('from') ?? -0.8) / DT);
+  (window as unknown as { labFilm: (seconds: number) => void }).labFilm = (seconds) => {
+    const to = Math.min(rec.frames.length - 1, Math.max(1, first + Math.round(seconds / DT)));
+    for (; at < to; at++) figure.update(rec.frames[at]!, rec.frames[at + 1]!, DT);
+    const f = rec.frames[at]!;
+    const s = f.players[rec.subjectId]!;
+    ball.update(rec.frames[at - 1]!, f, 1);
+    target.set(s.x, 0.85, s.z);
+    if (params.has('front')) camera.position.set(s.x + 5.4, 1.7, s.z + 1.6);
+    else camera.position.set(s.x + 0.9, 1.6, s.z + 5);
+    camera.lookAt(target);
+    sun.position.set(s.x - 3, 8, s.z + 4);
+    sun.target.position.set(s.x, 0, s.z);
+    renderer.setViewport(0, 0, wide, high);
+    renderer.setScissor(0, 0, wide, high);
+    renderer.render(scene, camera);
+  };
+}
+
 let row = 0;
-for (const scenario of scenarios) {
+for (const scenario of film ? [] : scenarios) {
   const rec = scenario.record();
   const frames = rec.frames;
   for (const variant of variants) {
