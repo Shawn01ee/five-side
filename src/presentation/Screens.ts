@@ -7,13 +7,15 @@ import { GraphicsLimits, QualityPresets, RenderModes, ScreenStyles, type Graphic
 import type { GoalRecord } from '../domain/entities/Match';
 import type { TeamSetup } from '../domain/models/TeamSetup';
 import type { TeamSide } from '../domain/models/Types';
+import type { Run, RunRecord } from '../application/Run';
 import { ROLE_NAMES } from '../domain/rules/RosterRules';
 import type { SideStats } from '../application/MatchStats';
 import type { Weather } from '../config/WeatherConfig';
-import { el, hex, readableHex } from './dom';
+import { el, kit, readableHex } from './dom';
 import type { TouchSettings } from './TouchSettings';
 import { LineupPicker } from './LineupPicker';
 import { portraitImg } from './Portrait';
+import { runAside, runHero } from './RunGlance';
 import { getLanguage, setLanguage, tr, type LanguageId } from '../i18n/Language';
 
 // ---------------------------------------------------------------------------
@@ -141,16 +143,6 @@ export const btn = (label: string, onClick: () => void, cls = 'btn'): HTMLButton
   return b;
 };
 
-export const kit = (team: TeamSetup): HTMLElement => {
-  const k = el('span', 'kit');
-  for (const c of [team.kit.primary, team.kit.secondary, team.kit.shorts]) {
-    const i = el('i');
-    i.style.background = hex(c);
-    k.append(i);
-  }
-  return k;
-};
-
 // ---------------------------------------------------------------------------
 // Title
 // ---------------------------------------------------------------------------
@@ -197,26 +189,31 @@ export interface MainMenuContext {
   readonly settingsSummary: () => ReadonlyArray<readonly [string, string]>;
   readonly careerSummary: () => ReadonlyArray<readonly [string, string]>;
   readonly trainingSummary: () => ReadonlyArray<readonly [string, string]>;
-  readonly runSummary: () => ReadonlyArray<readonly [string, string]>;
+  readonly run: () => Run | null;
+  readonly runRecord: () => RunRecord;
   readonly profileSummary: () => ReadonlyArray<readonly [string, string]>;
   readonly choose: (id: MenuItemId) => void;
   readonly back: () => void;
 }
 
+/** The run comes first and large; then what else there is to play, then what belongs to you. */
 const MENU_ITEMS: ReadonlyArray<readonly [MenuItemId, string, string]> = [
-  ['play', 'QUICK MATCH', tr('친구들과 CPU를 상대로 한 판. 전후반, 하프타임, 결과까지.', 'One match with friends against the CPU. Two halves, half-time, and the result.')],
-  ['run', 'ROGUE RUN', tr('하트 세 개로 일곱 팀에 도전.', 'Three hearts, seven opponents.')],
-  ['career', 'CAREER', tr('동네 팀을 키워 리그 우승까지.', 'Take a local team to the title.')],
-  ['training', 'TRAINING', tr('다섯 가지 훈련으로 메달 모으기.', 'Five drills, and medals to win.')],
-  ['teams', 'EDIT TEAMS', tr('친구 이름, 등번호, 포지션, 외모와 능력치를 넣고 저장합니다.', 'Enter your friends\' names, numbers, positions, looks and stats, then save.')],
-  ['profile', 'PROFILE', tr('내 전적과 여섯 가지 경기력 그래프, 강점과 보완할 점.', 'Your record, a chart of how you play, and what to work on.')],
-  ['settings', 'SETTINGS', tr('픽셀 렌더링, 카메라, 그래픽 품질.', 'Pixel rendering, camera, graphics quality.')],
-  ['howto', 'HOW TO PLAY', tr('드리블, 패스, 슛, 스킬 무브, 수비 조작.', 'Dribbling, passing, shooting, skill moves, defending.')],
+  ['run', 'ROGUE RUN', ''],
+  ['play', 'QUICK MATCH', tr('빠르게 한 판', 'One match, now')],
+  ['career', 'CAREER', tr('동네 팀으로 리그 우승', 'A local team, a league')],
+  ['training', 'TRAINING', tr('훈련하고 메달 받기', 'Drills and medals')],
+  ['teams', 'EDIT TEAMS', tr('친구들로 팀 만들기', 'Your friends as a team')],
+  ['profile', 'PROFILE', tr('내 기록', 'Your record')],
+  ['settings', 'SETTINGS', tr('화면 · 소리', 'Picture, sound')],
+  ['howto', 'CONTROLS', tr('조작법', 'How to play')],
 ];
+/** The rows as they stand on the screen, for the arrow keys. */
+const MENU_ROWS: ReadonlyArray<readonly number[]> = [[0], [1, 2], [3, 4], [5, 6, 7]];
 
 export class MainMenu extends Screen {
   private index = 0;
   private readonly buttons: HTMLButtonElement[] = [];
+  private hero!: HTMLButtonElement;
   private readonly side = el('aside', 'm-side panel');
 
   constructor(parent: HTMLElement, private readonly ctx: MainMenuContext) {
@@ -228,10 +225,10 @@ export class MainMenu extends Screen {
     logo.append(el('em', '', tr('풋살', 'FUTSAL')));
     const list = el('nav', 'm-list');
     MENU_ITEMS.forEach(([id, title, desc], i) => {
-      const b = el('button');
+      const b = el('button', id === 'run' ? 'm-hero' : i >= 5 ? 'm-third' : '');
       b.type = 'button';
-      const detail = id === 'settings' && isTouchDevice() ? tr('버튼 크기와 투명도, 카메라, 그래픽, 소리.', 'Button size and opacity, camera, graphics, sound.') : desc;
-      b.append(el('i', '', '▶'), el('b', '', title), el('small', '', detail));
+      if (id === 'run') this.hero = b;
+      else b.append(el('b', '', title), el('small', '', desc));
       b.addEventListener('mouseenter', () => this.highlight(i));
       b.addEventListener('click', () => {
         this.highlight(i);
@@ -245,7 +242,7 @@ export class MainMenu extends Screen {
     const keys = el('div', 'fe-keys');
     keys.innerHTML = '';
     for (const [k, label] of [
-      ['↑↓', tr('선택', 'Select')],
+      ['↑↓←→', tr('선택', 'Select')],
       ['ENTER', tr('확인', 'Confirm')],
       ['ESC', tr('타이틀', 'Title')],
     ] as const) {
@@ -258,12 +255,22 @@ export class MainMenu extends Screen {
 
   override open(): void {
     super.open();
+    this.hero.replaceChildren(...runHero(this.ctx.run(), this.ctx.runRecord()));
     this.render();
   }
 
   override key(code: string): boolean {
-    if (code === 'ArrowUp') this.highlight((this.index + MENU_ITEMS.length - 1) % MENU_ITEMS.length);
-    else if (code === 'ArrowDown') this.highlight((this.index + 1) % MENU_ITEMS.length);
+    const row = MENU_ROWS.findIndex((r) => r.includes(this.index));
+    const at = MENU_ROWS[row]!.indexOf(this.index);
+    /** The entry of that row that stands closest below or above this one. */
+    const across = (to: number): number => {
+      const [from, next] = [MENU_ROWS[row]!, MENU_ROWS[(to + MENU_ROWS.length) % MENU_ROWS.length]!];
+      return next[Math.min(next.length - 1, Math.floor(((at + 0.5) / from.length) * next.length))]!;
+    };
+    if (code === 'ArrowUp') this.highlight(across(row - 1));
+    else if (code === 'ArrowDown') this.highlight(across(row + 1));
+    else if (code === 'ArrowLeft') this.highlight((this.index + MENU_ITEMS.length - 1) % MENU_ITEMS.length);
+    else if (code === 'ArrowRight') this.highlight((this.index + 1) % MENU_ITEMS.length);
     else if (code === 'Enter' || code === 'Space') this.ctx.choose(MENU_ITEMS[this.index]![0]);
     else if (code === 'Escape') this.ctx.back();
     else return false;
@@ -318,10 +325,12 @@ export class MainMenu extends Screen {
         ul.append(li);
         side.append(faces, ul);
       }
-    } else if (id === 'settings' || id === 'career' || id === 'profile' || id === 'run' || id === 'training') {
-      side.append(el('h3', '', id === 'settings' ? 'CURRENT' : id === 'career' ? 'CAREER' : id === 'run' ? 'ROGUE RUN' : id === 'training' ? 'TRAINING' : 'PROFILE'));
+    } else if (id === 'run') {
+      side.append(...runAside(this.ctx.run(), this.ctx.runRecord()));
+    } else if (id === 'settings' || id === 'career' || id === 'profile' || id === 'training') {
+      side.append(el('h3', '', id === 'settings' ? 'CURRENT' : id === 'career' ? 'CAREER' : id === 'training' ? 'TRAINING' : 'PROFILE'));
       const ul = el('ul');
-      for (const [k, v] of id === 'settings' ? this.ctx.settingsSummary() : id === 'career' ? this.ctx.careerSummary() : id === 'run' ? this.ctx.runSummary() : id === 'training' ? this.ctx.trainingSummary() : this.ctx.profileSummary()) {
+      for (const [k, v] of id === 'settings' ? this.ctx.settingsSummary() : id === 'career' ? this.ctx.careerSummary() : id === 'training' ? this.ctx.trainingSummary() : this.ctx.profileSummary()) {
         const li = el('li');
         li.append(el('b', '', k), v);
         ul.append(li);

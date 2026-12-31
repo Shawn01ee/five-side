@@ -1,3 +1,5 @@
+import type { TeamSetup } from '../domain/models/TeamSetup';
+
 /**
  * Tiny DOM helpers. All user-provided strings (team and player names) go through
  * `textContent`, never innerHTML, so names are always rendered as plain text.
@@ -21,6 +23,17 @@ export const button = (label: string, onClick: () => void, className = 'menu'): 
 };
 
 export const hex = (color: number): string => `#${color.toString(16).padStart(6, '0')}`;
+
+/** A team's three colours. */
+export const kit = (team: TeamSetup): HTMLElement => {
+  const k = el('span', 'kit');
+  for (const c of [team.kit.primary, team.kit.secondary, team.kit.shorts]) {
+    const i = el('i');
+    i.style.background = hex(c);
+    k.append(i);
+  }
+  return k;
+};
 
 /** WCAG relative luminance of an sRGB colour (0 black, 1 white). */
 const relativeLuminance = (r: number, g: number, b: number): number => {

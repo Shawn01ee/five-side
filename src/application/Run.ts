@@ -13,6 +13,7 @@ import { LocalTeam, properName } from './LocalTeam';
 import { drawLocal } from './LocalDraw';
 import { cardOf, PlayerPool, samePerson, type PoolPlayer } from './PlayerPool';
 import { SeasonTeams } from './SeasonTeams';
+import { logMatch, NO_LOG, NO_REPORT, readLog, type MatchReport, type PastRun, type RunLog } from './RunLog';
 import type { PayRules } from './StyleJudge';
 import { teamColours, withColours } from './TeamColour';
 import { tierOf, type Tier } from './Tiers';
@@ -173,7 +174,7 @@ export interface Run {
   /** Restocks bought in this shop. */
   readonly restocked: number;
   readonly pay: Payslip | null;
-  /** The two opponents to choose from; the second is the harder one. */
+  /** The two opponents to choose from; the second is the harder one. Known as soon as the shop opens. */
   readonly route: readonly string[];
   /** The three plans to choose from, and the one chosen for the match being played. */
   readonly plans: readonly PlanId[];
@@ -188,6 +189,8 @@ export interface Run {
   readonly walkedOut: boolean;
   /** Going on after the seventh opponent. */
   readonly endless: boolean;
+  /** Everything that has happened so far. */
+  readonly log: RunLog;
 }
 
 export const STAGES: ReadonlyArray<{ readonly difficulty: DifficultyId; readonly boss: boolean }> = [
@@ -277,7 +280,7 @@ export const CAPTAIN = 6;
 export const newRun = (seed: number): Run => {
   const base: Run = {
     version: 2, seed: seed >>> 0, draws: 0, phase: 'draw', stage: 0, hearts: HEARTS, coins: 0, spins: SPINS, team: LocalTeam, bench: [], condition: {}, levels: {}, captain: null,
-    relics: [], shelf: [], restocked: 0, pay: null, route: [], plans: [], plan: null, met: [], playing: null, eliteWin: false, walkedOut: false, endless: false,
+    relics: [], shelf: [], restocked: 0, pay: null, route: [], plans: [], plan: null, met: [], playing: null, eliteWin: false, walkedOut: false, endless: false, log: NO_LOG,
   };
   return { ...base, draws: 1, team: spin(rngOf(base), LocalTeam, new Set(), false) };
 };
@@ -301,8 +304,8 @@ const easedAt = (stage: number, elite: boolean): number => {
   return elite && points > 0 ? Math.max(0, points - ELITE_EASED) : points;
 };
 
-/** Two opponents nobody has met this run. The second is a level harder and pays better. */
-const drawRoute = (run: Run): Run => {
+/** Two opponents nobody has met this run, and three plans. The second opponent is a level harder and pays better. */
+const drawOpponents = (run: Run): Run => {
   const rng = rngOf(run);
   // Far into an endless run everybody has been met: then they come again.
   const unmet = SIDES.filter((id) => !run.met.includes(id));
@@ -315,8 +318,11 @@ const drawRoute = (run: Run): Run => {
   const [first, second] = LADDER.indexOf(one) <= LADDER.indexOf(other) ? [one, other] : [other, one];
   const plans: PlanId[] = [];
   while (plans.length < 3) plans.push(pickOne(rng, PLAN_IDS.filter((id) => !plans.includes(id))));
-  return { ...run, draws: run.draws + 1, phase: 'route', shelf: [], restocked: 0, route: [first, second], plans, plan: null };
+  return { ...run, draws: run.draws + 1, route: [first, second], plans, plan: null };
 };
+
+/** On to the opponents, the shop closed behind you. */
+const toRoute = (run: Run): Run => ({ ...run, phase: 'route', shelf: [], restocked: 0 });
 
 /** Everybody you have: the five who start, then the bench. Places count through both. */
 export const squadOf = (run: Run): readonly PlayerSetup[] => [...run.team.players, ...run.bench];
@@ -350,7 +356,7 @@ export const swap = (run: Run, a: number, b: number): Run => {
 /** One of your five puts on the armband (`place` in the team), and off you go. */
 export const chooseCaptain = (run: Run, place: number): Run => {
   const leader = run.team.players[place];
-  return run.phase !== 'captain' || !leader ? run : drawRoute({ ...run, captain: leader.shirtNumber });
+  return run.phase !== 'captain' || !leader ? run : toRoute(drawOpponents({ ...run, captain: leader.shirtNumber }));
 };
 
 /** A player as he plays for you: the captain a little better than he is. */
@@ -388,7 +394,7 @@ const traitsAt = (run: Run, index: number): BossTraitId[] => {
   const { boss } = stageAt(run.stage);
   const beyond = run.stage - STAGES.length;
   if (!boss && beyond < 0) return [];
-  const rng = new SeededRandom((run.seed ^ 0xb055 ^ (beyond < 0 ? 0 : Math.imul(run.draws + 1, 0x27d4eb2f))) >>> 0);
+  const rng = new SeededRandom((run.seed ^ 0xb055 ^ (beyond < 0 ? 0 : Math.imul(run.met.length + 1, 0x27d4eb2f))) >>> 0);
   const deck = [...BOSS_IDS];
   for (let i = deck.length - 1; i > 0; i--) {
     const j = Math.floor(rng.next() * (i + 1));
@@ -406,7 +412,8 @@ export const opponentAt = (run: Run, index: number): Opponent => {
   // Where the level cannot rise any more, the harder one is only better paid for its name.
   const elite = index === 1;
   const level = Math.min(DIFFICULTY_ORDER.length - 1, DIFFICULTY_ORDER.indexOf(stage.difficulty) + (elite ? 1 : 0));
-  const rng = new SeededRandom((run.seed ^ Math.imul(run.draws * 2 + index + 1, 0x85ebca6b)) >>> 0);
+  // By the match and not by what has been drawn: a restock must not change the weather.
+  const rng = new SeededRandom((run.seed ^ Math.imul(run.met.length * 2 + index + 1, 0x85ebca6b)) >>> 0);
   return {
     id, season, elite, eased: easedAt(run.stage, elite), boss: stage.boss, traits: traitsAt(run, index), difficulty: DIFFICULTY_ORDER[level]!,
     team: kitsClash(team, run.team) ? changeStrip(team, run.team) : team,
@@ -500,8 +507,11 @@ const stock = (run: Run): Run => {
     relics.push(ware({ kind: 'relic', id }, relicPrice(id)));
   }
   const care = [ware({ kind: 'upgrade' }, UPGRADE.prices[0]), ware({ kind: 'physio' }, Prices.physio), ...(run.hearts < HEARTS ? [ware({ kind: 'heart' }, Prices.heart)] : [])];
-  return { ...run, draws: run.draws + 1, phase: 'shop', route: [], shelf: [...cards, ...relics, ...care] };
+  return { ...run, draws: run.draws + 1, phase: 'shop', shelf: [...cards, ...relics, ...care] };
 };
+
+/** The shop opens, and who comes next is known before a coin is spent. */
+const openShop = (run: Run): Run => stock(drawOpponents(run));
 
 /** Everybody's condition once the match is over: the five have run, the others have rested. */
 const after = (run: Run, work: readonly number[]): Record<string, number> => {
@@ -518,12 +528,15 @@ const after = (run: Run, work: readonly number[]): Record<string, number> => {
   return out;
 };
 
+/** Everybody's condition after the next match, should it be an ordinary one. */
+export const conditionAhead = (run: Run, plan: PlanId | null): Readonly<Record<string, number>> => after({ ...run, plan }, []);
+
 /**
  * The final whistle. `earned`: what your goals paid. A win opens the next stage and pays a
  * bonus, a draw costs nothing, a defeat costs a heart. As long as there is one left the shop opens.
- * `work`: how much each of the five ran, 1 being an ordinary match.
+ * `work`: how much each of the five ran, 1 being an ordinary match. `report`: what goes into the log.
  */
-export const finishMatch = (run: Run, goalsFor: number, goalsAgainst: number, earned = 0, work: readonly number[] = []): Run => {
+export const finishMatch = (run: Run, goalsFor: number, goalsAgainst: number, earned = 0, work: readonly number[] = [], report: MatchReport = NO_REPORT): Run => {
   if (run.playing === null) return run;
   const played = run.playing;
   const { boss } = stageAt(run.stage);
@@ -541,20 +554,25 @@ export const finishMatch = (run: Run, goalsFor: number, goalsAgainst: number, ea
     ...run, playing: null, met: [...run.met, run.route[played]!], hearts, pay, route: [], restocked: 0, eliteWin: won && played === 1,
     condition: after(run, work),
     coins: run.coins + pay.goals + pay.win + pay.cleanSheet + pay.interest + pay.wager, stage: run.stage + (won ? 1 : 0),
+    log: logMatch(run.log, { foe: run.route[played]!, goalsFor, goalsAgainst, boss, elite: played === 1, walkedOut: false }, run.team.players, report),
   };
   if (hearts <= 0) return { ...done, hearts: 0, phase: 'over', shelf: [] };
   if (done.stage === STAGES.length && won) return { ...done, phase: 'won', shelf: [] };
-  return stock(done);
+  return openShop(done);
 };
 
 /** Everything the last match brought, the dinner bet included. */
 export const income = (run: Run): number => (run.pay ? run.pay.goals + run.pay.win + run.pay.cleanSheet + run.pay.interest + run.pay.wager : 0);
 
 /** A match left before the end is lost, and pays nothing. */
-export const settle = (run: Run): Run => (run.playing === null ? run : { ...finishMatch(run, 0, 1), walkedOut: true });
+export const settle = (run: Run): Run => {
+  if (run.playing === null) return run;
+  const lost = finishMatch(run, 0, 1);
+  return { ...lost, walkedOut: true, log: { ...lost.log, matches: lost.log.matches.map((m, i, all) => (i === all.length - 1 ? { ...m, walkedOut: true } : m)) } };
+};
 
 /** After the seventh: on and on, until the hearts run out. */
-export const goOn = (run: Run): Run => (run.phase === 'won' ? stock({ ...run, endless: true }) : run);
+export const goOn = (run: Run): Run => (run.phase === 'won' ? openShop({ ...run, endless: true }) : run);
 
 export const levelOf = (run: Run, p: PlayerSetup): number => run.levels[p.shirtNumber] ?? 0;
 
@@ -626,7 +644,7 @@ export const restock = (run: Run): Run => {
   return run.phase !== 'shop' || price > run.coins ? run : { ...stock({ ...run, coins: run.coins - price }), restocked: run.restocked + 1 };
 };
 
-export const leaveShop = (run: Run): Run => (run.phase === 'shop' ? drawRoute({ ...run, walkedOut: false }) : run);
+export const leaveShop = (run: Run): Run => (run.phase === 'shop' ? toRoute({ ...run, walkedOut: false }) : run);
 
 /** The team colours if this card played in the place where he brings the most. */
 export const coloursWith = (run: Run, origin: string): ReturnType<typeof teamColours> => {
@@ -656,6 +674,11 @@ export const NO_RECORD: RunRecord = { runs: 0, cleared: 0, best: 0 };
 export const addRun = (r: RunRecord, run: Run): RunRecord => ({ runs: r.runs + 1, cleared: r.cleared + (run.phase === 'won' ? 1 : 0), best: Math.max(r.best, run.stage) });
 /** An endless run counted when it was won: now only how far it got. */
 export const extendRun = (r: RunRecord, run: Run): RunRecord => ({ ...r, best: Math.max(r.best, run.stage) });
+
+/** How a run that has ended is remembered. */
+export const pastOf = (run: Run, at: number): PastRun => ({
+  seed: run.seed, at, stage: run.stage, cleared: run.phase === 'won' || run.endless, captain: squadOf(run).find((p) => p.shirtNumber === run.captain)?.name ?? '', log: run.log,
+});
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const count = (v: unknown, max: number): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? Math.min(v, max) : 0);
@@ -715,18 +738,22 @@ export const readRun = (raw: unknown): Run | null => {
     playing: phase === 'route' && (raw.playing === 0 || raw.playing === 1) ? raw.playing : null,
     eliteWin: raw.eliteWin === true, walkedOut: raw.walkedOut === true, restocked: count(raw.restocked, 999),
     pay: isRecord(raw.pay) ? { goals: count(raw.pay.goals, 1e6), win: count(raw.pay.win, 1e4), cleanSheet: count(raw.pay.cleanSheet, 1e4), interest: count(raw.pay.interest, 1e4), wager: typeof raw.pay.wager === 'number' && Number.isInteger(raw.pay.wager) ? raw.pay.wager : 0 } : null,
+    log: readLog(raw.log),
   };
   if ((phase === 'route' && route.length !== 2) || (phase === 'over') !== (hearts === 0)) return null;
   if (phase === 'won' ? stage !== STAGES.length : phase !== 'over' && !endless && stage >= STAGES.length) return null;
   // Before the captain came from the five, three cards were on offer here: now one of the five is chosen.
   // An old run between two matches gets new opponents, and plans with them.
-  if (old && phase === 'route') return drawRoute({ ...run, playing: null });
+  if (old && phase === 'route') return toRoute(drawOpponents({ ...run, playing: null }));
   if (phase === 'route' && plans.length !== 3) return null;
   if (phase !== 'shop') return run;
-  if (old) return stock(run);
+  if (old) return openShop(run);
   const shelf = (Array.isArray(raw.shelf) ? raw.shelf : []).map((w): Ware | null => {
     const offer = isRecord(w) ? readOffer(w.offer) : null;
     return offer && isRecord(w) ? { offer, price: count(w.price, 1e4), sold: w.sold === true } : null;
   });
-  return shelf.length > 0 && !shelf.includes(null) ? { ...run, shelf: shelf as Ware[] } : null;
+  if (shelf.length === 0 || shelf.includes(null)) return null;
+  const open: Run = { ...run, shelf: shelf as Ware[] };
+  // Stored in a shop that did not know yet who comes next.
+  return route.length === 2 && plans.length === 3 ? open : drawOpponents(open);
 };

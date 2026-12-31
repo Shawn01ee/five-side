@@ -48,10 +48,11 @@ import { withColours } from './TeamColour';
 import type { PerkSides } from '../simulation/PerkSystem';
 import { StyleJudge } from './StyleJudge';
 import { WorkTally } from './WorkTally';
-import { addRun, extendRun, income, payRules, type PlanId, finishMatch, kickOff, opponentAt, opponentPerks, opponentTeam, readRecord, readRun, runPerks, runTeam, STAGES, type Run, type RunRecord } from './Run';
+import { addRun, extendRun, income, pastOf, payRules, type PlanId, finishMatch, kickOff, opponentAt, opponentPerks, opponentTeam, readRecord, readRun, runPerks, runTeam, type Run, type RunRecord } from './Run';
 import { ordinal } from './Season';
 import { addMatch, analyse, matchesPlayed, readProfile, type Profile } from './Profile';
 import { PlayTally } from './PlayTally';
+import { readPast, remember } from './RunLog';
 import type { GameRenderer, ScreenPoint } from '../rendering/GameRenderer';
 import { GameLoop } from './GameLoop';
 import { createMatch, type MatchRuntime } from './MatchFactory';
@@ -113,6 +114,7 @@ export class Game {
   private careerMatch = false;
   private readonly runSlot = new JsonSlot(browserStore(), 'five-side.run');
   private readonly runRecordSlot = new JsonSlot(browserStore(), 'five-side.run-record');
+  private readonly runPastSlot = new JsonSlot(browserStore(), 'five-side.run-past');
   private run: Run | null = readRun(this.runSlot.read());
   private runRecord: RunRecord = readRecord(this.runRecordSlot.read());
   /** The teams of the last quick match as chosen, before their team colours: for a rematch. */
@@ -205,7 +207,8 @@ export class Game {
       settingsSummary: () => this.settingsSummary(),
       careerSummary: () => this.careerSummary(),
       trainingSummary: () => this.trainingSummary(),
-      runSummary: () => this.runSummary(),
+      run: () => this.run,
+      runRecord: () => this.runRecord,
       profileSummary: () => this.profileSummary(),
       choose: (id) => this.chooseMenu(id),
       back: () => this.go('title'),
@@ -540,6 +543,8 @@ export class Game {
     if (run && ended(run) && !ended(before)) {
       this.runRecord = run.endless ? extendRun(this.runRecord, run) : addRun(this.runRecord, run);
       this.runRecordSlot.write(this.runRecord);
+      // Given up before the first match, there is nothing to remember.
+      if (run.log.matches.length > 0) this.runPastSlot.write(remember(readPast(this.runPastSlot.read()), pastOf(run, Date.now())));
     }
     this.run = run;
     this.runSlot.write(run);
@@ -644,16 +649,20 @@ export class Game {
       goalsAgainst,
       difficulty: this.matchDifficulty,
       career: this.careerMatch,
+      run: this.runMatch,
       play: { ...this.tally.counts },
     });
     this.profileSlot.write(this.profile);
-    if (this.runMatch && this.run) this.saveRun(finishMatch(this.run, goalsFor, goalsAgainst, this.judge?.earned ?? 0, this.work?.shares ?? []));
-    if (!this.careerMatch || !this.career) return;
-    // Your five are on the pitch in the order of the career's team.
+    // Your five are on the pitch in the order of the team.
     const showings = this.runtime.coordinator.world.players.filter((p) => p.side === side).map((p): Showing => {
       const stats = this.runtime.coordinator.stats.playerStats(p.id);
       return { stats, rating: ratePlayer(stats, { role: p.identity.role, goalsFor, goalsAgainst }) };
     });
+    if (this.runMatch && this.run) {
+      const styles = (this.judge?.tallies ?? []).flatMap((t) => t.styles.map((s) => s.id));
+      this.saveRun(finishMatch(this.run, goalsFor, goalsAgainst, this.judge?.earned ?? 0, this.work?.shares ?? [], { showings, styles }));
+    }
+    if (!this.careerMatch || !this.career) return;
     this.career = afterMatch(this.career, goalsFor, goalsAgainst, showings);
     this.careerSlot.write(this.career);
   }
@@ -693,14 +702,6 @@ export class Game {
       : tr(`졌습니다. 하트가 ${run.hearts}개 남았습니다. 코인 ${income(run) >= 0 ? '+' : ''}${income(run)}`, `Beaten. Hearts left: ${run.hearts}. Coins: ${income(run)}`);
     const label = run.phase === 'shop' ? tr('상점으로 ▶', 'TO THE SHOP ▶') : tr('결과 보기 ▶', 'THE END ▶');
     return { note, growth: [], back: { label: 'MAIN MENU', run: () => this.toMenu() }, next: { label, run: () => { this.toMenu(); this.go('run'); } } };
-  }
-
-  private runSummary(): ReadonlyArray<readonly [string, string]> {
-    const r = this.runRecord;
-    const record: readonly [string, string] = [tr('기록', 'Record'), r.runs > 0 ? tr(`${r.runs}번 도전 · 최고 ${r.best}승 · 완주 ${r.cleared}번`, `${r.runs} runs · best ${r.best} wins · cleared ${r.cleared}`) : tr('아직 없음', 'None yet')];
-    const run = this.run;
-    if (!run || run.phase === 'over' || run.phase === 'won') return [[tr('방식', 'How'), tr('선수를 뽑고, 멋진 골로 코인을 벌어 팀을 키웁니다', 'Draw your players, earn coins with fine goals, build the team')], record];
-    return [[tr('진행', 'Progress'), tr(`${STAGES.length}팀 중 ${run.stage}팀 격파`, `${run.stage} of ${STAGES.length} beaten`)], [tr('하트', 'Hearts'), '♥'.repeat(run.hearts)], [tr('코인', 'Coins'), String(run.coins)], record];
   }
 
   private careerSummary(): ReadonlyArray<readonly [string, string]> {

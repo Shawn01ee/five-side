@@ -11,6 +11,8 @@ export interface MatchRecord {
   readonly goalsAgainst: number;
   readonly difficulty: DifficultyId;
   readonly career: boolean;
+  /** Part of a rogue run. */
+  readonly run: boolean;
   /** What you did yourself: only the player under your control counts. */
   readonly play: Readonly<PlayCounts>;
 }
@@ -212,6 +214,7 @@ export const readProfile = (raw: unknown): Profile => {
       goalsAgainst: count(m.goalsAgainst),
       difficulty: isDifficultyId(m.difficulty) ? m.difficulty : 'semiPro',
       career: m.career === true,
+      run: m.run === true,
       play: readPlay(m.play),
     }),
   );

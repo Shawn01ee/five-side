@@ -41,7 +41,7 @@ export class ProfileScreen extends Screen {
     const played = matchesPlayed(p);
     if (played === 0) {
       const empty = el('section', 'pr-empty panel');
-      empty.append(el('h2', '', tr('아직 기록이 없습니다', 'No matches yet')), el('p', '', tr('퀵 매치나 커리어 경기를 끝까지 하면 여기에 기록과 경기력 그래프가 생깁니다. 내가 직접 조작한 선수의 플레이만 셉니다.', 'Finish a quick match or a career match and your record and chart appear here. Only the player you control counts.')));
+      empty.append(el('h2', '', tr('아직 기록이 없습니다', 'No matches yet')), el('p', '', tr('경기를 끝까지 하면 여기에 기록과 경기력 그래프가 생깁니다. 내가 직접 조작한 선수의 플레이만 셉니다.', 'Finish a match and your record and chart appear here. Only the player you control counts.')));
       this.body.replaceChildren(empty);
       return;
     }
@@ -114,7 +114,7 @@ export class ProfileScreen extends Screen {
         el('span', `pr-result ${result}`, { w: tr('승', 'W'), d: tr('무', 'D'), l: tr('패', 'L') }[result]),
         el('b', '', `${m.goalsFor} - ${m.goalsAgainst}`),
         el('span', 'pr-foe', m.opponent),
-        el('small', '', [m.career ? tr('커리어', 'Career') : tr('퀵 매치', 'Quick match'), Difficulty[m.difficulty].name, ...(m.at > 0 ? [day.format(m.at)] : [])].join(' · ')),
+        el('small', '', [m.run ? tr('로그런', 'Rogue run') : m.career ? tr('커리어', 'Career') : tr('퀵 매치', 'Quick match'), Difficulty[m.difficulty].name, ...(m.at > 0 ? [day.format(m.at)] : [])].join(' · ')),
       );
       list.append(li);
     }
