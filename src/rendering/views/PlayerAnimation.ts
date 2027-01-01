@@ -6,7 +6,7 @@ import type { CelebrationStyle } from '../../domain/models/Types';
 import { ElasticoPath, RunArms, StepOverPath, Strikes, WalkArms, type BallPath, type Strike } from '../motion/clips';
 import { Footwork, type FootworkInput } from '../motion/Footwork';
 import { footOf, reachAnkle, solveLeg, type FootPlace } from '../motion/LegIK';
-import { BUILD, CHANNELS, legChannels, packPose, resetPose, STANCE_SPREAD, STANDING_HIP, unpackPose, zeroPose, type Pose } from '../motion/Pose';
+import { BUILD, CHANNELS, packPose, resetPose, STANCE_SPREAD, STANDING_HIP, unpackPose, zeroPose, type Pose } from '../motion/Pose';
 import type { PlayerRig } from './PlayerRig';
 
 export { solveLeg };
@@ -671,15 +671,10 @@ export class PlayerAnimation {
     } else {
       const transition = key !== this.lastKey;
       // A sprinter's knee turns at up to about 25 rad/s; a strike is meant to whip through faster still.
-      const striking = this._state === 'kick' || this.through !== null;
-      const jump = striking ? Infinity : 0.25 + 26 * dt;
-      // Only the leg whips into a strike. The rest of him flows into it out of the run.
-      const quick = (2 * Math.LN2) / (halflife + 1e-5);
-      const gentle = striking && input.kickKind !== 'sideVolley' && input.kickKind !== 'overhead' ? Math.min(quick, BODY_INTO_KICK) : quick;
-      const whip = LEG_CHANNELS[this.kickingLeg];
+      const jump = this._state === 'kick' || this.through !== null ? Infinity : 0.25 + 26 * dt;
+      const y = (2 * Math.LN2) / (halflife + 1e-5);
+      const e = Math.exp(-y * dt);
       for (let i = 0; i < CHANNELS; i++) {
-        const y = whip.has(i) ? quick : gentle;
-        const e = Math.exp(-y * dt);
         if (transition || Math.abs(tgt[i]! - this.pArr[i]!) > jump) {
           // Carry the current pose into the new motion: on a state change also half of
           // its velocity (the new motion's own velocity is unknown); on a mere target jump
@@ -1114,9 +1109,6 @@ export class PlayerAnimation {
 const THROUGH = { pass: 0.4, chip: 0.38, lofted: 0.46, shot: 0.48 } as const;
 /** What he may be doing meanwhile; anything else ends the swing. */
 const RUNS_ON: ReadonlySet<AnimationState> = new Set<AnimationState>(['idle', 'walk', 'jog', 'sprint']);
-/** How quickly trunk, arms and standing leg give themselves to a strike (1/s). */
-const BODY_INTO_KICK = 46;
-const LEG_CHANNELS = [new Set(legChannels(0)), new Set(legChannels(1))] as const;
 
 /** The strike a kick is drawn as. */
 const strikeOf = (kind: KickKind | null): keyof typeof Strikes => (kind === 'shot' || kind === 'lofted' || kind === 'chip' ? kind : 'pass');

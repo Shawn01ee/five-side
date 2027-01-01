@@ -87,4 +87,40 @@ describe('One movement runs into the next', () => {
     expect(out(over, over + 0.06)).toBeGreaterThan(0.3);
     expect(out(over + 0.2, over + 0.6)).toBeLessThan(0.25);
   });
+
+  it('he is firm all the same: set for the strike when the foot meets the ball, and his trunk does not rock afterwards', () => {
+    for (const key of ['shortPass', 'loftedPass', 'shoot'] as const) {
+      const all = kickOnTheRun(key);
+      const id = all[0]!.frame.players.findIndex((p) => p.action === 'kick' || p.id === 4);
+      const view = new PlayerView(id, LOOK, new RigMaterialCache(), 1);
+      const inside = (view as unknown as { animation: { current: { lean: number; twist: number }; target: { lean: number; twist: number } } }).animation;
+      let strike = Infinity;
+      let turns = 0;
+      let way = 0;
+      let extreme = 0;
+      for (let i = 1; i < all.length; i++) {
+        const at = all[i]!;
+        view.update(all[i - 1]!.frame, at.frame, 1, DT, at.frame.ball);
+        const me = at.frame.players[id]!;
+        const { lean, twist } = inside.current;
+        if (strike === Infinity && me.action === 'kick' && me.actionPhase !== 'windup') {
+          strike = at.time;
+          extreme = lean;
+          expect(Math.abs(lean - inside.target.lean) + Math.abs(twist - inside.target.twist), key).toBeLessThan(0.12);
+        }
+        if (at.time < strike || at.time > strike + 0.6) continue;
+        // Leaning forward and back again by more than 3 degrees counts as a turn.
+        if ((way >= 0 && lean > extreme) || (way <= 0 && lean < extreme)) {
+          way = Math.sign(lean - extreme);
+          extreme = lean;
+        } else if (Math.abs(lean - extreme) > 0.06) {
+          turns++;
+          way = Math.sign(lean - extreme);
+          extreme = lean;
+        }
+      }
+      expect(strike).toBeLessThan(0.2);
+      expect(turns, key).toBeLessThanOrEqual(2);
+    }
+  });
 });
