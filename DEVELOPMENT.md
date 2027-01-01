@@ -940,7 +940,7 @@ domain  ←  simulation  ←  application  →  rendering / presentation / infra
 
 언어: `src/i18n/Language.ts`의 `tr('한글', 'English')`가 문구를 고릅니다. 선택은 localStorage `five-side.language`에 저장하고, 바꾸면 페이지를 다시 읽습니다. 새 문구는 `tr`로 감싸 두 언어를 함께 넣습니다.
 
-`npm run test` — **70개 파일, 559개 테스트 통과(1개는 자기 대결용으로 건너뜀)**.
+`npm run test` — **70개 파일, 560개 테스트 통과(1개는 자기 대결용으로 건너뜀)**.
 
 | 파일 | 다루는 내용 |
 |---|---|
