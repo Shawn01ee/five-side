@@ -149,6 +149,24 @@ describe('Boots on the turf', () => {
     }
     expect(out.map((c) => c.kind)).toEqual(['slide']);
   });
+
+  it('a man knocked off his stride is not heard hitting the ground; a keeper landing after a dive is', () => {
+    const heard = (action: 'stumble' | 'dive'): string[] => {
+      const s = createMatchSnapshot(10);
+      const feet = new FootSounds();
+      const out: SoundCue[] = [];
+      for (let i = 0; i < 40; i++) {
+        s.time = i / 60;
+        const p = s.players[4]!;
+        p.action = i < 5 || i > 30 ? 'none' : action;
+        p.actionPhase = i < 20 ? 'active' : 'recover';
+        feet.update(s, out);
+      }
+      return out.map((c) => c.kind);
+    };
+    expect(heard('stumble')).toEqual(['cut']);
+    expect(heard('dive')).toEqual(['fall']);
+  });
 });
 
 describe('Crowd mood', () => {

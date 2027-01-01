@@ -2,6 +2,7 @@ import type { CrowdScene } from './CrowdMood';
 import ballUrl from './samples/ball.wav?url';
 import postUrl from './samples/post.wav?url';
 import rainUrl from './samples/rain.mp3?url';
+import turfUrl from './samples/turf.wav?url';
 import { CLIP_ORDER, renderClip, type ClipId } from './CrowdClips';
 import type { StereoClip } from './Dsp';
 import { MusicPlayer } from './Music';
@@ -161,6 +162,7 @@ export class AudioManager implements IGameAudio {
     engine.setRain(this.rainLevel);
     void this.fetchSample(ctx, engine, 'ball', ballUrl);
     void this.fetchSample(ctx, engine, 'post', postUrl);
+    void this.fetchSample(ctx, engine, 'turf', turfUrl);
     this.fetchRain();
     this.gatherCrowd(engine);
 

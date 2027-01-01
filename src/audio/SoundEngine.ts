@@ -21,11 +21,14 @@ const MIX = {
 } as const;
 
 /** The recordings, and where in them a kind of hit is found: the first one, how many follow each other, and how long each is (s). */
-export type SampleId = 'ball' | 'post' | 'rain';
+export type SampleId = 'ball' | 'post' | 'turf' | 'rain';
 const HITS = {
   kick: { sample: 'ball', from: 0, takes: 5, length: 0.2 },
   bounce: { sample: 'ball', from: 1, takes: 5, length: 0.2 },
   post: { sample: 'post', from: 0, takes: 3, length: 0.6 },
+  step: { sample: 'turf', from: 0, takes: 8, length: 0.2 },
+  brush: { sample: 'turf', from: 1.6, takes: 4, length: 0.4 },
+  land: { sample: 'turf', from: 3.2, takes: 2, length: 0.3 },
 } as const satisfies Record<string, { readonly sample: SampleId; readonly from: number; readonly takes: number; readonly length: number }>;
 
 /** The recorded rain is the same again after this long (s); the file is a little longer than that at both ends. */
@@ -71,7 +74,7 @@ export class SoundEngine {
   private readonly lastClip = new Map<ClipId, number>();
   private readonly samples = new Map<SampleId, AudioBuffer>();
   /** The take of each kind that was heard last. */
-  private readonly lastTake: Record<keyof typeof HITS, number> = { kick: 0, bounce: 0, post: 0 };
+  private readonly lastTake: Record<keyof typeof HITS, number> = { kick: 0, bounce: 0, post: 0, step: 0, brush: 0, land: 0 };
   private sounding = 0;
   private whistleFree = 0;
   private sceneAt = -1;
@@ -274,23 +277,37 @@ export class SoundEngine {
         break;
       }
       case 'tackle':
+        // The ball is poked away, and a boot goes through the grass. Nobody is hit.
+        if (this.hit(plain(), 'kick', 0.16 + 0.14 * k, 1.22, 1500) && this.hit(plain(), 'brush', 0.35 + 0.4 * k, 1.1, 3200, 0.26)) break;
         this.sweep(plain(), 500, 300, 0.16, 0.18 * k + 0.08);
         break;
       case 'slide':
-        // Kit and skin over turf: a long scrape that catches as it goes.
+        // Kit and skin over turf: one long brush running into another.
+        if (this.hit(voice(0.02), 'brush', 0.95 * k, 0.86, 3000)) {
+          const on = voice(0.02);
+          this.hit({ ...on, t: on.t + 0.24 }, 'brush', 0.6 * k, 0.78, 2200);
+          break;
+        }
         for (let i = 0; i < 5; i++) this.sweep({ out: this.place(1 - i * 0.16, pan, 0.05), t: t + i * 0.075, p }, 1500 - i * 150, 700, 0.13, 0.75 * k);
         break;
       case 'step': {
         const v = voice(0.02);
+        // Fuller and a little lower the harder he runs.
+        if (this.hit(v, 'step', 0.36 * k, 1.1 - 0.16 * k, 1500 + 2300 * k)) break;
         this.slap(v, 520, 0.036, 0.62 * k, 0.7);
         this.slap(v, 2100, 0.02, 0.26 * k, 0.8);
         break;
       }
       case 'cut':
+        if (this.hit(voice(0.03), 'brush', 0.5 * k, 1.16, 3400, 0.22)) break;
         this.sweep(voice(0.03), 1900, 800, 0.12, 0.6 * k);
         break;
       case 'fall': {
-        const v = voice(0.08);
+        const v = voice(0.03);
+        if (this.hit(v, 'land', 0.6 * k, 0.9, 900)) {
+          this.hit({ ...v, t: v.t + 0.03 }, 'brush', 0.72 * k, 0.9, 2600);
+          break;
+        }
         this.thump(v, 110, 52, 0.13, 0.42 * k);
         this.slap(v, 420, 0.11, 1.3 * k, 0.7);
         this.sweep({ ...v, t: t + 0.05 }, 1200, 600, 0.2, 0.35 * k);

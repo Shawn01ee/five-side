@@ -12,6 +12,13 @@ Three strikes on a steel bar, 0.6 s each: the ring of the goal post. The game pl
 - "Falling Sheet Steel Bar" 1, 4 and 5 (https://bigsoundbank.com/falling-sheet-steel-bar-1-s1771.html, https://bigsoundbank.com/falling-sheet-steel-bar-4-s1774.html, https://bigsoundbank.com/falling-sheet-steel-bar-5-s1775.html), recorded by Joseph Sardin, BigSoundBank. CC0 1.0 (public domain): no conditions, credited with thanks.
 - Changed here: cut to the first strike, the later bounces evened out into one fading ring, below 120 Hz and above 6 kHz taken down, levelled, faded out, 22 kHz mono.
 
+# turf.wav
+
+Boots on grass: eight steps (0.2 s each), four brushes through long grass (0.4 s), two landings (0.3 s).
+
+- "Footsteps in short grass" (https://bigsoundbank.com/steps-in-the-short-grass-s0854.html), "Footsteps in long grass" (https://bigsoundbank.com/steps-in-the-long-grass-s0855.html), "Jumping on Grass" 1 and 2 (https://bigsoundbank.com/jumping-on-grass-1-s1839.html, https://bigsoundbank.com/jumping-on-grass-2-s1840.html), recorded by Joseph Sardin, BigSoundBank. CC0 1.0 (public domain): no conditions, credited with thanks.
+- Changed here: cut to the single sounds, a little of a landing put under each step for weight, rumble and everything above about 4 kHz taken down, levelled, faded out, 22 kHz mono.
+
 # rain.mp3
 
 A drizzle that goes round every 11 s (stereo, 32 kHz, 80 kbit/s). Only fetched when it rains.
