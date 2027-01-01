@@ -8,7 +8,8 @@ const MIX = {
   effects: 0.9,
   crowd: 0.72,
   menu: 0.8,
-  rain: 0.28,
+  /** A drizzle: behind the crowd's murmur, never over it. */
+  rain: 0.1,
   music: 0.58,
   /** Everything passes a limiter, so a goal (whistle, roar and net at once) never distorts. */
   limit: { threshold: -9, knee: 5, ratio: 14, attack: 0.002, release: 0.16 },
