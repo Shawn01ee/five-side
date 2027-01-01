@@ -97,7 +97,7 @@ describe('Team perks', () => {
   it('a pressing side wins the ball more often over a few matches', () => {
     let press = 0;
     let plain = 0;
-    for (let seed = 1; seed <= 8; seed++) {
+    for (let seed = 1; seed <= 16; seed++) {
       const rt = match({ home: ['suffocate'] }, seed);
       for (let i = 0; i < 125 / DT && rt.coordinator.match.phase !== 'fullTime'; i++) rt.coordinator.step(DT);
       press += rt.coordinator.stats.home.tackles;

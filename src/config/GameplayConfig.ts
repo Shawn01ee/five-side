@@ -49,6 +49,9 @@ export const GameplayConfig = {
     slideCarry: 1,
   },
 
+  /** A taker stands this far behind the dead ball (m), and steps round it this fast (rad/s, m/s at most). */
+  deadBall: { behind: 0.45, turn: 6, pace: 3.2 },
+
   /**
    * A kick on the run is one of his strides: the share of his pace he keeps through it. Kicking back
    * where he came from takes the pace off him, and on the run his body only opens so far (rad) toward
@@ -168,7 +171,9 @@ export const GameplayConfig = {
     fakeCutSpeed: 3.4,
     burstSpeedFactor: 1.12,
     /** The knocked-on ball leaves at this multiple of his top burst speed… */
-    burstBallFactor: 1.3,
+    burstBallFactor: 1.2,
+    /** …but at least this much faster (m/s) than he is going: on a court this small a few strides are enough. */
+    burstBallGain: 2.95,
     /** …and runs free at most this long before dribbling resumes (he normally catches it sooner). */
     burstFree: 1.8,
     burstStamina: 0.05,
@@ -360,7 +365,8 @@ export const GameplayConfig = {
 
   tackle: {
     standing: { windup: 0.07, active: 0.16, recover: 0.3, reachBase: 0.95, reachDefending: 0.25, lungeSpeed: 4.4 },
-    slide: { windup: 0.08, active: 0.38, recover: 0.7, reachBase: 1.05, reachDefending: 0.25, lungeSpeed: 7.6 },
+    /** He goes down at the pace he has, between `slowest` and `lungeSpeed`, and gets up out of what is left of it. */
+    slide: { windup: 0.12, active: 0.4, recover: 0.54, reachBase: 1.05, reachDefending: 0.25, lungeSpeed: 6, slowest: 4.2 },
     coneDeg: 80,
     victimStumble: 0.45,
     pokeSpeed: 5.5,
@@ -377,8 +383,8 @@ export const GameplayConfig = {
       ballContactRadius: 0.29,
       standingLateBallGap: 0.53,
       minClosingSpeed: 2.2,
-      recklessSlideSpeed: 5.5,
-      excessiveSlideSpeed: 7.2,
+      recklessSlideSpeed: 4.35,
+      excessiveSlideSpeed: 5.7,
     },
   },
 

@@ -8,14 +8,14 @@ import { Clip } from './Pose';
  */
 
 /**
- * Arms of a runner over one gait cycle: left arm, which goes forward with the right leg (0.75). Bent
- * at a right angle, driven back from the shoulder: the elbow high behind him, the hand from the hip
- * pocket to the chest and no further.
+ * Arms of a runner over one gait cycle: left arm, which goes forward with the right leg (0.75). Driven
+ * back from the shoulder and opening as it goes, the hand behind his hip and clear of it; coming forward
+ * it folds, the hand up in front of his chest.
  */
 export const RunArms = {
-  swing: new Curve([[0.25, -1.05], [0.75, 0.36]], true),
-  elbow: new Curve([[0.25, 1.5], [0.75, 1.58]], true),
-  raise: new Curve([[0.25, 0.2], [0.75, 0.12]], true),
+  swing: new Curve([[0.25, -1.26], [0.75, 0.42]], true),
+  elbow: new Curve([[0.25, 0.62], [0.75, 1.62]], true),
+  raise: new Curve([[0.25, 0.34], [0.75, 0.16]], true),
   reach: new Curve([[0.25, 0.05], [0.75, -0.3]], true),
 } as const;
 
@@ -48,37 +48,38 @@ const drive = (power: number, back: number): Strike => ({
   open: 0,
   behind: 0.17,
   above: 0.05,
+  // Wound up like a bow: the far arm thrown up and wide, the near one back, hips open, chest over the ball.
   bodyBefore: new Clip({
-    yaw: [[0, 0.12], [0.5, 0.42 * power], [1, 0.02]],
-    chest: [[0, -0.05], [0.5, -0.2 * power], [1, 0.05]],
-    lean: [[0, 0.1], [0.5, -0.06 - back], [1, 0.14 - back]],
-    roll: [[0, 0], [1, -0.17 * power]],
-    head: [[0, 0.1], [1, 0.3]],
-    swingS: [[0, 0.2], [0.55, 0.15], [1, 0.45]],
-    raiseS: [[0, 0.4], [0.55, 1.12 * power], [1, 1.05 * power]],
-    elbowS: [[0, 0.7], [1, 0.4]],
-    swingK: [[0, -0.2], [0.6, 0.15], [1, -0.35]],
-    raiseK: [[0, 0.3], [1, 0.55]],
-    elbowK: [[0, 0.9], [1, 0.6]],
+    yaw: [[0, 0.14], [0.5, 0.55 * power], [1, 0.02]],
+    chest: [[0, -0.05], [0.5, -0.34 * power], [1, 0.05]],
+    lean: [[0, 0.1], [0.5, 0.13 - back], [1, 0.2 - back]],
+    roll: [[0, 0], [0.5, -0.13 * power], [1, -0.24 * power]],
+    head: [[0, 0.1], [1, 0.32]],
+    swingS: [[0, 0.1], [0.5, -0.2], [1, 0.3]],
+    raiseS: [[0, 0.6], [0.45, 1.95 * power], [1, 1.6 * power]],
+    elbowS: [[0, 0.5], [0.45, 0.22], [1, 0.25]],
+    swingK: [[0, -0.3], [0.5, -0.8], [1, -0.55]],
+    raiseK: [[0, 0.3], [0.5, 0.7], [1, 0.62]],
+    elbowK: [[0, 0.8], [0.5, 0.4], [1, 0.45]],
   }),
   legBefore: new Clip({
-    thighK: [[0, -0.3], [0.45, -0.85 * power], [0.75, -0.3], [1, 0.32]],
-    kneeK: [[0, -0.9], [0.45, -1.35 - 0.45 * power], [0.76, -1.5], [1, -0.5]],
+    thighK: [[0, -0.35], [0.42, -1 * power], [0.75, -0.3], [1, 0.32]],
+    kneeK: [[0, -1], [0.42, -1.5 - 0.5 * power], [0.76, -1.5], [1, -0.5]],
     ankleK: [[0, -0.2], [0.5, -0.6], [1, -0.55]],
-    spreadK: [[0, 0.02], [0.5, 0.1], [1, 0]],
+    spreadK: [[0, 0.02], [0.5, 0.14], [1, 0]],
   }),
   bodyAfter: new Clip({
     yaw: [[0, 0.02], [0.28, -0.5 * power], [0.7, -0.28 * power], [1, 0]],
     chest: [[0, 0.05], [0.28, 0.34 * power], [0.8, 0.1], [1, 0]],
-    lean: [[0, 0.14 - back], [0.25, 0.3 * power - back], [0.7, 0.18], [1, 0.1]],
-    roll: [[0, -0.17 * power], [0.4, -0.1 * power], [1, 0]],
-    head: [[0, 0.3], [0.5, -0.05], [1, -0.05]],
-    swingS: [[0, 0.45], [0.28, 1.15 * power], [0.8, 0.5], [1, 0.2]],
-    raiseS: [[0, 1.05 * power], [0.3, 0.6 * power], [1, 0.15]],
-    elbowS: [[0, 0.4], [0.4, 0.75], [1, 0.7]],
-    swingK: [[0, -0.35], [0.28, -1.05 * power], [0.8, -0.4], [1, 0]],
-    raiseK: [[0, 0.55], [0.3, 0.6], [1, 0.15]],
-    elbowK: [[0, 0.6], [1, 0.8]],
+    lean: [[0, 0.2 - back], [0.25, 0.3 * power - back], [0.7, 0.18], [1, 0.1]],
+    roll: [[0, -0.24 * power], [0.4, -0.12 * power], [1, 0]],
+    head: [[0, 0.32], [0.5, -0.05], [1, -0.05]],
+    swingS: [[0, 0.3], [0.28, 1.05 * power], [0.8, 0.5], [1, 0.2]],
+    raiseS: [[0, 1.6 * power], [0.3, 0.9 * power], [1, 0.2]],
+    elbowS: [[0, 0.25], [0.4, 0.65], [1, 0.7]],
+    swingK: [[0, -0.55], [0.28, -1.1 * power], [0.8, -0.4], [1, 0]],
+    raiseK: [[0, 0.62], [0.3, 0.6], [1, 0.2]],
+    elbowK: [[0, 0.45], [1, 0.8]],
   }),
   legAfter: new Clip({
     thighK: [[0, 0.32], [0.24, 0.55 + 0.75 * power], [0.45, 0.5 + 0.6 * power], [0.8, 0.45], [1, 0.3]],

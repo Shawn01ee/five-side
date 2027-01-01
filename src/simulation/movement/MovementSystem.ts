@@ -4,7 +4,7 @@ import { GameplayConfig } from '../../config/GameplayConfig';
 import { PhysicsConfig } from '../../config/PhysicsConfig';
 import type { MovementParams } from '../../domain/components/PlayerMovement';
 import type { Player } from '../../domain/entities/Player';
-import { Vec2, clamp, headingOf, lerp, smoothstep, wrapAngle } from '../../domain/math/Vec';
+import { Vec2, approachAngle, clamp, headingOf, lerp, smoothstep, wrapAngle } from '../../domain/math/Vec';
 import { bodyHeading, bodyTurnRate, directionalSpeedFactor } from '../../domain/rules/Locomotion';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import type { PlayerAttributes } from '../../domain/models/PlayerAttributes';
@@ -40,6 +40,9 @@ export const speedProfile = (attributes: PlayerAttributes, cfg: MovementTuning =
  * player's actual velocity follows with bounded acceleration and braking. Actions that
  * own the body (tackles, slides, dives, stumbles) impose their own motion.
  */
+/** A sliding tackle: how hard he pushes into it (m/s2), the share of his pace the turf takes, and when in getting up he is on his feet. */
+const SLIDE = { push: 26, loses: 0.62, up: 0.55 } as const;
+
 export class MovementSystem {
   private readonly desired = new Vec2();
   private readonly params: { acceleration: number; braking: number; turnRate: number } = {
@@ -66,6 +69,7 @@ export class MovementSystem {
   private readonly spin = new Int8Array(64);
 
   private readonly stride = GameplayConfig.strideKick;
+  private readonly taker = GameplayConfig.deadBall;
 
   /** The ball this step (for running on to a flicked or slipped ball); null in bare tests. */
   private ball: BallState | null = null;
@@ -77,17 +81,34 @@ export class MovementSystem {
     dt: number,
     anchoredId: PlayerId | null = null,
     ball: BallState | null = null,
+    /** A taker choosing his man: he steps round the dead ball, so that it is always in front of him. */
+    aimingId: PlayerId | null = null,
   ): void {
     this.ball = ball;
     for (const player of players) {
       if (player.sentOff) continue;
       const command = commands[player.id];
-      if (command) this.movePlayer(player, command, player.id === ownerId, dt);
+      if (!command) continue;
+      if (player.id === aimingId && ball && player.action.kind === 'none') this.stepRound(player, command, ball, dt);
+      else this.movePlayer(player, command, player.id === ownerId, dt);
     }
     this.separate(players, anchoredId);
     const mx = this.pitch.boardsHalfLength - 0.4;
     const mz = this.pitch.boardsHalfWidth - 0.4;
     for (const player of players) if (!player.sentOff) player.confine(-mx, mx, -mz, mz);
+  }
+
+  private stepRound(player: Player, cmd: PlayerCommand, ball: BallState, dt: number): void {
+    const { behind, turn, pace } = this.taker;
+    const want = cmd.hasFaceTarget ? headingOf(cmd.faceTarget.x - ball.position.x, cmd.faceTarget.z - ball.position.z) : player.facing;
+    // He only lets go of where he stands for a real change of mind, not for every step his man takes.
+    const facing = Math.abs(wrapAngle(want - player.facing)) < 0.03 ? player.facing : approachAngle(player.facing, want, turn * dt);
+    const dx = ball.position.x - Math.cos(facing) * behind - player.position.x;
+    const dz = ball.position.z - Math.sin(facing) * behind - player.position.z;
+    const gap = Math.hypot(dx, dz);
+    const speed = gap < 0.01 ? 0 : Math.min(pace, gap / dt);
+    player.drive(gap > 0 ? (dx / gap) * speed : 0, gap > 0 ? (dz / gap) * speed : 0, dt);
+    player.turnToward(facing, turn * 2, dt);
   }
 
   private movePlayer(player: Player, cmd: PlayerCommand, hasBall: boolean, dt: number): void {
@@ -124,10 +145,13 @@ export class MovementSystem {
         return;
       }
       case 'slide': {
-        let s = 0;
-        if (action.phase === 'windup') s = Math.max(player.speed, 4);
-        else if (action.phase === 'active') s = action.speed * Math.pow(1 - action.progress, 0.7);
-        s *= this.cfg.slideCarry;
+        // Down at the pace he has, slowing on the turf, and up again out of what is left: no jump and no dead stop.
+        const p = action.progress;
+        if (action.phase === 'recover' && p > SLIDE.up) break;
+        let s: number;
+        if (action.phase === 'windup') s = player.speed + clamp(action.speed - player.speed, -SLIDE.push * dt, SLIDE.push * dt);
+        else if (action.phase === 'active') s = action.speed * lerp(1, this.cfg.slideCarry, p) * (1 - SLIDE.loses * p);
+        else s = action.speed * this.cfg.slideCarry * (1 - SLIDE.loses) * (1 - 0.75 * (p / SLIDE.up));
         player.drive(action.dirX * s, action.dirZ * s, dt);
         player.turnToward(headingOf(action.dirX, action.dirZ), turnRate * 3, dt);
         return;
@@ -170,6 +194,8 @@ export class MovementSystem {
     const kicking = action.kind === 'kick' && player.speed > this.stride.runFrom;
     const kickOff = kicking ? wrapAngle(headingOf(action.dirX, action.dirZ) - headingOf(player.velocity.x, player.velocity.z)) : 0;
     const backward = smoothstep(1.3, 2.5, Math.abs(kickOff));
+    // Getting up from a slide: the first steps of a run.
+    if (action.kind === 'slide') speed *= 0.35 + 0.65 * smoothstep(SLIDE.up, 1, action.progress);
     if (action.kind === 'kick') speed *= kicking ? lerp(this.stride.keep[action.kickKind ?? 'pass'], this.stride.back, backward) : this.stride.back;
 
     // He runs fastest the way he is facing: sideways and backward are slower, so a sharp
@@ -210,8 +236,11 @@ export class MovementSystem {
     } else if (action.kind === 'kick') {
       if (action.kickKind !== 'sideVolley') {
         const aim = headingOf(action.dirX, action.dirZ);
-        const { open } = this.stride;
-        player.turnToward(kicking && backward < 0.5 ? aim - kickOff + clamp(kickOff, -open, open) : aim, turnRate * 2.5, dt);
+        // Open as far as the run lets him; further round already, he stays as he is instead of turning back from it.
+        const run = aim - kickOff;
+        const turned = clamp(wrapAngle(player.facing - run), Math.min(0, kickOff), Math.max(0, kickOff));
+        const open = Math.max(this.stride.open, Math.abs(turned));
+        player.turnToward(kicking && backward < 0.5 ? run + clamp(kickOff, -open, open) : aim, turnRate * 2.5, dt);
       }
     } else if (cmd.hasFaceTarget) {
       const fx = cmd.faceTarget.x - player.position.x;

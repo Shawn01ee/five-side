@@ -46,12 +46,12 @@ describe('Burst (knock-on)', () => {
       if (caughtAt < 0 && t > 0.5 && lead < 0.9) caughtAt = t;
     }
     m.input.release('right');
-    // He never runs past it, it leads by a visible distance, and he is on it again in about a second.
-    expect(minLead).toBeGreaterThan(0.6);
-    expect(maxLead).toBeGreaterThan(1.3);
-    expect(maxLead).toBeLessThan(3);
-    expect(caughtAt).toBeGreaterThan(0.6);
-    expect(caughtAt).toBeLessThan(1.7);
+    // He never runs past it, it leads by a visible distance, and a few strides later he is on it again: the court is small.
+    expect(minLead).toBeGreaterThan(0.45);
+    expect(maxLead).toBeGreaterThan(0.95);
+    expect(maxLead).toBeLessThan(2);
+    expect(caughtAt).toBeGreaterThan(0.5);
+    expect(caughtAt).toBeLessThan(1.1);
   });
 
   it('and once he has it the ball is at his feet again, not pulled back from far away', () => {
