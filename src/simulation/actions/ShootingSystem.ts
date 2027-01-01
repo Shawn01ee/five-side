@@ -2,7 +2,7 @@ import { PenaltyTuning, penaltySpread } from '../Penalty';
 import { traitOf } from '../../domain/rules/PlayStyleTraits';
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { Player } from '../../domain/entities/Player';
-import { Vec3, clamp, lerp, type ReadonlyVec2 } from '../../domain/math/Vec';
+import { Vec3, clamp, lerp, smoothstep, type ReadonlyVec2 } from '../../domain/math/Vec';
 import type { MatchSnapshot } from '../../domain/models/MatchSnapshot';
 import type { ShotStyle } from '../../domain/models/PlayerCommand';
 import type { AerialShotKind } from '../../domain/models/Types';
@@ -92,6 +92,7 @@ export class ShootingSystem {
     let errorDeg = cfg.errorDegBase + (1 - skill) * cfg.errorDegSkill + cfg.orientationErrorDeg * alignmentError * 0.5;
     if (power > cfg.overPowerFrom) errorDeg += ((power - cfg.overPowerFrom) / (1 - cfg.overPowerFrom)) * cfg.overPowerErrorDeg;
     if (this.isPressured(shooter)) errorDeg += cfg.pressureErrorDeg * shooter.attributes.pressureFactor;
+    errorDeg += cfg.onTheRunErrorDeg * smoothstep(3, 6.5, shooter.speed);
     // From a tight angle the goal is a sliver: a shot is much harder to place inside the posts.
     const toLine = Math.max(0.1, goalX * goalSign - ball.position.x * goalSign);
     const crossing = Math.atan2(toLine, Math.abs(targetZ - ball.position.z));

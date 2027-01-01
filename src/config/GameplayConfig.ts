@@ -45,10 +45,22 @@ export const GameplayConfig = {
     travelFacingFrom: 1.0,
     travelFacingFull: 1.9,
     turnSpeedLoss: 0.6,
-    /** Speed multiplier while winding up or following through a kick. */
-    kickMoveFactor: 0.45,
     /** × how fast a sliding tackle travels (above 1 on a wet court). */
     slideCarry: 1,
+  },
+
+  /**
+   * A kick on the run is one of his strides: the share of his pace he keeps through it. Kicking back
+   * where he came from takes the pace off him, and on the run his body only opens so far (rad) toward
+   * the kick, so that he runs on instead of turning round and back again. On one leg he can neither
+   * brake nor cut: `grip` (m/s2) is all he has until the foot is down.
+   */
+  strideKick: {
+    keep: { pass: 0.92, lofted: 0.82, chip: 0.8, shot: 0.74, header: 0.8, throw: 0.45, sideVolley: 0.45, overhead: 0 },
+    back: 0.45,
+    grip: 7,
+    open: 0.85,
+    runFrom: 2.4,
   },
 
   stamina: {
@@ -308,6 +320,8 @@ export const GameplayConfig = {
     errorDegBase: 0.6,
     errorDegSkill: 3,
     overPowerErrorDeg: 2.4,
+    /** Struck at a full sprint, with the run still in his legs (see `strideKick`): nothing below 3 m/s, all of it from 6.5. */
+    onTheRunErrorDeg: 1.5,
     /** Charge beyond this adds error (a "leathered" shot). */
     overPowerFrom: 0.92,
     /** Curler: how tight inside the post, at what height, and how much more accurate. */
