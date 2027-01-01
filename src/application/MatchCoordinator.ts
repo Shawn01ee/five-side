@@ -320,7 +320,7 @@ export class MatchCoordinator {
           const possession = world.possession;
           // A set-piece taker stands his ground: a teammate running through cannot push him off the ball.
           const anchored = match.isRestartPhase && this.sys.restarts.ready ? this.sys.restarts.takerId : null;
-          this.sys.movement.update(world.players, this.commands, possession.state === 'controlled' ? possession.ownerId : null, c.dt, anchored, world.ball);
+          this.sys.movement.update(world.players, this.commands, possession.state === 'controlled' ? possession.ownerId : null, c.dt, anchored, world.ball, match.phase === 'penalty' ? null : anchored);
           this.keepKeeperInArea();
           if (match.isRestartPhase) this.sys.restarts.enforceExclusion();
         }),
@@ -394,7 +394,7 @@ export class MatchCoordinator {
         continue;
       }
       // The taker stays on the ball and aims with the movement input.
-      if (!cmd.move.isZero()) cmd.setFaceTarget(p.position.x + cmd.move.x * 5, p.position.z + cmd.move.z * 5);
+      if (!cmd.move.isZero()) cmd.setFaceTarget(world.ball.position.x + cmd.move.x * 5, world.ball.position.z + cmd.move.z * 5);
       cmd.move.set(0, 0);
       const a = cmd.action;
       if (a && a.kind !== 'pass' && a.kind !== 'shoot') cmd.action = null;

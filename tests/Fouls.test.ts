@@ -79,6 +79,7 @@ describe('Foul restarts in a match', () => {
     coordinator.events.on('FoulCalled', (event) => fouls.push(event));
     if (m) {
       m.run(DT);
+      tackler.drive(7, 0, DT); // at a run: he slides in at the pace he has
       m.input.hold('loftedPass');
       m.run(DT);
       m.input.release('loftedPass');
@@ -97,7 +98,8 @@ describe('Foul restarts in a match', () => {
         { tacklerId: tackler.id, victimId: victim.id, reason: 'fromBehind', restart: 'freeKick', fouls: 1, tenMetre: false, afterAdvantage: false },
       ]);
       expect(cuesForEvent({ name: 'FoulCalled', payload: fouls[0]! })[0]?.kind).toBe('whistle');
-      expect(coordinator.match.restart).toMatchObject({ type: 'freeKick', side: 'away', spotX: -4 });
+      expect(coordinator.match.restart).toMatchObject({ type: 'freeKick', side: 'away' });
+      expect(coordinator.match.restart!.spotX).toBeCloseTo(-4, 1);
       expect(world.ball.speed).toBe(0);
       for (let i = 0; i < 130; i++) coordinator.step(DT);
       expect(coordinator.snapshot.restart.takerReady).toBe(true);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GameplayConfig } from '../src/config/GameplayConfig';
 import type { IPlayerController } from '../src/domain/interfaces/IPlayerController';
 import { PlayerCommand } from '../src/domain/models/PlayerCommand';
 import { cpuMatch, DT, humanMatch, runSteps } from './support/TestHarness';
@@ -202,7 +203,9 @@ describe('Full match flow', () => {
     });
     for (let i = 0; i < Math.round(0.4 / DT) && !taken; i++) {
       c.step(DT);
-      if (c.match.phase === 'goalClearance') maxDrift = Math.max(maxDrift, Math.hypot(keeper.position.x - spot.x, keeper.position.z - spot.z));
+      // He steps round the ball to face his man; what he may not do is be pushed away from it.
+      const { ball } = w;
+      if (c.match.phase === 'goalClearance') maxDrift = Math.max(maxDrift, Math.abs(Math.hypot(keeper.position.x - ball.position.x, keeper.position.z - ball.position.z) - GameplayConfig.deadBall.behind));
     }
     expect(maxDrift).toBeLessThan(0.05);
     runSteps(rt, 3);

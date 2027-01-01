@@ -163,6 +163,9 @@ export class HumanController implements IPlayerController {
     // The ball is on its way to him: a press now is kept and played first time when it arrives.
     const coming = !hasBall && s.phase === 'inPlay' && (incoming || (loose && ballComingTo(s, self)));
     this.updatePreview(s, self, hasBall || coming, aim);
+    // At a restart he looks at the man he would give it to until an arrow says otherwise.
+    const mate = this.previewId !== null ? s.players[this.previewId] : undefined;
+    if (mate && !aim && hasBall && s.phase !== 'inPlay' && s.phase !== 'penalty') cmd.setFaceTarget(mate.x, mate.z);
     if (hasBall && self.isGoalkeeper && poss.state === 'gkHeld') return this.keeperHands(cmd, time, aim);
     this.heldSince = -1;
     const attacking = hasBall || poss.teamInPossession === self.side || incoming || (loose && ballDist < 2.2);

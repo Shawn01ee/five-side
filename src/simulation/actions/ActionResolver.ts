@@ -110,8 +110,10 @@ export class ActionResolver {
             else if (intent.style !== 'normal') this.world.events.publish('TechniqueUsed', { playerId: player.id, technique: intent.style });
           }
         } else {
-          dirX = intent.aim ? intent.aim.x : Math.cos(player.facing);
-          dirZ = intent.aim ? intent.aim.z : Math.sin(player.facing);
+          // He opens up to the man he gives it to, not to the arrow that picked him.
+          const mate = intent.targetId !== null ? this.world.player(intent.targetId) : null;
+          dirX = mate ? mate.position.x + mate.velocity.x * 0.35 - ball.position.x : intent.aim ? intent.aim.x : Math.cos(player.facing);
+          dirZ = mate ? mate.position.z + mate.velocity.z * 0.35 - ball.position.z : intent.aim ? intent.aim.z : Math.sin(player.facing);
           const lofted = intent.style === 'lofted' || intent.style === 'loftedThrough';
           const inHands = owns && possession.state === 'gkHeld';
           // Out of the hands: rolled out along the ground, or dropped on to the foot and kicked long.
@@ -140,7 +142,8 @@ export class ActionResolver {
           dx = Math.cos(player.facing);
           dz = Math.sin(player.facing);
         }
-        player.startTackle(slide, dx, dz, t.lungeSpeed, { windup: t.windup, active: t.active, recover: t.recover });
+        const pace = slide ? clamp(player.speed + 0.3, this.tuning.tackle.slide.slowest, t.lungeSpeed) : t.lungeSpeed;
+        player.startTackle(slide, dx, dz, pace, { windup: t.windup, active: t.active, recover: t.recover });
         return;
       }
       case 'dive': {
@@ -225,7 +228,7 @@ export class ActionResolver {
     const top = speedProfile(player.attributes, this.tuning.movement).sprint * skills.burstSpeedFactor;
     if (move === 'burst') {
       // Struck faster than he can run, so it leads him all the way and he chases it down.
-      this.dribbling.knockOn(player, dx, dz, Math.max(top * skills.burstBallFactor, along + 3.5), skills.burstFree, time);
+      this.dribbling.knockOn(player, dx, dz, Math.max(top * skills.burstBallFactor, along + skills.burstBallGain), skills.burstFree, time);
       player.consumeStamina(skills.burstStamina);
     } else if (move === 'nutmeg' && blocker) {
       // Through his legs: firm enough to run past him, and he cannot get a foot to it if he

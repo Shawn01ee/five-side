@@ -1,5 +1,7 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { ControlAction } from '../src/domain/interfaces/IHumanInput';
+import { wrapAngle } from '../src/domain/math/Vec';
 import { copyMatchSnapshot, createMatchSnapshot, type MatchSnapshotState } from '../src/domain/models/MatchSnapshot';
 import { RigMaterialCache } from '../src/rendering/views/PlayerRig';
 import { PlayerView } from '../src/rendering/views/PlayerView';
@@ -31,6 +33,10 @@ const kickOnTheRun = (key: ControlAction, aim?: ControlAction): Moment[] => {
   world.possession.gainControl(me.id, 'home', coordinator.simulationTime);
   m.input.hold('right', 'sprint');
   m.run(0.85);
+  // One of his own where he aims: that is who gets the ball.
+  const mate = world.team('home').getPlayers().find((p) => p !== me && p.identity.role !== 'GK')!;
+  const across = aim === 'up' ? -1 : aim === 'down' ? 1 : 0;
+  mate.placeAt(me.position.x + (across === 0 ? 9 : 2.5), across * 7, 0);
   if (aim) m.input.hold(aim);
   m.run(0.05);
   m.input.hold(key);
@@ -83,9 +89,9 @@ describe('One movement runs into the next', () => {
       arms.push([at.time, Math.max(Math.abs(view.rig.shoulders[0].rotation.x), Math.abs(view.rig.shoulders[1].rotation.x))]);
     }
     const out = (from: number, to: number): number => Math.max(...arms.filter(([t]) => t >= from && t < to).map(([, a]) => a));
-    // The game is done with the kick, his arms are still out for it (a runner's are at 0.2); a moment later he runs as before.
-    expect(out(over, over + 0.06)).toBeGreaterThan(0.3);
-    expect(out(over + 0.2, over + 0.6)).toBeLessThan(0.25);
+    // The game is done with the kick, his arms are still out for it (a runner's are at 0.34); a moment later he runs as before.
+    expect(out(over, over + 0.06)).toBeGreaterThan(0.45);
+    expect(out(over + 0.2, over + 0.6)).toBeLessThan(0.38);
   });
 
   it('he is firm all the same: set for the strike when the foot meets the ball, and his trunk does not rock afterwards', () => {
@@ -121,6 +127,104 @@ describe('One movement runs into the next', () => {
       }
       expect(strike).toBeLessThan(0.2);
       expect(turns, key).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('passing to either side the foot goes with the ball, and his body opens without a jerk', () => {
+    for (const side of ['up', 'down'] as const) {
+      const all = kickOnTheRun('shortPass', side);
+      const id = all[0]!.frame.players.findIndex((p) => p.action === 'kick' || p.id === 4);
+      const view = new PlayerView(id, LOOK, new RigMaterialCache(), 1);
+      const foot = new Vector3();
+      const trail: Array<readonly [x: number, z: number]> = [];
+      let fastest = 0;
+      let was = Number.NaN;
+      let off = Number.NaN;
+      let struck = -1;
+      for (let i = 1; i < all.length; i++) {
+        const { frame, time } = all[i]!;
+        view.update(all[i - 1]!.frame, frame, 1, DT, frame.ball);
+        const me = frame.players[id]!;
+        const shown = -view.rig.root.rotation.y;
+        if (time > 0 && i > 1) fastest = Math.max(fastest, Math.abs(wrapAngle(shown - was)) / DT);
+        was = shown;
+        view.rig.root.updateMatrixWorld(true);
+        view.rig.toes[view.kickLeg].getWorldPosition(foot);
+        trail.push([foot.x - me.x, foot.z - me.z]);
+        if (struck < 0 && me.action === 'kick' && me.actionPhase !== 'windup') struck = i;
+        // Where the foot goes in the twentieth of a second after the strike, and where the ball goes, both as he sees them on the run.
+        if (struck > 0 && i === struck + 6) {
+          const [a, b] = [trail.at(-7)!, trail.at(-1)!];
+          const { ball, players } = all[struck]!.frame;
+          const him = players[id]!;
+          off = Math.abs(wrapAngle(Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(ball.vz - him.vz, ball.vx - him.vx)));
+        }
+      }
+      expect(off, side).toBeLessThan(1.6); // it was up to 2.4: the foot went back the other way
+      expect(fastest, side).toBeLessThan(12); // it was 19 rad/s
+    }
+  });
+
+  it('he slides in at the pace he has and runs on out of it: no leap, no dead stop', () => {
+    for (const sprint of [true, false]) {
+      const m = humanMatch(3);
+      const { world, coordinator } = m.runtime;
+      m.input.hold('shortPass');
+      m.run(DT);
+      m.input.release('shortPass');
+      m.run(0.4);
+      const me = world.team('home').getPlayers().find((p) => p.identity.role === 'PIV')!;
+      (coordinator as unknown as { sys: { switcher: { switchTo(id: number): void } } }).sys.switcher.switchTo(me.id);
+      for (const p of world.players) if (p !== me) p.placeAt(p.side === 'home' ? -18 : 18, -9 + p.id * 2, 0);
+      me.placeAt(-9, 0, 0);
+      world.ball.placeAt(15, 0);
+      world.possession.loseControl();
+      m.input.hold('right', ...(sprint ? (['sprint'] as const) : []));
+      m.run(0.9);
+      const pace = me.speed;
+      m.input.hold('loftedPass');
+      m.run(DT);
+      m.input.release('loftedPass');
+      expect(me.action.kind).toBe('slide');
+      const from = me.position.x;
+      let hardest = 0;
+      let slowest = Infinity;
+      let last = me.speed;
+      while (me.action.kind === 'slide') {
+        m.run(DT);
+        hardest = Math.max(hardest, Math.abs(me.speed - last));
+        last = me.speed;
+        slowest = Math.min(slowest, me.speed);
+      }
+      expect(hardest).toBeLessThan(1); // it used to leap by 3 m/s in one step
+      expect(slowest).toBeGreaterThan(0.3);
+      expect(me.speed).toBeGreaterThan(Math.min(pace, 4) * 0.5);
+      expect(me.position.x - from).toBeLessThan(3.6);
+    }
+  });
+
+  it('a taker steps round the ball: it is in front of him whichever way he aims, and he puts no foot on it', () => {
+    const m = humanMatch(5);
+    const { coordinator, world } = m.runtime;
+    m.run(0.3);
+    const id = coordinator.snapshot.restart.takerId!;
+    expect(coordinator.snapshot.phase).toBe('kickOff');
+    expect(coordinator.snapshot.controlledPlayerId).toBe(id);
+    const me = world.player(id);
+    for (const [key, x, z] of [['down', 0, 1], ['left', -1, 0], ['up', 0, -1], ['right', 1, 0]] as const) {
+      m.input.hold(key);
+      m.run(0.8);
+      m.input.release(key);
+      const { ball } = world;
+      const [dx, dz] = [ball.position.x - me.position.x, ball.position.z - me.position.z];
+      expect(Math.hypot(dx, dz), key).toBeCloseTo(0.45, 1);
+      expect((dx * x + dz * z) / Math.hypot(dx, dz), key).toBeGreaterThan(0.97);
+      expect(Math.cos(me.facing) * x + Math.sin(me.facing) * z, key).toBeGreaterThan(0.97);
+      const view = new PlayerView(id, LOOK, new RigMaterialCache(), 1);
+      const frame = createMatchSnapshot(world.players.length);
+      copyMatchSnapshot(coordinator.snapshot, frame);
+      view.update(frame, frame, 1, DT, frame.ball);
+      expect(view.animationState).not.toBe('soleHold');
     }
   });
 });
