@@ -65,6 +65,8 @@ export class MovementSystem {
   /** Roulette turning direction per player, fixed when the spin starts (0 = none yet). */
   private readonly spin = new Int8Array(64);
 
+  private readonly stride = GameplayConfig.strideKick;
+
   /** The ball this step (for running on to a flicked or slipped ball); null in bare tests. */
   private ball: BallState | null = null;
 
@@ -164,12 +166,16 @@ export class MovementSystem {
       speed = profile.jog;
     }
     if (hasBall && !cmd.precise) speed *= cmd.speedTier === 'sprint' ? this.cfg.sprintDribbleFactor : this.cfg.dribbleSpeedFactor;
-    if (action.kind === 'kick') speed *= this.cfg.kickMoveFactor;
+    // A kick on the run: how far off his line it goes, and whether it goes back where he came from (0 to 1).
+    const kicking = action.kind === 'kick' && player.speed > this.stride.runFrom;
+    const kickOff = kicking ? wrapAngle(headingOf(action.dirX, action.dirZ) - headingOf(player.velocity.x, player.velocity.z)) : 0;
+    const backward = smoothstep(1.3, 2.5, Math.abs(kickOff));
+    if (action.kind === 'kick') speed *= kicking ? lerp(this.stride.keep[action.kickKind ?? 'pass'], this.stride.back, backward) : this.stride.back;
 
     // He runs fastest the way he is facing: sideways and backward are slower, so a sharp
     // change of direction costs speed until the body has turned (a jockeying defender and
     // a keeper move to their own rules; a dribbler is allowed to turn with the ball).
-    if (magnitude > 1e-4 && !cmd.precise && !player.isGoalkeeper) {
+    if (magnitude > 1e-4 && !cmd.precise && !player.isGoalkeeper && !kicking) {
       const off = wrapAngle(headingOf(cmd.move.x, cmd.move.z) - player.facing);
       const factor = directionalSpeedFactor(off, this.cfg);
       speed *= hasBall ? Math.max(factor, 0.8) : factor;
@@ -183,6 +189,10 @@ export class MovementSystem {
     // A cut or a stop sheds speed sideways: agile players change direction sharper.
     this.params.braking = this.cfg.braking * lerp(this.cfg.brakingAgilityMin, this.cfg.brakingAgilityMax, attrs.agility01);
     this.params.turnRate = turnRate;
+    if (kicking) {
+      this.params.acceleration = lerp(this.stride.grip, this.params.acceleration, backward);
+      this.params.braking = lerp(this.stride.grip, this.params.braking, backward);
+    }
     player.move(this.desired, this.params as MovementParams, dt, sprinting);
 
     // Stamina.
@@ -198,7 +208,11 @@ export class MovementSystem {
     if (hasBall && action.kind === 'none' && magnitude > 0.1 && !cmd.hasFaceTarget) {
       player.turnToward(headingOf(cmd.move.x, cmd.move.z), turnRate * this.ownerTurnBoost, dt);
     } else if (action.kind === 'kick') {
-      if (action.kickKind !== 'sideVolley') player.turnToward(headingOf(action.dirX, action.dirZ), turnRate * 2.5, dt);
+      if (action.kickKind !== 'sideVolley') {
+        const aim = headingOf(action.dirX, action.dirZ);
+        const { open } = this.stride;
+        player.turnToward(kicking && backward < 0.5 ? aim - kickOff + clamp(kickOff, -open, open) : aim, turnRate * 2.5, dt);
+      }
     } else if (cmd.hasFaceTarget) {
       const fx = cmd.faceTarget.x - player.position.x;
       const fz = cmd.faceTarget.z - player.position.z;

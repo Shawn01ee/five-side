@@ -6,7 +6,7 @@ import type { CelebrationStyle } from '../../domain/models/Types';
 import { ElasticoPath, RunArms, StepOverPath, Strikes, WalkArms, type BallPath, type Strike } from '../motion/clips';
 import { Footwork, type FootworkInput } from '../motion/Footwork';
 import { footOf, reachAnkle, solveLeg, type FootPlace } from '../motion/LegIK';
-import { BUILD, CHANNELS, packPose, resetPose, STANCE_SPREAD, STANDING_HIP, unpackPose, zeroPose, type Pose } from '../motion/Pose';
+import { BUILD, CHANNELS, legChannels, packPose, resetPose, STANCE_SPREAD, STANDING_HIP, unpackPose, zeroPose, type Pose } from '../motion/Pose';
 import type { PlayerRig } from './PlayerRig';
 
 export { solveLeg };
@@ -111,6 +111,8 @@ export class PlayerAnimation {
   private low = 0;
   private lastProgress = 0;
   private look = 0;
+  /** A strike on its way through: it swings out into the next stride, longer than the kick itself lasts. */
+  private through: { readonly strike: Strike; readonly leg: 0 | 1; readonly lasts: number; at: number } | null = null;
   private readonly place: FootPlace = { f: 0, s: 0, h: 0, heel: 0 };
 
   constructor(
@@ -211,6 +213,7 @@ export class PlayerAnimation {
     else if (!this.onFeet && this.initialised) feet.adopt(this.current, this.rig.hips.position.y, at);
 
     const strike = state === 'kick' && input.kickKind !== 'header' ? Strikes[strikeOf(input.kickKind)] : null;
+    const through = this.followThrough(input, strike, dt);
     if (strike && input.phase === 'windup') {
       const pace = Math.max(3, (input.progress - this.lastProgress) / Math.max(dt, 1e-3));
       const right = k === 1 ? 1 : -1;
@@ -227,10 +230,11 @@ export class PlayerAnimation {
     let free: 0 | 1 | null = null;
     switch (state) {
       case 'kick':
-        if (strike) {
+        if (!strike) drop = this.header(input);
+        else if (!through) {
           free = k;
-          (input.phase === 'windup' ? strike.bodyBefore : strike.bodyAfter).over(t, input.progress, k, this.strikeWeight(input));
-        } else drop = this.header(input);
+          strike.bodyBefore.over(t, input.progress, k, 1);
+        }
         break;
       case 'skill':
         free = this.trick(input);
@@ -251,8 +255,13 @@ export class PlayerAnimation {
       default:
         break;
     }
+    if (through) {
+      if (this.hold(through.at) > 0.5) free = through.leg;
+      through.strike.bodyAfter.over(t, through.at, through.leg, 1 - smoothstep(0.45, 1, through.at));
+    }
     feet.legs(t, drop, free, dt);
-    if (strike) this.strikingLeg(input, strike, k);
+    if (through) this.strikingLeg(input, through.strike, through.leg, through.at, false);
+    else if (strike) this.strikingLeg(input, strike, k, input.progress, true);
     else if (state === 'skill' && input.phase === 'windup') this.trickLeg(input, k);
     if (state === 'gkHold' || state === 'gkReady') this.keeperHands(input, state === 'gkHold');
     this.gaze(input, dt);
@@ -506,18 +515,29 @@ export class PlayerAnimation {
   // Strikes
   // ---------------------------------------------------------------------------
 
-  /** A strike's hold on the body: all of it through the ball, then the run takes over again. */
-  private strikeWeight(input: AnimationInput): number {
-    return input.phase === 'windup' ? 1 : 1 - smoothstep(0.42, 0.95, input.progress);
+  /**
+   * Once the ball is struck the leg swings on by its own clock, into the next stride: the game is done
+   * with a kick in a fifth of a second, a leg is not. Any other movement takes over at once.
+   */
+  private followThrough(input: AnimationInput, strike: Strike | null, dt: number): typeof this.through {
+    if (strike) {
+      if (input.phase === 'windup') this.through = null;
+      else this.through ??= { strike, leg: this.kickingLeg, lasts: THROUGH[strikeOf(input.kickKind)], at: 0 };
+    } else if (!RUNS_ON.has(this._state)) this.through = null;
+    if (this.through && (this.through.at += dt / this.through.lasts) >= 1) this.through = null;
+    return this.through;
+  }
+
+  /** How much of the striking leg is still the strike's: all of it on the way up, none once it comes down as his next step. */
+  private hold(at: number): number {
+    return 1 - smoothstep(0.42, 0.84, at);
   }
 
   /** The leg that strikes: drawn swing, with the foot put on the ball for the contact. */
-  private strikingLeg(input: AnimationInput, strike: Strike, k: 0 | 1): void {
+  private strikingLeg(input: AnimationInput, strike: Strike, k: 0 | 1, p: number, windup: boolean): void {
     const t = this.target;
-    const p = input.progress;
-    const windup = input.phase === 'windup';
     const right = k === 1 ? 1 : -1;
-    const weight = this.strikeWeight(input);
+    const weight = windup ? 1 : this.hold(p);
     const thigh = t.thigh[k];
     const knee = t.knee[k];
     const ankle = t.ankle[k];
@@ -525,7 +545,7 @@ export class PlayerAnimation {
     // The drawn leg hangs from hips that lean and turn; it is drawn upright, so the hips' tilt is taken out.
     t.thigh[k] = t.knee[k] = t.ankle[k] = t.spread[k] = t.toe[k] = 0;
     (windup ? strike.legBefore : strike.legAfter).over(t, p, k, 1);
-    const contact = windup ? smoothstep(0.7, 1, p) : 1 - smoothstep(0, 0.2, p);
+    const contact = windup ? smoothstep(0.7, 1, p) : 1 - smoothstep(0, 0.11, p);
     if (contact > 0 && input.ballDistance < 1.45) {
       const drawn = [t.thigh[k], t.knee[k], t.spread[k]] as const;
       const k1 = this.rig.dims.hipHeight / STANDING_HIP;
@@ -640,7 +660,7 @@ export class PlayerAnimation {
   private inertialize(input: AnimationInput, dt: number, halflife: number): void {
     const tgt = this.tArr;
     packPose(this.target, tgt);
-    const key = `${this._state}|${input.phase}|${input.skillMove ?? ''}`;
+    const key = this.through ? 'through' : `${this._state}|${input.phase}|${input.skillMove ?? ''}`;
     const cur = this.cArr;
     if (!this.initialised) {
       cur.set(tgt);
@@ -651,10 +671,15 @@ export class PlayerAnimation {
     } else {
       const transition = key !== this.lastKey;
       // A sprinter's knee turns at up to about 25 rad/s; a strike is meant to whip through faster still.
-      const jump = this._state === 'kick' ? Infinity : 0.25 + 26 * dt;
-      const y = (2 * Math.LN2) / (halflife + 1e-5);
-      const e = Math.exp(-y * dt);
+      const striking = this._state === 'kick' || this.through !== null;
+      const jump = striking ? Infinity : 0.25 + 26 * dt;
+      // Only the leg whips into a strike. The rest of him flows into it out of the run.
+      const quick = (2 * Math.LN2) / (halflife + 1e-5);
+      const gentle = striking && input.kickKind !== 'sideVolley' && input.kickKind !== 'overhead' ? Math.min(quick, BODY_INTO_KICK) : quick;
+      const whip = LEG_CHANNELS[this.kickingLeg];
       for (let i = 0; i < CHANNELS; i++) {
+        const y = whip.has(i) ? quick : gentle;
+        const e = Math.exp(-y * dt);
         if (transition || Math.abs(tgt[i]! - this.pArr[i]!) > jump) {
           // Carry the current pose into the new motion: on a state change also half of
           // its velocity (the new motion's own velocity is unknown); on a mere target jump
@@ -1084,6 +1109,14 @@ export class PlayerAnimation {
     rig.hips.position.y = hips;
   }
 }
+
+/** How long a leg swings on after the ball has gone (s), until it lands as his next step. */
+const THROUGH = { pass: 0.4, chip: 0.38, lofted: 0.46, shot: 0.48 } as const;
+/** What he may be doing meanwhile; anything else ends the swing. */
+const RUNS_ON: ReadonlySet<AnimationState> = new Set<AnimationState>(['idle', 'walk', 'jog', 'sprint']);
+/** How quickly trunk, arms and standing leg give themselves to a strike (1/s). */
+const BODY_INTO_KICK = 46;
+const LEG_CHANNELS = [new Set(legChannels(0)), new Set(legChannels(1))] as const;
 
 /** The strike a kick is drawn as. */
 const strikeOf = (kind: KickKind | null): keyof typeof Strikes => (kind === 'shot' || kind === 'lofted' || kind === 'chip' ? kind : 'pass');

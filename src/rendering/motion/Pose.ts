@@ -69,6 +69,10 @@ const PAIRED = ['legOut', 'spread', 'toe', 'thigh', 'knee', 'ankle', 'swing', 'r
 /** Pose channels, in a fixed order, for inertialization. */
 export const CHANNELS = SINGLE.length + 2 * PAIRED.length;
 
+/** Which channels belong to this leg. */
+export const legChannels = (leg: 0 | 1): readonly number[] =>
+  PAIRED.flatMap((k, i) => (k === 'legOut' || k === 'spread' || k === 'toe' || k === 'thigh' || k === 'knee' || k === 'ankle' ? [SINGLE.length + 2 * i + leg] : []));
+
 export const packPose = (p: Pose, out: Float64Array): void => {
   let i = 0;
   for (const k of SINGLE) out[i++] = p[k];

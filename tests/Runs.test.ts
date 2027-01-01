@@ -128,7 +128,7 @@ describe('Off-ball runs by play style', () => {
 
   it('with the ball near their goal somebody goes into the area for it', () => {
     let arrived = 0;
-    for (const seed of [11, 12, 13]) {
+    for (const seed of [11, 12, 13, 14, 15, 16, 17, 18]) {
       let was = false;
       watch({}, 100, seed, (s, t) => {
         const runner = s.players.find((p) => p.side === 'home' && t.runOf(p.id) === 'arrive');
