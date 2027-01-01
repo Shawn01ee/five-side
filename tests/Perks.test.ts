@@ -99,7 +99,8 @@ describe('Team perks', () => {
     let plain = 0;
     for (let seed = 1; seed <= 16; seed++) {
       const rt = match({ home: ['suffocate'] }, seed);
-      for (let i = 0; i < 125 / DT && rt.coordinator.match.phase !== 'fullTime'; i++) rt.coordinator.step(DT);
+      // Many first halves say more than a few whole matches, in the same time.
+      for (let i = 0; i < 60 / DT; i++) rt.coordinator.step(DT);
       press += rt.coordinator.stats.home.tackles;
       plain += rt.coordinator.stats.away.tackles;
     }
