@@ -190,6 +190,7 @@ describe('The user after his own player is sent off', () => {
     victim.placeAt(-4, 0, 0);
     coordinator.stageBall(-3.58, 0, victim.id);
     m.run(DT);
+    tackler.drive(7, 0, DT); // at a run: he slides in at the pace he has
     m.input.hold('loftedPass');
     m.run(DT);
     m.input.release('loftedPass');

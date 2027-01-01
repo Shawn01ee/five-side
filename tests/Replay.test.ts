@@ -86,7 +86,7 @@ describe('Goal replay', () => {
   });
 
   it('forgets a goal on reset, so the next clip is not an old one', () => {
-    const { recorder } = recordGoal(8);
+    const { recorder } = recordGoal(8, 3);
     expect(recorder.hasGoal).toBe(true);
     recorder.reset();
     expect(recorder.hasGoal).toBe(false);

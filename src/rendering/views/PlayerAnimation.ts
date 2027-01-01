@@ -19,6 +19,8 @@ export interface AnimationInput {
   readonly phase: ActionPhase;
   readonly progress: number;
   readonly kickKind: KickKind | null;
+  /** Which way the last kick goes, off the way he faces (rad, + = to his right). */
+  readonly kickTurn: number;
   readonly diveHeight: number;
   /** +1 when the action direction is to the player's right, -1 left. */
   readonly actionSide: number;
@@ -111,6 +113,8 @@ export class PlayerAnimation {
   private low = 0;
   private lastProgress = 0;
   private look = 0;
+  /** Where the foot met the ball, off the drawn swing (thigh, knee, spread). */
+  private readonly met: [number, number, number] = [0, 0, 0];
   /** A strike on its way through: it swings out into the next stride, longer than the kick itself lasts. */
   private through: { readonly strike: Strike; readonly leg: 0 | 1; readonly lasts: number; at: number } | null = null;
   private readonly place: FootPlace = { f: 0, s: 0, h: 0, heel: 0 };
@@ -234,6 +238,9 @@ export class PlayerAnimation {
         else if (!through) {
           free = k;
           strike.bodyBefore.over(t, input.progress, k, 1);
+          this.openTo(input.kickTurn, smoothstep(0, 0.8, input.progress));
+          // He has picked his man out before he hits it.
+          t.look = clamp(input.kickTurn * 0.7, -1.05, 1.05) * smoothstep(0, 0.35, input.progress) * (1 - smoothstep(0.55, 0.95, input.progress));
         }
         break;
       case 'skill':
@@ -257,7 +264,9 @@ export class PlayerAnimation {
     }
     if (through) {
       if (this.hold(through.at) > 0.5) free = through.leg;
-      through.strike.bodyAfter.over(t, through.at, through.leg, 1 - smoothstep(0.45, 1, through.at));
+      const hold = 1 - smoothstep(0.45, 1, through.at);
+      through.strike.bodyAfter.over(t, through.at, through.leg, hold);
+      this.openTo(input.kickTurn, hold);
     }
     feet.legs(t, drop, free, dt);
     if (through) this.strikingLeg(input, through.strike, through.leg, through.at, false);
@@ -312,7 +321,7 @@ export class PlayerAnimation {
       const at = feet.gait + (i === 0 ? 0 : 0.5);
       const walk = feet.standing ? 0 : smoothstep(0.35, 1.2, input.speed);
       // An arm hangs from a leaning chest: it swings about the vertical, not about the back.
-      t.swing[i] = t.lean + lerp(0.03 * walk + WalkArms.swing.at(at) * walk, RunArms.swing.at(at) * lerp(0.66, 1, feet.speeding), run);
+      t.swing[i] = t.lean + lerp(0.03 * walk + WalkArms.swing.at(at) * walk, RunArms.swing.at(at) * lerp(0.78, 1, feet.speeding), run);
       t.elbow[i] = lerp(lerp(0.28, WalkArms.elbow.at(at), walk), RunArms.elbow.at(at), run);
       t.raise[i] = lerp(lerp(0.15, WalkArms.raise.at(at), walk), RunArms.raise.at(at), run);
       t.reach[i] = lerp(WalkArms.reach.at(at) * walk, RunArms.reach.at(at), run);
@@ -533,7 +542,16 @@ export class PlayerAnimation {
     return 1 - smoothstep(0.42, 0.84, at);
   }
 
-  /** The leg that strikes: drawn swing, with the foot put on the ball for the contact. */
+  /** The chest opens further toward a pass to the side than the hips do. */
+  private openTo(turn: number, weight: number): void {
+    this.target.twist += clamp(turn, -1.5, 1.5) * 0.24 * weight;
+  }
+
+  /**
+   * The leg that strikes: drawn swing, with the foot put on the ball for the contact. It swings the way
+   * the ball goes, whichever way he faces: across the body off the inside of the foot, out to his own
+   * side off the outside of it, or back off the heel.
+   */
   private strikingLeg(input: AnimationInput, strike: Strike, k: 0 | 1, p: number, windup: boolean): void {
     const t = this.target;
     const right = k === 1 ? 1 : -1;
@@ -545,15 +563,37 @@ export class PlayerAnimation {
     // The drawn leg hangs from hips that lean and turn; it is drawn upright, so the hips' tilt is taken out.
     t.thigh[k] = t.knee[k] = t.ankle[k] = t.spread[k] = t.toe[k] = 0;
     (windup ? strike.legBefore : strike.legAfter).over(t, p, k, 1);
-    const contact = windup ? smoothstep(0.7, 1, p) : 1 - smoothstep(0, 0.11, p);
+    const most = strike.open > 0 ? Math.PI : 1.1;
+    const turn = clamp(input.kickTurn, -most, most);
+    const [ahead, aside] = [Math.cos(turn), Math.sin(turn)];
+    const swing = t.thigh[k];
+    t.thigh[k] = swing * ahead;
+    t.spread[k] = t.spread[k] * ahead + swing * aside * right * 0.8;
+    if (!windup && ahead < 0) t.knee[k] += ahead * 0.7 * smoothstep(0, 0.25, p); // the heel comes up behind him
+    const open = strike.open > 0 ? footOpen(turn * right, strike.open) : 0;
+    if (strike.open > 0) t.legOut[k] *= open / strike.open;
+    const drawn = [t.thigh[k], t.knee[k], t.spread[k]] as const;
+    const contact = windup ? smoothstep(0.7, 1, p) : 0;
     if (contact > 0 && input.ballDistance < 1.45) {
-      const drawn = [t.thigh[k], t.knee[k], t.spread[k]] as const;
       const k1 = this.rig.dims.hipHeight / STANDING_HIP;
-      t.legOut[k] = strike.open * right;
-      reachAnkle(t, k, input.ballForward - strike.behind * k1, Math.max(0.09, input.ballHeight + strike.above), input.ballSide - right * (strike.open > 0 ? 0.02 : 0.03), this.footwork.hipsUp, this.rig.dims);
+      t.legOut[k] = open * right;
+      const beside = right * (strike.open > 0 ? 0.02 : 0.03) * Math.abs(ahead);
+      reachAnkle(t, k, input.ballForward - strike.behind * k1 * ahead, Math.max(0.09, input.ballHeight + strike.above), input.ballSide - strike.behind * k1 * aside - beside, this.footwork.hipsUp, this.rig.dims);
       t.thigh[k] = lerp(drawn[0], t.thigh[k], contact);
       t.knee[k] = lerp(drawn[1], t.knee[k], contact);
       t.spread[k] = lerp(drawn[2], t.spread[k], contact);
+    }
+    // The ball was met beside the drawn swing: the swing goes on from there, not back to where it was drawn.
+    const met = this.met;
+    if (windup) {
+      met[0] = t.thigh[k] - drawn[0];
+      met[1] = t.knee[k] - drawn[1];
+      met[2] = t.spread[k] - drawn[2];
+    } else {
+      const still = 1 - smoothstep(0.1, 0.7, p);
+      t.thigh[k] += met[0] * still;
+      t.knee[k] = Math.min(-0.04, t.knee[k] + met[1] * still);
+      t.spread[k] += met[2] * still;
     }
     t.thigh[k] = lerp(thigh, t.thigh[k], weight);
     t.knee[k] = lerp(knee, t.knee[k], weight);
@@ -846,31 +886,36 @@ export class PlayerAnimation {
     const sup = k === 1 ? 0 : 1;
     const right = k === 1 ? 1 : -1;
     const p = input.progress;
-    const going = input.phase === 'active' ? p : input.phase === 'recover' ? 1 : 0;
-    const down = input.phase === 'windup' ? 0.75 * smoothstep(0, 1, p) : input.phase === 'active' ? 0.75 + 0.25 * smoothstep(0, 0.25, p) : 1 - smoothstep(0.3, 1, p);
-    const up = input.phase === 'recover' ? Math.sin(smoothstep(0.3, 1, p) * Math.PI) : 0;
-    t.height = lerp(STANDING_HIP, 0.17, down);
-    t.heightWeight = input.phase === 'recover' ? down : 1;
-    // Upright as he goes in, leaning back on his hand as he slows down.
-    t.lean = lerp(-0.45, -0.85, smoothstep(0, 0.8, going)) * down + 0.5 * up;
-    t.head = 0.4 * down;
-    t.roll = 0.22 * right * -1 * down;
-    // The tackling leg lies along the ground, a little bent once the ball is gone.
-    t.thigh[k] = lerp(0, 1.5, down) + 0.4 * up;
-    t.knee[k] = -(0.04 + 0.22 * smoothstep(0.5, 1, going)) * down - 1.0 * up;
-    t.ankle[k] = 0.15 * down;
-    // The other is folded under him: thigh forward and out, shin back along the turf.
-    t.thigh[sup] = 1.25 * down + 0.5 * up;
-    t.knee[sup] = -2.25 * down - 1.0 * up;
-    t.legOut[sup] = 0.35 * down;
-    t.ankle[sup] = -0.4 * down;
-    // One hand back on the turf, the other arm up for balance.
-    t.swing[sup] = -0.75 * down;
-    t.raise[sup] = 0.35 * down;
-    t.elbow[sup] = 0.12;
-    t.swing[k] = 0.5 * down;
-    t.raise[k] = 0.95 * down;
-    t.elbow[k] = 0.5;
+    const [windup, active] = [input.phase === 'windup', input.phase === 'active'];
+    const going = active ? p : windup ? 0 : 1;
+    // The leg goes first, the hips follow it down; he comes up over the folded leg while he still slides.
+    const reach = windup ? 0.8 * smoothstep(0, 1, p) : active ? 0.8 + 0.2 * smoothstep(0, 0.3, p) : 1 - smoothstep(0.15, 0.7, p);
+    const down = windup ? 0.34 * smoothstep(0.1, 1, p) : active ? lerp(0.34, 1, smoothstep(0, 0.5, p)) : 1 - smoothstep(0.12, 0.72, p);
+    const up = windup || active ? 0 : Math.sin(Math.PI * smoothstep(0.12, 0.95, p));
+    t.height = lerp(STANDING_HIP, 0.22, down);
+    // Carried by his standing leg until he sits, and by the other one as soon as it is under him.
+    t.heightWeight = windup ? 0 : active ? smoothstep(0.05, 0.45, p) : smoothstep(0.3, 0.9, down);
+    // Sitting back as he goes in, on to his hand as he slows down, then forward over his foot to get up.
+    t.lean = -lerp(0.3, 0.72, smoothstep(0, 0.7, going)) * Math.max(down, 0.5 * reach) + 0.62 * up;
+    t.head = 0.42 * down - 0.25 * up;
+    t.roll = -0.24 * right * down;
+    // The tackling leg skims the turf, toes up, a little bent once the ball is gone; then it is the one he stands up on.
+    t.thigh[k] = 1.47 * reach + 0.85 * up;
+    t.knee[k] = -(0.06 + 0.16 * smoothstep(0.5, 1, going)) * reach - 1.35 * up;
+    t.ankle[k] = 0.25 * reach;
+    // The other pushes off, and is folded under him: thigh forward and out, shin back along the turf.
+    const push = windup ? Math.sin(Math.PI * p) : 0;
+    t.thigh[sup] = 1.38 * down - 0.35 * push + 0.1 * up;
+    t.knee[sup] = -2.6 * down - 0.35 * push - 0.9 * up;
+    t.legOut[sup] = 0.4 * down * -right;
+    t.ankle[sup] = -0.4 * Math.max(down, up);
+    // One hand back on the turf, the other arm out for balance; both drive him up again.
+    t.swing[sup] = -0.8 * down - 0.5 * up;
+    t.raise[sup] = 0.38 * down + 0.15 * up;
+    t.elbow[sup] = lerp(0.9, 0.15, down);
+    t.swing[k] = 0.45 * down + 0.5 * up;
+    t.raise[k] = 0.8 * down + 0.15 * up;
+    t.elbow[k] = lerp(1.2, 0.5, down);
   }
 
   /** Knocked off balance: pitched forward and sideways, three short steps to save himself, arms flying. */
@@ -1109,6 +1154,18 @@ export class PlayerAnimation {
 const THROUGH = { pass: 0.4, chip: 0.38, lofted: 0.46, shot: 0.48 } as const;
 /** What he may be doing meanwhile; anything else ends the swing. */
 const RUNS_ON: ReadonlySet<AnimationState> = new Set<AnimationState>(['idle', 'walk', 'jog', 'sprint']);
+
+/**
+ * How far the foot is turned out to meet the ball squarely. `turn`: how far to the kicking foot's own side
+ * the ball goes. Straight on, the inside of the foot needs it wide open, across the body not at all; to its
+ * own side the outside of the foot plays it, toes in; straight back it is the heel.
+ */
+const footOpen = (turn: number, open: number): number => {
+  const quarter = Math.PI / 2;
+  if (turn <= 0) return turn > -quarter ? open * (1 + turn / quarter) : 0;
+  const outside = -0.5 * Math.max(0, 1 - Math.abs(turn - 0.9) / 0.9);
+  return lerp(open * (1 - turn / quarter), outside, smoothstep(0.25, 0.7, turn));
+};
 
 /** The strike a kick is drawn as. */
 const strikeOf = (kind: KickKind | null): keyof typeof Strikes => (kind === 'shot' || kind === 'lofted' || kind === 'chip' ? kind : 'pass');

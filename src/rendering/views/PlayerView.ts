@@ -1,5 +1,5 @@
 import { GameplayConfig } from '../../config/GameplayConfig';
-import { lerp, wrapAngle } from '../../domain/math/Vec';
+import { approachAngle, lerp, wrapAngle } from '../../domain/math/Vec';
 import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import { usesWeakFoot } from '../../domain/rules/Footedness';
 import { STANDING_HIP } from '../motion/Pose';
@@ -32,6 +32,7 @@ export class PlayerView {
     phase: 'windup',
     progress: 0,
     kickKind: null,
+    kickTurn: 0,
     diveHeight: 0,
     actionSide: 1,
     hasBall: false,
@@ -57,6 +58,11 @@ export class PlayerView {
   };
   private lastAction = 'none';
   private lastFacing = Number.NaN;
+  /** How fast (rad/s) he is turning to a kick and back from it, 0 = not at all; and which way the last kick went. */
+  private turning = 0;
+  private kickHeading = 0;
+  /** The way he faced when he began to kick. */
+  private before = 0;
   private lastSpeed = 0;
 
   constructor(
@@ -94,7 +100,7 @@ export class PlayerView {
     const r = this.rendered;
     r.x = lerp(a.x, b.x, t);
     r.z = lerp(a.z, b.z, t);
-    r.facing = a.facing + wrapAngle(b.facing - a.facing) * t;
+    const facing = a.facing + wrapAngle(b.facing - a.facing) * t;
 
     // Put somewhere else between two frames (a restart, a replay beginning or ending): no run took him there.
     const covered = Number.isNaN(this.lastX) ? 0 : Math.hypot(r.x - this.lastX, r.z - this.lastZ);
@@ -102,6 +108,22 @@ export class PlayerView {
     const distance = moved ? 0 : covered;
     this.lastX = r.x;
     this.lastZ = r.z;
+
+    // The game turns him to a kick in a few hundredths of a second. A body takes its time, and comes back as calmly.
+    const striking = b.action === 'kick' && b.kickKind !== null && b.kickKind in TURN;
+    if (striking) {
+      if (this.lastAction !== 'kick') this.before = Number.isNaN(this.lastFacing) ? facing : this.lastFacing;
+      this.turning = TURN[b.kickKind as keyof typeof TURN];
+      this.kickHeading = Math.atan2(b.actionDirZ, b.actionDirX);
+    }
+    if (this.turning > 0 && !moved && !Number.isNaN(this.lastFacing)) {
+      const pace = striking || b.action === 'none' ? this.turning : TURN.other;
+      r.facing = approachAngle(this.lastFacing, facing, pace * dt);
+      if (!striking && Math.abs(wrapAngle(facing - r.facing)) < 0.02) this.turning = 0;
+    } else {
+      r.facing = facing;
+      this.turning = 0;
+    }
 
     const sameAction = a.action === b.action && a.actionPhase === b.actionPhase;
     const i = this.input;
@@ -111,9 +133,12 @@ export class PlayerView {
     i.phase = b.actionPhase;
     i.progress = sameAction ? lerp(a.actionProgress, b.actionProgress, t) : b.actionProgress;
     i.kickKind = b.kickKind;
+    i.kickTurn = wrapAngle(this.kickHeading - r.facing);
     i.diveHeight = b.diveHeight;
     i.actionSide = sideOf(b);
-    i.hasBall = b.hasBall;
+    // Over a dead ball he stands as he would without it: no sole on it, no touches.
+    const restart = curr.phase !== 'inPlay' && curr.phase !== 'penalty' && curr.restart.takerId === b.id;
+    i.hasBall = b.hasBall && !restart;
     i.holdingBall = b.hasBall && b.isGoalkeeper && curr.possession.state === 'gkHeld';
     i.isGoalkeeper = b.isGoalkeeper;
     i.distance = distance;
@@ -162,10 +187,12 @@ export class PlayerView {
     // to the strong-foot side is made with the weak foot, as the shot and pass accuracy assume.
     if (b.action === 'kick' && this.lastAction !== 'kick') {
       const lofted = b.kickKind === 'pass' || b.kickKind === 'lofted';
-      const open = ((lofted ? GameplayConfig.passing.weakFootAngleDeg : GameplayConfig.shooting.weakFootAngleDeg) * Math.PI) / 180;
+      // On the run he has no time to get round it: he takes the foot that can play it there.
+      const open = lofted && b.speed > 2.4 ? 0.65 : ((lofted ? GameplayConfig.passing.weakFootAngleDeg : GameplayConfig.shooting.weakFootAngleDeg) * Math.PI) / 180;
       const preferred = this.strongLeg === 0 ? 'left' : 'right';
       const aerial = b.kickKind === 'header' || b.kickKind === 'overhead' || b.kickKind === 'throw';
-      const weak = !aerial && b.skillMove !== 'rabona' && usesWeakFoot(b.facing, b.actionDirX, b.actionDirZ, preferred, open);
+      // Seen from before he turned: to his side he plays it across his body, off the inside of the foot.
+      const weak = !aerial && b.skillMove !== 'rabona' && usesWeakFoot(this.before, b.actionDirX, b.actionDirZ, preferred, open);
       this.animation.setKickingLeg(weak ? ((1 - this.strongLeg) as 0 | 1) : this.strongLeg);
     }
     this.lastAction = b.action;
@@ -175,6 +202,9 @@ export class PlayerView {
     this.rig.root.rotation.y = -r.facing;
   }
 }
+
+/** How fast a body opens to a kick (rad/s): a pass goes off the foot, a long ball needs the hips round. */
+const TURN = { pass: 7.5, chip: 9, lofted: 11, shot: 12, other: 22 } as const;
 
 /** +1 if the action direction points to the player's right (local +Z), else -1. */
 const sideOf = (p: PlayerSnapshot): number => {
