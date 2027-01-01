@@ -1,4 +1,4 @@
-import type { Texture } from 'three';
+import { Color } from 'three';
 import type { PlayerSetup, TeamSetup } from '../../domain/models/TeamSetup';
 import { HAIR_CUTS, type RigLook } from './PlayerRig';
 
@@ -7,14 +7,25 @@ export const HAIR_COLORS = [0x1b1514, 0x3b2618, 0x6b4423, 0xa8743a, 0xd9b061] as
 /** Haircut names in `hairStyle` order (the editor's choices). */
 export const HAIR_STYLE_NAMES: readonly string[] = HAIR_CUTS.map((c) => c.name);
 
-const css = (hex: number): string => `#${hex.toString(16).padStart(6, '0')}`;
+/** WCAG contrast of two colours. */
+const contrast = (a: number, b: number): number => {
+  const light = (hex: number): number => {
+    const c = new Color(hex);
+    return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b + 0.05;
+  };
+  return Math.max(light(a), light(b)) / Math.min(light(a), light(b));
+};
 
-/** Shirt-number colour that reads on the jersey. */
-export const numberColour = (team: TeamSetup, keeper: boolean): string =>
-  css(keeper ? team.kit.goalkeeperSecondary : team.kit.secondary);
+/** The number wears the kit's second colour, unless it could not be told from the shirt: then white or black. */
+export const numberColour = (team: TeamSetup, keeper: boolean): number => {
+  const shirt = keeper ? team.kit.goalkeeperPrimary : team.kit.primary;
+  const own = keeper ? team.kit.goalkeeperSecondary : team.kit.secondary;
+  if (contrast(shirt, own) >= 3) return own;
+  return contrast(shirt, 0xf4f3ec) >= contrast(shirt, 0x14151a) ? 0xf4f3ec : 0x14151a;
+};
 
 /** How a player from the roster is dressed and built. */
-export const rigLookFor = (team: TeamSetup, p: PlayerSetup, numberTexture: Texture | null): RigLook => {
+export const rigLookFor = (team: TeamSetup, p: PlayerSetup): RigLook => {
   const keeper = p.role === 'GK';
   return {
     height: p.height,
@@ -27,6 +38,6 @@ export const rigLookFor = (team: TeamSetup, p: PlayerSetup, numberTexture: Textu
     socks: keeper ? team.kit.goalkeeperPrimary : team.kit.socks,
     boots: 0x1c1d22,
     longSleeves: keeper,
-    numberTexture,
+    number: { value: p.shirtNumber, ink: numberColour(team, keeper) },
   };
 };
