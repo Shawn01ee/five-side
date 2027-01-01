@@ -10,7 +10,7 @@ import { PlayerView } from '../src/rendering/views/PlayerView';
 import { SCENARIOS } from '../src/tools/motion-lab/Scenarios';
 
 const DIMS = { thigh: BUILD.thigh, shin: BUILD.shin, foot: BUILD.foot, hipHeight: STANDING_HIP };
-const LOOK = { height: 1.8, skin: 1, hair: 1, hairStyle: 0, jersey: 1, sleeve: 1, shorts: 1, socks: 1, boots: 1, longSleeves: false, numberTexture: null };
+const LOOK = { height: 1.8, skin: 1, hair: 1, hairStyle: 0, jersey: 1, sleeve: 1, shorts: 1, socks: 1, boots: 1, longSleeves: false, number: null };
 const FRAME = 1 / 60;
 
 describe('Key-frame curves', () => {

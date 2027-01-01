@@ -57,7 +57,7 @@ const makeView = (): PlayerView => new PlayerView(0, {
   socks: 0xffffff,
   boots: 0x101010,
   longSleeves: false,
-  numberTexture: null,
+  number: null,
 }, new RigMaterialCache(), 1);
 
 describe('Aerial kick poses', () => {

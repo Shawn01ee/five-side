@@ -7,7 +7,7 @@ import { RigMaterialCache } from '../src/rendering/views/PlayerRig';
 import { PlayerView } from '../src/rendering/views/PlayerView';
 import { DT, humanMatch } from './support/TestHarness';
 
-const LOOK = { height: 1.8, skin: 1, hair: 1, hairStyle: 0, jersey: 1, sleeve: 1, shorts: 1, socks: 1, boots: 1, longSleeves: false, numberTexture: null };
+const LOOK = { height: 1.8, skin: 1, hair: 1, hairStyle: 0, jersey: 1, sleeve: 1, shorts: 1, socks: 1, boots: 1, longSleeves: false, number: null };
 
 interface Moment {
   readonly time: number;

@@ -8,7 +8,7 @@ import { DT, humanMatch } from './support/TestHarness';
 const view = (strongLeg: 0 | 1): PlayerView =>
   new PlayerView(0, {
     height: 1.8, skin: 0xb38a6a, hair: 0x322525, hairStyle: 0, jersey: 0x329565, sleeve: 0x329565, shorts: 0xffffff,
-    socks: 0xffffff, boots: 0x101010, longSleeves: false, numberTexture: null,
+    socks: 0xffffff, boots: 0x101010, longSleeves: false, number: null,
   }, new RigMaterialCache(), strongLeg);
 
 /** A kick starting while facing +x, sent toward (dx, dz). */

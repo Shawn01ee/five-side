@@ -66,6 +66,12 @@ export const PixelQuantizeShader = {
       return mix(lo, hi, step(vec3(0.0031308), c));
     }
 
+    /** Painted in a player's tones (ToneMaterial.ts), marked by its alpha. */
+    bool isMan(ivec2 p) {
+      float a = texelFetch(tColor, p, 0).a;
+      return a > 0.25 && a < 0.75 && texelFetch(tDepth, p, 0).r < 0.99999;
+    }
+
     float bayer4(ivec2 p) {
       int x = p.x & 3;
       int y = p.y & 3;
@@ -78,7 +84,19 @@ export const PixelQuantizeShader = {
     void main() {
       ivec2 p = ivec2(gl_FragCoord.xy);
       ivec2 size = textureSize(tColor, 0);
-      vec3 color = texelFetch(tColor, p, 0).rgb;
+      vec4 drawn = texelFetch(tColor, p, 0);
+      vec3 color = drawn.rgb;
+      // A player keeps the tones he was painted with: the palette has no dark red and no dark skin.
+      if (isMan(p)) {
+        // Where one limb is in front of another its edge is a step darker.
+        float d = linearDepth(p);
+        float dl = linearDepth(clamp(p - ivec2(1, 0), ivec2(0), size - 1));
+        float dr = linearDepth(clamp(p + ivec2(1, 0), ivec2(0), size - 1));
+        float lap = max(dl, dr) - d;
+        if (drawn.a < 0.6 && uOutlineStrength > 0.0 && lap > 0.12 && dl + dr - 2.0 * d > 0.12 && lap < 3.0) color *= 0.62;
+        gl_FragColor = vec4(linearToSrgb(color), 1.0);
+        return;
+      }
 
       // Sky (wherever nothing was drawn): a gradient; at night, stars and a crescent moon.
       if (texelFetch(tDepth, p, 0).r >= 0.99999) {

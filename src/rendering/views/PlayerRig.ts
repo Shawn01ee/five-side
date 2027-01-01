@@ -9,12 +9,13 @@ import {
   Quaternion,
   SphereGeometry,
   Vector3,
-  type Texture,
 } from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { tr } from '../../i18n/Language';
 import { BUILD } from '../motion/Pose';
-import { backPatch, Body } from './BodyShapes';
+import { Body } from './BodyShapes';
+import { PrintedShirt, type BackNumber } from './ShirtNumber';
+import { toneMaterial } from './ToneMaterial';
 
 /** Visual description of one footballer (derived from identity and kit). */
 export interface RigLook {
@@ -28,7 +29,8 @@ export interface RigLook {
   readonly socks: number;
   readonly boots: number;
   readonly longSleeves: boolean;
-  readonly numberTexture: Texture | null;
+  /** On the back of the shirt. */
+  readonly number: BackNumber | null;
 }
 
 /** A darker tone of a kit colour (sock bands). */
@@ -44,8 +46,6 @@ const shade = (hex: number): number => {
 
 /** Shared unit box: the body parts are this geometry, scaled. */
 const UNIT_BOX = new BoxGeometry(1, 1, 1);
-/** Height of a back number's digits (texels are square, so the width follows the digit count). */
-const NUMBER_HEIGHT = 0.21;
 /** Unit-diameter shape for the ears. */
 const UNIT_SPHERE = new SphereGeometry(0.5, 10, 7);
 
@@ -304,31 +304,40 @@ export const headParts = (style: number): HeadParts => {
   return parts;
 };
 
-/** Shares one material per colour across all players (few state changes, little memory). */
+/** Shares one material per colour across all players (few state changes, little memory). Only a numbered shirt is a player's own. */
 export class RigMaterialCache {
   private readonly cache = new Map<number, MeshLambertMaterial>();
-  private readonly extra: MeshLambertMaterial[] = [];
+  private readonly shirts: PrintedShirt[] = [];
+  private readonly spare: PrintedShirt[] = [];
 
   get(hex: number): MeshLambertMaterial {
     let m = this.cache.get(hex);
     if (!m) {
-      m = new MeshLambertMaterial({ color: hex });
+      m = toneMaterial(hex);
       this.cache.set(hex, m);
     }
     return m;
   }
 
-  textured(texture: Texture): MeshLambertMaterial {
-    const m = new MeshLambertMaterial({ map: texture, alphaTest: 0.5 });
-    this.extra.push(m);
-    return m;
+  /** A shirt to print a number on. Handed back when the player leaves, so a new match sews no new ones. */
+  shirt(): PrintedShirt {
+    const old = this.spare.pop();
+    if (old) return old;
+    const made = new PrintedShirt();
+    this.shirts.push(made);
+    return made;
+  }
+
+  giveBack(shirt: PrintedShirt): void {
+    this.spare.push(shirt);
   }
 
   dispose(): void {
     for (const m of this.cache.values()) m.dispose();
-    for (const m of this.extra) m.dispose();
+    for (const s of this.shirts) s.material.dispose();
     this.cache.clear();
-    this.extra.length = 0;
+    this.shirts.length = 0;
+    this.spare.length = 0;
   }
 }
 
@@ -375,8 +384,9 @@ export class PlayerRig {
   readonly toes: [Group, Group] = [new Group(), new Group()];
   readonly dims: RigDimensions;
   private readonly meshes: Mesh[] = [];
+  private shirt: PrintedShirt | null = null;
 
-  constructor(look: RigLook, materials: RigMaterialCache) {
+  constructor(look: RigLook, private readonly materials: RigMaterialCache) {
     const s = look.height / 1.8;
     const thigh = BUILD.thigh * s;
     const shin = BUILD.shin * s;
@@ -384,7 +394,11 @@ export class PlayerRig {
     this.dims = { thigh, shin, foot, hipHeight: thigh + shin + foot };
 
     const skin = materials.get(look.skin);
-    const jersey = materials.get(look.jersey);
+    if (look.number) {
+      this.shirt = materials.shirt();
+      this.shirt.dress(look.jersey, look.number, this.chest, s);
+    }
+    const jersey = this.shirt?.material ?? materials.get(look.jersey);
     const sleeve = materials.get(look.sleeve);
     const shorts = materials.get(look.shorts);
     const socks = materials.get(look.socks);
@@ -410,13 +424,6 @@ export class PlayerRig {
     this.head.position.y = BUILD.head * s;
     this.head.scale.setScalar(BUILD.headSize);
     this.buildHead(look.hairStyle, skin, hair, materials.get(EYE), s);
-    if (look.numberTexture) {
-      // Back number, as big as on a real futsal shirt so it can be read in play.
-      const img = look.numberTexture.image as { width: number; height: number } | undefined;
-      const aspect = img && img.height > 0 ? img.width / img.height : 1;
-      const number = this.part(this.chest, materials.textured(look.numberTexture), s, s, s, 0, 0.08 * s, 0, backPatch(Math.min(0.3, NUMBER_HEIGHT * aspect), NUMBER_HEIGHT), false);
-      number.receiveShadow = false;
-    }
 
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1;
@@ -468,8 +475,10 @@ export class PlayerRig {
   }
 
   dispose(): void {
-    // Geometry and materials are shared; only detach.
+    // Geometry and materials are shared; only detach, and hand the shirt back.
     this.root.removeFromParent();
+    if (this.shirt) this.materials.giveBack(this.shirt);
+    this.shirt = null;
   }
 
   /**
