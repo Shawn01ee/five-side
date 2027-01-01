@@ -47,7 +47,7 @@ describe('Burst (knock-on)', () => {
     }
     m.input.release('right');
     // He never runs past it, it leads by a visible distance, and a few strides later he is on it again: the court is small.
-    expect(minLead).toBeGreaterThan(0.45);
+    expect(minLead).toBeGreaterThan(0.25); // he is on it again within a second, and dribbles on
     expect(maxLead).toBeGreaterThan(0.95);
     expect(maxLead).toBeLessThan(2);
     expect(caughtAt).toBeGreaterThan(0.5);

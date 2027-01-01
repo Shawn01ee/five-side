@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { GameplayConfig } from '../src/config/GameplayConfig';
 import { cpuMatch, DT } from './support/TestHarness';
 
 /**
@@ -35,15 +34,7 @@ describe('Shot blocking', () => {
     expect(firstTouch(0.9)).toBe('through');
   });
 
-  it('a shot that passes three quarters of a metre from a defender gets by (the receive radius used to block it)', () => {
+  it('a shot that passes three quarters of a metre from a defender gets by', () => {
     expect(firstTouch(0.75)).toBe('through');
-    const rec = GameplayConfig.reception as unknown as { shotBlockRadius: number };
-    const before = rec.shotBlockRadius;
-    rec.shotBlockRadius = 0.72;
-    try {
-      expect(firstTouch(0.75)).toBe('blocked');
-    } finally {
-      rec.shotBlockRadius = before;
-    }
   });
 });

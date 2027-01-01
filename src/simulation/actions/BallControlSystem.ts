@@ -49,13 +49,15 @@ export class BallControlSystem {
       if (d > 0.05 && this.movingAway(p, dx, dz, d)) continue;
       const aerial = by > this.cfg.maxReceiveHeight;
       if (!aerial || by <= this.cfg.maxAerialHeight) {
-        let radius = this.receiveRadius(p) * (aerial ? this.cfg.aerialRadiusFactor : 1) + (intended ? 0.15 : 0);
+        // On the ground he takes what his feet reach, and no more.
+        let radius = aerial ? this.receiveRadius(p) * this.cfg.aerialRadiusFactor + (intended ? 0.15 : 0) : GameplayConfig.dribble.reach;
         // A shot struck by the other side: he blocks it with his body or a leg in the line, not from a metre away.
         if (possession.state === 'shot' && p.side !== possession.lastTouchSide && !p.isGoalkeeper) {
           radius = Math.min(radius, this.cfg.shotBlockRadius + this.cfg.shotBlockDefending * p.attributes.defending01);
         }
         if (d < radius) {
           this.contenders.push(p);
+          if (!aerial && possession.state !== 'shot' && this.stillComing(p, dx, dz, d)) continue;
           const score = d - (intended ? 0.25 : 0);
           if (score < bestScore) {
             bestScore = score;
@@ -147,6 +149,18 @@ export class BallControlSystem {
     if (speed < 2.5) return false;
     // (dx, dz) points from the player to the ball; positive = the ball moves further off.
     return (rvx * dx + rvz * dz) / (speed * d) > 0.2;
+  }
+
+  /** The ball is on its way to his feet and will be nearer a moment from now: he lets it come. */
+  private stillComing(p: Player, dx: number, dz: number, d: number): boolean {
+    if (d <= this.cfg.footReach) return false;
+    const v = this.world.ball.velocity;
+    const rvx = v.x - p.velocity.x;
+    const rvz = v.z - p.velocity.z;
+    const closing = -(rvx * dx + rvz * dz);
+    const pace2 = rvx * rvx + rvz * rvz;
+    // Hardly nearing him at all: he puts a foot out for it.
+    return closing > 0.6 * d && closing / pace2 > 1 / 120;
   }
 
   private receiveRadius(p: Player): number {

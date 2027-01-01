@@ -35,6 +35,13 @@ export const speedProfile = (attributes: PlayerAttributes, cfg: MovementTuning =
   sprint: cfg.sprintSpeedBase + cfg.sprintSpeedPace * attributes.pace01,
 });
 
+/** How fast he goes after a ball he has knocked on: faster than any sprint, as long as he has the legs for it. */
+export const burstSpeed = (player: Player, cfg: MovementTuning = GameplayConfig.movement, skills = GameplayConfig.skills, stamina: StaminaTuning = GameplayConfig.stamina): number => {
+  const { jog, sprint } = speedProfile(player.attributes, cfg);
+  const fresh = sprint * skills.burstSpeedFactor;
+  return player.stamina >= stamina.lowThreshold ? fresh : lerp(jog, fresh, player.stamina / stamina.lowThreshold);
+};
+
 /**
  * Converts commands into motion. Input changes the desired velocity immediately; the
  * player's actual velocity follows with bounded acceleration and braking. Actions that
@@ -189,7 +196,9 @@ export class MovementSystem {
     } else {
       speed = profile.jog;
     }
-    if (hasBall && !cmd.precise) speed *= cmd.speedTier === 'sprint' ? this.cfg.sprintDribbleFactor : this.cfg.dribbleSpeedFactor;
+    // Out of his reach the ball does not slow him down: he runs for it.
+    const chasing = hasBall && this.ball !== null && Math.hypot(this.ball.position.x - player.position.x, this.ball.position.z - player.position.z) > GameplayConfig.dribble.reach;
+    if (hasBall && !chasing && !cmd.precise) speed *= cmd.speedTier === 'sprint' ? this.cfg.sprintDribbleFactor : this.cfg.dribbleSpeedFactor;
     // A kick on the run: how far off his line it goes, and whether it goes back where he came from (0 to 1).
     const kicking = action.kind === 'kick' && player.speed > this.stride.runFrom;
     const kickOff = kicking ? wrapAngle(headingOf(action.dirX, action.dirZ) - headingOf(player.velocity.x, player.velocity.z)) : 0;
@@ -224,7 +233,7 @@ export class MovementSystem {
     // Stamina.
     const sta = attrs.stamina01;
     if (sprinting && player.speed > profile.jog * 0.9) {
-      player.consumeStamina(this.staminaCfg.sprintDrainBase * (1.3 - 0.6 * sta) * this.perks.drain(player) * dt);
+      this.drain(player, 1, dt);
     } else {
       const rest = player.speed < 1 ? this.staminaCfg.restRecoverMultiplier : 1;
       player.recoverStamina((this.staminaCfg.recoverBase + this.staminaCfg.recoverStamina * sta) * rest * dt);
@@ -259,6 +268,11 @@ export class MovementSystem {
   }
 
   /** Body motion of skill moves; the dribbling system moves the ball accordingly. */
+  /** What running flat out takes out of him, `times` over. */
+  private drain(player: Player, times: number, dt: number): void {
+    player.consumeStamina(times * this.staminaCfg.sprintDrainBase * (1.3 - 0.6 * player.attributes.stamina01) * this.perks.drain(player) * dt);
+  }
+
   private skillMotion(player: Player, attrs: PlayerAttributes, dt: number, turnRate: number): void {
     const a = player.action;
     const p = a.progress;
@@ -287,13 +301,14 @@ export class MovementSystem {
         return;
       }
       case 'burst': {
-        const speed = profile.sprint * this.skills.burstSpeedFactor;
+        const speed = burstSpeed(player, this.cfg, this.skills, this.staminaCfg);
         this.params.acceleration = (this.cfg.accelerationBase + this.cfg.accelerationPace * attrs.pace01) * 1.6;
         this.params.braking = this.cfg.braking;
         this.params.turnRate = turnRate;
         this.desired.set(a.dirX * speed, a.dirZ * speed);
         player.move(this.desired, this.params as MovementParams, dt, true);
         player.turnToward(heading, turnRate * 2, dt);
+        this.drain(player, this.skills.burstDrain, dt);
         return;
       }
       case 'fakeShot': {

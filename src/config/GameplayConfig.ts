@@ -88,9 +88,13 @@ export const GameplayConfig = {
     /** An opponent this close makes the ball contested. */
     contestRadius: 1.1,
     loseDistance: 2.2,
-    /** A knocked-on ball counts as his up to this far away, and he is "on it" again within catchRadius. */
+    /**
+     * As far from the middle of his body as his feet reach (m): the ring drawn round him. Inside it the
+     * ball does what his feet tell it; beyond it the ball only rolls, and he has to go to it.
+     */
+    reach: 0.72,
+    /** A knocked-on ball counts as his up to this far away, until he is on it again (within `reach`). */
     knockMaxDistance: 6,
-    catchRadius: 0.9,
     maxControlHeight: 0.6,
     /** A ball cushioned out of the air stays his while it drops, up to this height. */
     maxOwnedHeight: 2.2,
@@ -100,7 +104,7 @@ export const GameplayConfig = {
     /** Extra distance a touch pushes the ball ahead at mid-stride (walk / jog / sprint). */
     pushWalk: 0.1,
     pushJog: 0.2,
-    pushSprint: 0.4,
+    pushSprint: 0.34,
     /** Touch period limits (s), and strides per touch when sprinting. */
     touchMin: 0.3,
     touchMax: 0.62,
@@ -119,6 +123,9 @@ export const GameplayConfig = {
     soleAhead: 0.24,
     shieldAhead: 0.36,
     settlePeriod: 0.22,
+    /** The first touch rolls the ball to his feet no faster than this on average (m/s), and takes at most this long (s). */
+    gatherSpeed: 1.8,
+    gatherMax: 0.55,
     /** Touch direction error for a 0-rated dribbler (radians, doubled under pressure). */
     touchErrorRad: 0.06,
     /** Fastest the carry may move the ball toward its foot point (m/s). */
@@ -171,12 +178,14 @@ export const GameplayConfig = {
     fakeCutSpeed: 3.4,
     burstSpeedFactor: 1.12,
     /** The knocked-on ball leaves at this multiple of his top burst speed… */
-    burstBallFactor: 1.2,
+    burstBallFactor: 1.15,
     /** …but at least this much faster (m/s) than he is going: on a court this small a few strides are enough. */
     burstBallGain: 2.95,
     /** …and runs free at most this long before dribbling resumes (he normally catches it sooner). */
     burstFree: 1.8,
+    /** What a burst costs: this much to go, and while it lasts this many times a sprint. Tired, he has less of it. */
     burstStamina: 0.05,
+    burstDrain: 4,
     /** Defenders within this distance may bite on a step-over or fake shot. */
     feintRadius: 2.8,
     feintLock: 0.55,
@@ -242,6 +251,12 @@ export const GameplayConfig = {
   reception: {
     radiusBase: 0.72,
     radiusFirstTouch: 0.18,
+    /**
+     * A ball on its way to him is his when a foot is on it, this far from the middle of his body (m), or
+     * when it is as near as it will come; until then it rolls. Before, it was his anywhere inside the
+     * radius above, and slid the rest of the way to his feet with nobody touching it.
+     */
+    footReach: 0.5,
     /**
      * A defender blocks a shot only if it passes this close to him (plus a little for a good
      * defender). Receiving a pass uses the wider radius above; a shot is not a pass to be
@@ -370,6 +385,12 @@ export const GameplayConfig = {
     coneDeg: 80,
     victimStumble: 0.45,
     pokeSpeed: 5.5,
+    /** A ball poked away runs free of the tackler: this much faster than he goes (m/s), and not his again for this long (s). */
+    pokeAhead: 1.2,
+    pokeFree: 0.22,
+    /** A tackle won takes the ball this fast (m/s), and this far round the man if he is in the way (rad). */
+    winSpeed: 2.6,
+    pastMan: 0.85,
     /** Success = base + 0.5·defending − 0.35·dribbling (+ slide, − from behind, − protection). */
     baseChance: 0.32,
     momentumProtection: 0.14,
