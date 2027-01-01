@@ -222,7 +222,7 @@ interface Runner {
 /**
  * Boots on the turf, for the player the user controls and whoever is near the ball: a step
  * every half stride (the stride the legs are drawn with), a scuff when he turns sharply, the
- * long scrape of a slide, and the thud of a body landing.
+ * long scrape of a slide, and a keeper's body landing.
  */
 export class FootSounds {
   private readonly runners: Runner[] = [];
@@ -248,8 +248,9 @@ export class FootSounds {
       const at = { x: p.x, z: p.z };
       if (!p.sentOff && moved < 0.6) {
         if (p.action === 'slide' && r.action !== 'slide') out.push({ kind: 'slide', intensity: clamp01(0.3 + 0.7 * loud), at });
-        const landed = (p.action === 'dive' && p.actionPhase === 'recover' && r.phase !== 'recover') || (p.action === 'stumble' && r.action !== 'stumble');
-        if (landed) out.push({ kind: 'fall', intensity: clamp01(0.35 + 0.65 * loud), at });
+        if (p.action === 'dive' && p.actionPhase === 'recover' && r.phase !== 'recover') out.push({ kind: 'fall', intensity: clamp01(0.35 + 0.65 * loud), at });
+        // A man who is only knocked off his stride scrapes his boots; he does not hit the ground.
+        if (p.action === 'stumble' && r.action !== 'stumble') out.push({ kind: 'cut', intensity: clamp01(0.25 + 0.45 * loud), at });
         const running = p.speed > FEET.minSpeed && p.action !== 'slide' && p.action !== 'dive' && p.action !== 'stumble';
         if (running) {
           if (pull > FEET.cut && p.speed > FEET.cutSpeed && loud > 0.3 && s.time - r.lastCut > FEET.cutEvery) {
