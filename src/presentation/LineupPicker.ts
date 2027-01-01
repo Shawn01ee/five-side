@@ -93,7 +93,7 @@ export class LineupPicker {
       marker.style.left = (50 + slot.z * 46) + '%';
       marker.style.top = (44 - slot.x * 44) + '%';
       marker.style.backgroundColor = hex(role === 'GK' ? team.kit.goalkeeperPrimary : team.kit.primary);
-      marker.style.color = numberColour(team, role === 'GK');
+      marker.style.color = hex(numberColour(team, role === 'GK'));
       const shirtNumber = String(player.shirtNumber);
       marker.textContent = shirtNumber;
       number.textContent = shirtNumber;

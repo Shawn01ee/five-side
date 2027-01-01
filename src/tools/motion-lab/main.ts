@@ -92,10 +92,11 @@ const makeFigure = (variant: 'before' | 'after', subjectId: number): LabFigure =
   const home = subjectId < DefaultHomeTeam.players.length;
   const team = home ? DefaultHomeTeam : DefaultAwayTeam;
   const p = team.players[home ? subjectId : subjectId - DefaultHomeTeam.players.length]!;
-  const look = rigLookFor(team, p, textures.shirtNumber(p.shirtNumber, numberColour(team, p.role === 'GK')));
+  const look = rigLookFor(team, p);
   const leg = p.preferredFoot === 'left' ? 0 : 1;
   if (variant === 'before') {
-    const v = new LegacyPlayerView(subjectId, look, new LegacyMaterials(), leg);
+    const ink = `#${numberColour(team, p.role === 'GK').toString(16).padStart(6, '0')}`;
+    const v = new LegacyPlayerView(subjectId, { ...look, numberTexture: textures.shirtNumber(p.shirtNumber, ink) }, new LegacyMaterials(), leg);
     return { root: v.rig.root, update: (a, b, dt) => v.update(a, b, 1, dt) };
   }
   const v = new PlayerView(subjectId, look, new RigMaterialCache(), leg);

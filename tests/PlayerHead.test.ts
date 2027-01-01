@@ -1,8 +1,11 @@
-import { Box3, Mesh, Texture, type MeshLambertMaterial } from 'three';
+import { Color, Mesh, type MeshLambertMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DefaultHomeTeam } from '../src/application/DefaultRosters';
 import { repairTeam } from '../src/domain/rules/RosterRules';
-import { HAIR_STYLE_NAMES } from '../src/rendering/views/PlayerLooks';
+import { TeamCatalogue } from '../src/application/ClubRosters';
+import { SeasonTeams } from '../src/application/SeasonTeams';
+import { HAIR_STYLE_NAMES, numberColour } from '../src/rendering/views/PlayerLooks';
+import { dotsOf } from '../src/rendering/views/ShirtNumber';
 import { HAIR_CUTS, PlayerRig, RigMaterialCache, hairCutIndex, hairGeometry, headParts, skullGeometry, type RigLook } from '../src/rendering/views/PlayerRig';
 import { PIXEL_DIGITS, shirtDigits, shirtNumberSize } from '../src/rendering/world/TextureFactory';
 
@@ -88,7 +91,7 @@ describe('player head', () => {
   it('draws a head in three shapes (skin, eyes, hair), shared by every player with the cut', () => {
     const materials = new RigMaterialCache();
     const make = () =>
-      new PlayerRig({ height: 1.8, skin: 0x8d5a3b, hair: 0x1b1514, hairStyle: 5, jersey: 0xc0302a, sleeve: 0xc0302a, shorts: 0xffffff, socks: 0xc0302a, boots: 0x1c1d22, longSleeves: false, numberTexture: null }, materials);
+      new PlayerRig({ height: 1.8, skin: 0x8d5a3b, hair: 0x1b1514, hairStyle: 5, jersey: 0xc0302a, sleeve: 0xc0302a, shorts: 0xffffff, socks: 0xc0302a, boots: 0x1c1d22, longSleeves: false, number: null }, materials);
     const a = make();
     const b = make();
     expect(a.head.children).toHaveLength(3);
@@ -127,29 +130,49 @@ describe('back number', () => {
     expect(shirtNumberSize(2)).toEqual({ width: 7, height: 5 });
   });
 
-  it('is sized from its texels and fits on the back of the shirt', () => {
-    const look = (digits: number): RigLook => {
-      const t = new Texture();
-      t.image = shirtNumberSize(digits);
-      return {
-        height: 1.8, skin: 0xdba57f, hair: 0x1b1514, hairStyle: 0, jersey: 0xc0302a, sleeve: 0xc0302a,
-        shorts: 0xffffff, socks: 0xc0302a, boots: 0x1c1d22, longSleeves: false, numberTexture: t,
-      };
+  it('is printed without a foot under the 1, so that two digits fit between the shoulder blades', () => {
+    expect(dotsOf(7)).toEqual({ width: 3, rows: ['###', '..#', '..#', '.#.', '.#.'], bits: [7, 1, 1, 2, 2] });
+    expect(dotsOf(10).rows).toEqual(['.#.###', '##.#.#', '.#.#.#', '.#.#.#', '.#.###']);
+    expect(dotsOf(10).width).toBe(6);
+    expect(new Set(Array.from({ length: 99 }, (_, i) => dotsOf(i + 1).rows.join('|'))).size).toBe(99);
+    for (let n = 1; n <= 99; n++) expect(dotsOf(n).width).toBeLessThanOrEqual(7);
+  });
+
+  it('is in the cloth itself: no part of its own, one material for the chest and the belly, another for each player', () => {
+    const look = (value: number | null): RigLook => ({
+      height: 1.8, skin: 0xdba57f, hair: 0x1b1514, hairStyle: 0, jersey: 0xc0302a, sleeve: 0xc0302a,
+      shorts: 0xffffff, socks: 0xc0302a, boots: 0x1c1d22, longSleeves: false, number: value === null ? null : { value, ink: 0xffffff },
+    });
+    const parts = (rig: PlayerRig): Mesh[] => {
+      const all: Mesh[] = [];
+      rig.root.traverse((o) => o instanceof Mesh && all.push(o));
+      return all;
     };
+    const cloth = (rig: PlayerRig): Set<unknown> => new Set([...rig.chest.children, ...rig.spine.children].filter((o): o is Mesh => o instanceof Mesh && (o.material as MeshLambertMaterial).customProgramCacheKey() === 'shirt-number').map((o) => o.material));
     const materials = new RigMaterialCache();
-    for (const digits of [1, 2]) {
-      const rig = new PlayerRig(look(digits), materials);
-      const plate = rig.chest.children.find((c): c is Mesh => c instanceof Mesh && Boolean((c.material as MeshLambertMaterial).map))!;
-      expect(plate).toBeDefined();
-      // Square texels: width / height is the texture's aspect. The patch follows the back, just outside the shirt.
-      const { width, height } = shirtNumberSize(digits);
-      const box = new Box3().setFromObject(plate);
-      expect((box.max.z - box.min.z) / (box.max.y - box.min.y)).toBeCloseTo(width / height, 6);
-      expect(box.max.y - box.min.y).toBeGreaterThan(0.18);
-      expect(box.max.z - box.min.z).toBeLessThan(0.34);
-      expect(box.min.x).toBeLessThan(-0.105);
-      expect(box.max.x).toBeLessThan(0);
-    }
+    const [plain, seven, nine] = [new PlayerRig(look(null), materials), new PlayerRig(look(7), materials), new PlayerRig(look(9), materials)];
+    expect(parts(seven).length).toBe(parts(plain).length);
+    expect(cloth(plain).size).toBe(0);
+    expect(cloth(seven).size).toBe(1);
+    expect([...cloth(seven)][0]).not.toBe([...cloth(nine)][0]);
+    // The next match is played in the same shirts, dyed and printed anew.
+    const worn = [...cloth(seven)][0];
+    seven.dispose();
+    expect([...cloth(new PlayerRig({ ...look(23), jersey: 0x2040a0 }, materials))][0]).toBe(worn);
+    expect((worn as MeshLambertMaterial).color.getHex()).toBe(0x2040a0);
     materials.dispose();
+  });
+
+  it('can be read on every shirt', () => {
+    const light = (hex: number): number => {
+      const c = new Color(hex);
+      return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b + 0.05;
+    };
+    for (const team of [...TeamCatalogue, ...SeasonTeams.map((s) => s.team)]) {
+      for (const keeper of [false, true]) {
+        const [a, b] = [light(keeper ? team.kit.goalkeeperPrimary : team.kit.primary), light(numberColour(team, keeper))];
+        expect(Math.max(a, b) / Math.min(a, b), `${team.name} ${keeper}`).toBeGreaterThanOrEqual(2.99);
+      }
+    }
   });
 });
