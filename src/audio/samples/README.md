@@ -14,7 +14,7 @@ Three strikes on a steel bar, 0.6 s each: the ring of the goal post. The game pl
 
 # rain.mp3
 
-Rain that goes round every 11 s (stereo, 32 kHz, 80 kbit/s). Only fetched when it rains.
+A drizzle that goes round every 11 s (stereo, 32 kHz, 80 kbit/s). Only fetched when it rains.
 
-- "Summer rain on terrace" (https://bigsoundbank.com/summer-rain-on-terrace-s1019.html), recorded by Joseph Sardin, BigSoundBank. CC0 1.0 (public domain): no conditions, credited with thanks.
-- Changed here: 11 steady seconds cut out from 2:05 on, every drop that stood out brought down to the steady rush around it, the end faded into the beginning, rumble below 120 Hz taken out, softened above 5 kHz.
+- "Pačkėnai, Lithuania, rain in the forest" ("sitting in the forest. drizzle.", https://archive.org/details/aporee_47589_54069), recorded by alas23/sala for radio aporee. Marked as public domain by its uploader (Public Domain Mark 1.0): no conditions, credited with thanks.
+- Changed here: 11 steady seconds cut out from 0:41 on, the few drops that stood out brought closer to the rest, the end faded into the beginning, thinned out below 700 Hz, softened above 6.5 kHz.
