@@ -293,7 +293,7 @@ export class SoundEngine {
       case 'step': {
         const v = voice(0.02);
         // Fuller and a little lower the harder he runs.
-        if (this.hit(v, 'step', 0.36 * k, 1.1 - 0.16 * k, 1500 + 2300 * k)) break;
+        if (this.hit(v, 'step', 0.28 * k, 1.06 - 0.1 * k, 2600 + 3600 * k)) break;
         this.slap(v, 520, 0.036, 0.62 * k, 0.7);
         this.slap(v, 2100, 0.02, 0.26 * k, 0.8);
         break;
