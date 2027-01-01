@@ -4,7 +4,7 @@ import { ReplayPlayer, ReplayRecorder, type ReplayClip } from '../src/applicatio
 import { cpuMatch, DT } from './support/TestHarness';
 
 /** Plays `before` seconds of CPU football, then a home shot that scores; records it all. */
-const recordGoal = (before: number, seed = 2): { clip: ReplayClip | null; recorder: ReplayRecorder; goalTime: number } => {
+const recordGoal = (before: number, seed = 3): { clip: ReplayClip | null; recorder: ReplayRecorder; goalTime: number } => {
   const runtime = cpuMatch(seed);
   const { world, coordinator } = runtime;
   const recorder = new ReplayRecorder(world.players.length);

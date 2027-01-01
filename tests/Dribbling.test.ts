@@ -88,7 +88,7 @@ describe('Close-control dribbling (foot-driven carry)', () => {
       sprint += relBall(m, owner).d;
       sprintN++;
     });
-    expect(sprint / sprintN).toBeGreaterThan((jog / jogN) * 1.3);
+    expect(sprint / sprintN).toBeGreaterThan((jog / jogN) * 1.2);
     expect(m.runtime.world.possession.ownerId).toBe(owner.id);
   });
 

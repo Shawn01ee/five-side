@@ -5,7 +5,7 @@ import { clamp, headingOf } from '../../domain/math/Vec';
 import type { KickKind, MatchSnapshot } from '../../domain/models/MatchSnapshot';
 import type { ActionIntent, PlayerCommand } from '../../domain/models/PlayerCommand';
 import type { AerialKind, AerialShotKind, PlayerId } from '../../domain/models/Types';
-import { speedProfile } from '../movement/MovementSystem';
+import { burstSpeed } from '../movement/MovementSystem';
 import type { SimulationWorld } from '../SimulationWorld';
 import type { DribblingSystem } from './DribblingSystem';
 import type { PassingSystem } from './PassingSystem';
@@ -225,7 +225,7 @@ export class ActionResolver {
     if (!player.startSkill(move, dx, dz, skills[move])) return;
     const len = Math.hypot(dx, dz) || 1;
     const along = Math.max(0, (player.velocity.x * dx + player.velocity.z * dz) / len);
-    const top = speedProfile(player.attributes, this.tuning.movement).sprint * skills.burstSpeedFactor;
+    const top = burstSpeed(player, this.tuning.movement, skills);
     if (move === 'burst') {
       // Struck faster than he can run, so it leads him all the way and he chases it down.
       this.dribbling.knockOn(player, dx, dz, Math.max(top * skills.burstBallFactor, along + skills.burstBallGain), skills.burstFree, time);

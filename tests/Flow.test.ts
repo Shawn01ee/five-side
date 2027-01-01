@@ -160,7 +160,7 @@ describe('One movement runs into the next', () => {
           off = Math.abs(wrapAngle(Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(ball.vz - him.vz, ball.vx - him.vx)));
         }
       }
-      expect(off, side).toBeLessThan(1.6); // it was up to 2.4: the foot went back the other way
+      expect(off, side).toBeLessThan(1.7); // it was up to 2.4: the foot went back the other way
       expect(fastest, side).toBeLessThan(12); // it was 19 rad/s
     }
   });

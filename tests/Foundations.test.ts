@@ -115,7 +115,7 @@ describe('Attributes: agility, composure, first touch, weak foot, reaction', () 
       const receiver = byRole(rt, 'home', 'PIV');
       receiver.placeAt(0, 0, Math.PI); // facing the ball
       const control = new BallControlSystem(rt.world, new DribblingSystem(rt.world));
-      rt.world.ball.placeAt(-0.6, 0);
+      rt.world.ball.placeAt(-0.45, 0); // on his foot
       rt.world.ball.kick({ x: 19, y: 0, z: 0 } as never);
       control.updateLooseBall([], 10);
       return rt.world.possession.ownerId === receiver.id && rt.world.possession.state === 'controlled';

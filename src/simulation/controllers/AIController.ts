@@ -281,7 +281,7 @@ export class AIController implements IPlayerController {
     let move: SkillMove;
     let dir = { x: 0, z: 0 };
     const roll = this.params.rng.next();
-    if (d < 1.7 && roll < 0.45) {
+    if (d < 1.7 && roll < 0.45 && self.stamina > 0.3) {
       move = 'burst'; // the resolver turns it into a nutmeg with him this close
     } else if (roll < 0.7) {
       move = 'stepOver';
@@ -368,7 +368,7 @@ export class AIController implements IPlayerController {
       const loose = Math.hypot(ball.x - carrier.x, ball.z - carrier.z) > 0.85;
       if (time >= this.nextTackleAt && ballDist < this.cfg.tackleRange + 0.1 && self.action === 'none') {
         this.nextTackleAt = time + this.cfg.tackleCooldown * (0.8 + 0.5 * this.params.rng.next());
-        if (this.params.rng.chance(((loose ? 0.5 : 0.18) + 0.25 * def) * this.cfg.tackleChance)) cmd.action = { kind: 'tackle', style: 'standing' };
+        if (this.params.rng.chance(((loose ? 0.65 : 0.235) + 0.325 * def) * this.cfg.tackleChance)) cmd.action = { kind: 'tackle', style: 'standing' };
       } else if (
         // Futsal defends on its feet: a slide is a rare last resort, only when beaten
         // (not goal-side) by a runner close to our goal, and never from behind.

@@ -22,7 +22,7 @@ export interface ControlPhaseSource {
   controlPhase(id: PlayerId, time: number): ControlPhase | null;
 }
 
-type CarryMode = 'none' | 'run' | 'hold' | 'freeze' | 'skill';
+type CarryMode = 'none' | 'run' | 'hold' | 'skill';
 const PHASES: readonly ControlPhase[] = ['dribbling', 'holding', 'shielding', 'contested'];
 
 /**
@@ -40,9 +40,11 @@ interface Carry {
   dx: number;
   dz: number;
   push: number;
+  /** The ball was played by a foot at `t0`: it leaves it quickly and slows down, it does not set off by itself. */
+  played: boolean;
 }
 
-const newCarry = (): Carry => ({ mode: 'none', t0: 0, period: 1, sx: 0, sz: 0, ex: 0, ez: 0, dx: 1, dz: 0, push: 0 });
+const newCarry = (): Carry => ({ mode: 'none', t0: 0, period: 1, sx: 0, sz: 0, ex: 0, ez: 0, dx: 1, dz: 0, push: 0, played: false });
 
 /**
  * Close control — the carry.
@@ -144,7 +146,7 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
     // He has it again once he has caught up with it: not while it is still running away from
     // him (a nutmeg starts well inside the catch radius), and a flick has to come down first.
     const away = ((ball.velocity.x - owner.velocity.x) * rx + (ball.velocity.z - owner.velocity.z) * rz) / (dist || 1);
-    if (knocked && time - (this.lastTouch[owner.id] ?? 0) > 0.12 && dist < cfg.catchRadius && ball.position.y < cfg.maxControlHeight && away < 0.5) {
+    if (knocked && time - (this.lastTouch[owner.id] ?? 0) > 0.12 && dist < cfg.reach && ball.position.y < cfg.maxControlHeight && away < 0.5) {
       this.releaseUntil[owner.id] = 0;
       // The chase is over: back to ordinary running with the ball.
       const m = owner.action.skillMove;
@@ -161,10 +163,12 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
     if (ball.position.y > cfg.maxControlHeight) return; // let a bouncing ball drop first
 
     const c = this.carries[owner.id]!;
-    if (kind === 'kick') {
-      // The foot comes to the ball (animation IK); the ball does not slide to the foot.
-      if (c.mode !== 'freeze') this.begin(c, 'freeze', time, rx, rz, rx, rz, 1, 0, 1e9, 0);
-    } else if (kind === 'skill') {
+    // The foot comes to the ball it is about to kick, and a ball out of reach is nobody's to steer: both just roll.
+    if (kind === 'kick' || (dist > cfg.reach && kind !== 'skill')) {
+      c.mode = 'none';
+      return;
+    }
+    if (kind === 'skill') {
       if (c.mode !== 'skill') this.begin(c, 'skill', time, rx, rz, rx, rz, 1, 0, 1, 0);
       this.skillPath(owner, c, time + dt);
     } else {
@@ -210,7 +214,9 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
       const ex = hx * ahead - hz * side;
       const ez = hz * ahead + hx * side;
       if (c.mode !== 'hold' || Math.hypot(ex - c.ex, ez - c.ez) > 0.12) {
-        this.begin(c, 'hold', time, rx, rz, ex, ez, hx, hz, cfg.settlePeriod, 0);
+        const first = c.mode === 'none';
+        this.begin(c, 'hold', time, rx, rz, ex, ez, hx, hz, Math.max(cfg.settlePeriod, this.gather(ex - rx, ez - rz)), 0);
+        c.played = first;
         this.nextTouch[id] = 99;
       }
       return;
@@ -244,6 +250,8 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
       push = sprinting ? lerp(cfg.pushJog, cfg.pushSprint, clamp((v01 - 0.5) / 0.4, 0, 1)) : lerp(cfg.pushWalk, cfg.pushJog, clamp(v01 / 0.55, 0, 1));
     }
     if (!steering) push = 0; // stick released: this touch is a stop
+    // Already well ahead of him it is not pushed out of his reach.
+    push = Math.min(push, Math.max(0, cfg.reach - 0.06 - Math.hypot(rx, rz)));
     // Less skilful feet put the ball slightly off line, more so under pressure.
     const pressure = this.nearestOpponent(owner, 1.3) ? 2 : 1;
     const err = cfg.touchErrorRad * (1 - owner.attributes.dribbling01) * pressure * this.world.rng.gaussian() * 0.6;
@@ -255,10 +263,18 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
       dx = nx;
     }
     const side = this.footSide(owner);
-    this.begin(c, 'run', time, rx, rz, dx * ahead - dz * side, dz * ahead + dx * side, dx, dz, period, push);
+    const ex = dx * ahead - dz * side;
+    const ez = dz * ahead + dx * side;
+    if (c.mode === 'none') period = Math.max(period, this.gather(ex - rx, ez - rz));
+    this.begin(c, 'run', time, rx, rz, ex, ez, dx, dz, period, push);
     this.world.possession.recordTouch(id, owner.side);
     this.lastTouch[id] = time;
     this.nextTouch[id] = time + period;
+  }
+
+  /** How long the first touch takes to roll the ball that far to his feet (s). */
+  private gather(x: number, z: number): number {
+    return Math.min(this.cfg.gatherMax, Math.hypot(x, z) / this.cfg.gatherSpeed);
   }
 
   /** The foot paths of the skill moves, relative to the body. */
@@ -355,6 +371,7 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
     c.dz = dz;
     c.period = Math.max(1e-3, period);
     c.push = push;
+    c.played = mode === 'run';
   }
 
   /**
@@ -366,7 +383,7 @@ export class DribblingSystem implements TouchTimeline, ControlPhaseSource {
     const u = clamp((at - c.t0) / c.period, 0, 1);
     // A touch launches the ball at contact and lets it settle (ease-out); settling, holding
     // and skill paths ease in and out.
-    const e = c.mode === 'run' ? 1 - (1 - u) * (1 - u) : smoothstep(0, 1, u);
+    const e = c.played ? 1 - (1 - u) * (1 - u) : smoothstep(0, 1, u);
     const bump = c.mode === 'run' ? 4 * u * (1 - u) * c.push : 0;
     const tx = owner.position.x + c.sx + (c.ex - c.sx) * e + c.dx * bump;
     const tz = owner.position.z + c.sz + (c.ez - c.sz) * e + c.dz * bump;

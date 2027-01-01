@@ -1,7 +1,7 @@
 import { traitOf } from '../../domain/rules/PlayStyleTraits';
 import { GameplayConfig } from '../../config/GameplayConfig';
 import type { Player } from '../../domain/entities/Player';
-import { Vec3, clamp, type ReadonlyVec2 } from '../../domain/math/Vec';
+import { Vec3, clamp, wrapAngle, type ReadonlyVec2 } from '../../domain/math/Vec';
 import type { FoulSeverity, TackleFoulReason } from '../../domain/models/Types';
 import type { SimulationWorld } from '../SimulationWorld';
 import type { ControlPhaseSource } from './DribblingSystem';
@@ -42,6 +42,7 @@ const fromBehind = (tackler: Player, victim: Player): boolean => {
 export class TacklingSystem {
   private readonly resolved: Uint8Array;
   private readonly ballPlayed: Uint8Array;
+  private readonly won: Uint8Array;
   private readonly v = new Vec3();
 
   constructor(
@@ -51,12 +52,16 @@ export class TacklingSystem {
   ) {
     this.resolved = new Uint8Array(world.players.length);
     this.ballPlayed = new Uint8Array(world.players.length);
+    this.won = new Uint8Array(world.players.length);
   }
 
   update(tackler: Player, time: number, dt: number): TackleFoul | undefined {
     const action = tackler.action;
     const slide = action.kind === 'slide';
     if ((action.kind !== 'tackle' && !slide) || action.phase !== 'active') {
+      // He has it: he runs on to the ball instead of standing there.
+      if (this.won[tackler.id] && action.kind === 'tackle') tackler.cancelAction();
+      this.won[tackler.id] = 0;
       this.resolved[tackler.id] = 0;
       this.ballPlayed[tackler.id] = 0;
       return;
@@ -94,13 +99,14 @@ export class TacklingSystem {
         0.85,
       );
       if (!rng.chance(chance)) return;
-      this.poke(tackler, slide ? 1.1 : 0.8);
+      this.won[tackler.id] = 1;
+      this.winBall(tackler, owner, slide, time);
       owner.stumble(this.cfg.victimStumble);
       possession.ignorePlayer(owner.id, time + this.cfg.victimStumble);
       this.world.events.publish('TackleWon', { tacklerId: tackler.id, victimId: owner.id, slide });
       return;
     }
-    if (possession.state !== 'gkHeld' && possession.state !== 'dead') this.poke(tackler, slide ? 1 : 0.7);
+    if (possession.state !== 'gkHeld' && possession.state !== 'dead') this.poke(tackler, slide ? 1 : 0.7, time);
     return undefined;
   }
 
@@ -147,13 +153,36 @@ export class TacklingSystem {
     return decision;
   }
 
-  private poke(tackler: Player, strength: number): void {
-    this.ballPlayed[tackler.id] = 1;
-    const { ball, possession, rng } = this.world;
+  /**
+   * A tackle won: he takes the ball past the man and not through him, a little ahead of himself, so
+   * that he is the one who runs on to it.
+   */
+  private winBall(tackler: Player, victim: Player, slide: boolean, time: number): void {
+    const { dirX, dirZ } = tackler.action;
+    const ahead = Math.atan2(dirZ, dirX);
+    const man = wrapAngle(Math.atan2(victim.position.z - tackler.position.z, victim.position.x - tackler.position.x) - ahead);
+    const past = Math.abs(man) < this.cfg.pastMan ? (man >= 0 ? man - this.cfg.pastMan : man + this.cfg.pastMan) : 0;
+    const angle = ahead + past + 0.2 * this.world.rng.gaussian();
+    const along = tackler.velocity.x * Math.cos(angle) + tackler.velocity.z * Math.sin(angle);
+    this.play(tackler, angle, Math.max(this.cfg.winSpeed * (slide ? 1.25 : 1), along + this.cfg.pokeAhead), time);
+  }
+
+  private poke(tackler: Player, strength: number, time: number): void {
+    const { rng } = this.world;
     const angle = Math.atan2(tackler.action.dirZ, tackler.action.dirX) + 0.45 * rng.gaussian();
-    const speed = this.cfg.pokeSpeed * strength * (0.75 + 0.35 * rng.next());
+    // Off his foot and away from him: he has to go and get it like anybody else.
+    const along = tackler.velocity.x * Math.cos(angle) + tackler.velocity.z * Math.sin(angle);
+    const speed = Math.max(this.cfg.pokeSpeed * strength * (0.75 + 0.35 * rng.next()), along + this.cfg.pokeAhead);
+    this.play(tackler, angle, speed, time);
+  }
+
+  /** His foot on the ball: it is off and away, and not his again for a moment. */
+  private play(tackler: Player, angle: number, speed: number, time: number): void {
+    const { ball, possession } = this.world;
+    this.ballPlayed[tackler.id] = 1;
     this.v.set(Math.cos(angle) * speed, 0, Math.sin(angle) * speed);
     ball.kick(this.v);
     possession.recordTouch(tackler.id, tackler.side);
+    possession.ignorePlayer(tackler.id, time + this.cfg.pokeFree);
   }
 }
