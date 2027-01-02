@@ -89,8 +89,9 @@ describe('One movement runs into the next', () => {
       arms.push([at.time, Math.max(Math.abs(view.rig.shoulders[0].rotation.x), Math.abs(view.rig.shoulders[1].rotation.x))]);
     }
     const out = (from: number, to: number): number => Math.max(...arms.filter(([t]) => t >= from && t < to).map(([, a]) => a));
-    // The game is done with the kick, his arms are still out for it (a runner's are at 0.34); a moment later he runs as before.
-    expect(out(over, over + 0.06)).toBeGreaterThan(0.45);
+    // To the end of the kick his arms are on their way down from it (a runner's are at 0.34); then he runs as before.
+    expect(out(over - 0.12, over - 0.06)).toBeGreaterThan(0.45);
+    expect(out(over - 0.06, over)).toBeGreaterThan(0.38);
     expect(out(over + 0.2, over + 0.6)).toBeLessThan(0.38);
   });
 

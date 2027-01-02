@@ -1,4 +1,5 @@
 import { Curve } from './Curve';
+import type { RunFormId, ShotFormId } from '../../domain/models/Manner';
 import { Clip } from './Pose';
 
 /**
@@ -19,6 +20,34 @@ export const RunArms = {
   reach: new Curve([[0.25, 0.05], [0.75, -0.3]], true),
 } as const;
 
+/** What makes a runner himself, laid over the stride everybody has. All of it grows with his pace. */
+export interface RunForm {
+  /** Further forward from the hips (rad); negative is taller. */
+  readonly lean: number;
+  /** × how high the knee comes. */
+  readonly knee: number;
+  /** Lower on his legs (m, for a 1.8 m player). */
+  readonly sit: number;
+  /** × the swing of the arms; + the bend of the elbows; + how far out they are held (rad). */
+  readonly pump: number;
+  readonly fold: number;
+  readonly wide: number;
+}
+
+export const RunForms: Readonly<Record<RunFormId, RunForm>> = {
+  plain: { lean: 0, knee: 1, sit: 0, pump: 1, fold: 0, wide: 0 },
+  /** Close to the ground on short, fast steps, the arms small. */
+  quick: { lean: 0.08, knee: 0.82, sit: 0.025, pump: 0.68, fold: 0.08, wide: 0.12 },
+  /** Chest up, back straight, the knees high. */
+  tall: { lean: -0.15, knee: 1.1, sit: 0, pump: 1.05, fold: 0.04, wide: 0 },
+  /** Long, easy strides with loose arms: fast without looking it. */
+  glide: { lean: -0.06, knee: 0.94, sit: 0, pump: 0.84, fold: -0.26, wide: 0.06 },
+  /** Shoulders into it and elbows out: nobody stands in his way. */
+  power: { lean: 0.13, knee: 1.02, sit: 0.015, pump: 1.14, fold: 0.06, wide: 0.24 },
+  /** A track sprinter: high knees, arms driven close to the body. */
+  sprint: { lean: 0.05, knee: 1.16, sit: 0, pump: 1.14, fold: 0.16, wide: -0.06 },
+};
+
 /** The same for a walk: hanging, easy, from the shoulder. */
 export const WalkArms = {
   swing: new Curve([[0.25, -0.34], [0.75, 0.3]], true),
@@ -38,6 +67,8 @@ export interface Strike {
   /** Where the ankle is at the ball: behind its centre, and above it (m). */
   readonly behind: number;
   readonly above: number;
+  /** How long the leg swings on after the ball (s), if not as long as such kicks do. */
+  readonly lasts?: number;
 }
 
 /**
@@ -82,7 +113,7 @@ const drive = (power: number, back: number): Strike => ({
     elbowK: [[0, 0.45], [1, 0.8]],
   }),
   legAfter: new Clip({
-    thighK: [[0, 0.32], [0.24, 0.55 + 0.75 * power], [0.45, 0.5 + 0.6 * power], [0.8, 0.45], [1, 0.3]],
+    thighK: [[0, 0.32], [0.24, 0.5 + 0.64 * power], [0.45, 0.46 + 0.48 * power], [0.8, 0.43], [1, 0.3]],
     kneeK: [[0, -0.5], [0.16, -0.12], [0.45, -0.5], [0.8, -0.85], [1, -0.6]],
     ankleK: [[0, -0.55], [0.4, -0.45], [1, 0]],
     spreadK: [[0, 0], [0.3, -0.16 * power], [1, 0]],
@@ -147,6 +178,64 @@ const scoop: Strike = {
 };
 
 export const Strikes = { shot: drive(1, 0), lofted: drive(0.88, 0.16), chip: scoop, pass: sideFoot } as const;
+
+const jab = drive(0.56, -0.03);
+const whip = drive(0.84, 0.06);
+const stiff = drive(0.86, -0.02);
+const full = drive(1.06, -0.03);
+
+/**
+ * The shot, as different men hit it: all of them things a footballer does, over and done with in under half a
+ * second. They differ most in what comes after the ball, which is what is seen from the stand.
+ */
+export const Shots: Readonly<Record<ShotFormId, Strike>> = {
+  drive: Strikes.shot,
+  /** Hardly any back-lift, arms close, the foot low: gone before the keeper sets himself, and he is running again. */
+  snap: {
+    ...jab,
+    lasts: 0.32,
+    bodyAfter: jab.bodyAfter.with({
+      lean: [[0, 0.23], [0.3, 0.26], [1, 0.14]],
+      swingS: [[0, 0.3], [0.3, 0.5], [1, 0.2]], raiseS: [[0, 0.9], [0.3, 0.4], [1, 0.2]], elbowS: [[0, 0.5], [0.3, 1.1], [1, 1]],
+      swingK: [[0, -0.5], [0.3, -0.6], [1, 0]], raiseK: [[0, 0.5], [0.4, 0.3], [1, 0.2]], elbowK: [[0, 0.7], [1, 1]],
+    }),
+    legAfter: jab.legAfter.with({ thighK: [[0, 0.32], [0.26, 0.66], [0.6, 0.5], [1, 0.3]], kneeK: [[0, -0.5], [0.2, -0.2], [0.55, -0.7], [1, -0.7]] }),
+  },
+  /** Round the ball with the inside of the foot: leaning a little away from it, an arm out for balance, the leg finishing across him. */
+  curl: {
+    ...whip,
+    open: 0.55,
+    behind: 0.14,
+    lasts: 0.43,
+    bodyBefore: whip.bodyBefore.with({ roll: [[0, 0], [0.5, -0.15], [1, -0.27]], yaw: [[0, 0.14], [0.5, 0.55], [1, 0.12]] }),
+    legBefore: whip.legBefore.with({ legOutK: [[0, 0.05], [0.5, 0.45], [1, 0.55]] }),
+    bodyAfter: whip.bodyAfter.with({
+      roll: [[0, -0.27], [0.35, -0.26], [0.7, -0.1], [1, 0]], yaw: [[0, 0.12], [0.3, -0.58], [0.7, -0.3], [1, 0]], lean: [[0, 0.14], [0.35, 0.08], [0.75, 0.1], [1, 0.1]],
+      raiseS: [[0, 1.3], [0.4, 1.05], [1, 0.22]], elbowS: [[0, 0.25], [0.5, 0.4], [1, 0.7]],
+    }),
+    legAfter: whip.legAfter.with({ thighK: [[0, 0.32], [0.28, 0.94], [0.52, 0.74], [0.82, 0.42], [1, 0.3]], legOutK: [[0, 0.55], [0.4, 0.3], [0.8, 0], [1, 0]], spreadK: [[0, 0], [0.34, -0.38], [0.7, -0.18], [1, 0]] }),
+  },
+  /** Straight through the middle and stopped short: back upright, the leg stiff in front of him and no higher, then down. */
+  punch: {
+    ...stiff,
+    lasts: 0.38,
+    bodyBefore: stiff.bodyBefore.with({ lean: [[0, 0.1], [0.5, 0.08], [1, 0.12]] }),
+    bodyAfter: stiff.bodyAfter.with({
+      lean: [[0, 0.12], [0.3, 0.08], [0.65, 0.08], [1, 0.1]], yaw: [[0, 0.02], [0.3, -0.2], [1, 0]], chest: [[0, 0.03], [0.5, 0.06], [1, 0]],
+      raiseS: [[0, 1.3], [0.4, 0.95], [1, 0.22]], elbowS: [[0, 0.25], [0.5, 0.4], [1, 0.7]], swingK: [[0, -0.4], [0.4, -0.45], [1, 0]], raiseK: [[0, 0.65], [0.4, 0.8], [1, 0.2]],
+    }),
+    legAfter: stiff.legAfter.with({ thighK: [[0, 0.32], [0.24, 0.76], [0.45, 0.7], [0.8, 0.42], [1, 0.3]], kneeK: [[0, -0.5], [0.18, -0.1], [0.42, -0.2], [0.8, -0.65], [1, -0.6]] }),
+  },
+  /** Everything he has: a longer back-lift, his weight thrown after the ball, a small hop on the standing foot. */
+  hammer: {
+    ...full,
+    lasts: 0.46,
+    bodyAfter: full.bodyAfter.with({
+      lift: [[0, 0], [0.26, 0.03], [0.5, 0], [1, 0]], lean: [[0, 0.23], [0.28, 0.38], [0.6, 0.26], [1, 0.1]], yaw: [[0, 0.02], [0.3, -0.6], [0.7, -0.32], [1, 0]],
+    }),
+    legAfter: full.legAfter.with({ thighK: [[0, 0.32], [0.26, 1.3], [0.45, 1.08], [0.8, 0.46], [1, 0.3]] }),
+  },
+};
 
 /** A foot's way round the ball: metres from its centre, ahead and to the foot's own outside, and above the turf. */
 export interface BallPath {

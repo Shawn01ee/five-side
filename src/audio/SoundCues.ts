@@ -225,6 +225,8 @@ interface Runner {
  * long scrape of a slide, and a keeper's body landing.
  */
 export class FootSounds {
+  /** × the stride of each player who has his own (`OwnStride`), by id: heard as it is seen. */
+  strides: readonly number[] = [];
   private readonly runners: Runner[] = [];
   private lastTime = -1;
 
@@ -258,7 +260,7 @@ export class FootSounds {
             r.lastCut = s.time;
           }
           r.travelled += moved;
-          const half = runStride(p.speed, p.hasBall) / 2;
+          const half = runStride(p.speed, p.hasBall, this.strides[p.id] ?? 1) / 2;
           if (r.travelled >= half) {
             r.travelled %= half;
             const intensity = clamp01(loud * (0.3 + p.speed / 10));

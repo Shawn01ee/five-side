@@ -128,7 +128,11 @@ export class Footwork {
   private stands = true;
   private stood = true;
 
-  constructor(private readonly dims: LegDimensions) {}
+  constructor(
+    private readonly dims: LegDimensions,
+    /** His own stride: × its length, and × how high the knee is driven at a run. */
+    private readonly own: { readonly stride: number; readonly knee: number } = { stride: 1, knee: 1 },
+  ) {}
 
   private get scale(): number {
     return this.dims.hipHeight / STANDING_HIP;
@@ -320,7 +324,7 @@ export class Footwork {
     this.onward = this.backwards ? 0 : 1 - smoothstep(0.35, 0.9, Math.abs(off - this.yaw));
     this.down = lerp(DOWN.walk, DOWN.run, this.running);
     this.ground = Math.min(0.64, ON_GROUND.at(speed) + 0.1 * across);
-    this.reach = runStride(speed, at.hasBall) * (1 - 0.25 * across) * this.scale;
+    this.reach = runStride(speed, at.hasBall, this.own.stride) * (1 - 0.25 * across) * this.scale;
   }
 
   private stride(at: FootworkInput, speed: number): void {
@@ -405,7 +409,8 @@ export class Footwork {
     const reach = Math.asin(clamp((ahead - 0.06 * k) / (thigh + shin), 0, 0.6)) / Math.max(0.5, Math.sin(this.down * 2 * Math.PI));
     const walk = reach * Math.sin(turn);
     const bend = WALK.straight + WALK.fold * Math.max(0, Math.cos(turn - WALK.foldAt * 2 * Math.PI));
-    const a = lerp(walk, lerp(JOG.thigh.at(t), SPRINT.thigh.at(t), fast), running);
+    const drawn = lerp(JOG.thigh.at(t), SPRINT.thigh.at(t), fast);
+    const a = lerp(walk, drawn > 0 ? drawn * this.own.knee : drawn, running);
     const b = a - lerp(bend, lerp(JOG.knee.at(t), SPRINT.knee.at(t), fast), running);
     const hips = this.hips > 0 ? this.hips : this.dims.hipHeight;
     // The foot goes with the shin; its ball is ahead of the ankle and below it.

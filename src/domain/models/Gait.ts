@@ -6,7 +6,8 @@
 export const strideLength = (speed: number): number => 1.15 + 1.6 * Math.min(1, Math.max(0, speed / 7.2));
 
 /**
- * Stride length as he runs: that same rhythm, with shorter steps when he only strolls. The legs
- * and the sound of the boots both go by this.
+ * Stride length as he runs: that same rhythm, with shorter steps when he only strolls, and with his
+ * own long or short ones (`own`) once he really runs. The legs and the sound of the boots both go by this.
  */
-export const runStride = (speed: number, hasBall: boolean): number => strideLength(speed) * (hasBall ? 1 : 0.6 + 0.4 * Math.min(1, Math.max(0, speed / 1.6)));
+export const runStride = (speed: number, hasBall: boolean, own = 1): number =>
+  strideLength(speed) * (hasBall ? 1 : (0.6 + 0.4 * Math.min(1, Math.max(0, speed / 1.6))) * (1 + (own - 1) * Math.min(1, Math.max(0, (speed - 2.4) / 2))));

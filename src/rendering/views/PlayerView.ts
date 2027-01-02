@@ -1,5 +1,6 @@
 import { GameplayConfig } from '../../config/GameplayConfig';
-import { approachAngle, lerp, wrapAngle } from '../../domain/math/Vec';
+import { approachAngle, clamp, lerp, wrapAngle } from '../../domain/math/Vec';
+import { PLAIN, type Manner } from '../../domain/models/Manner';
 import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import { usesWeakFoot } from '../../domain/rules/Footedness';
 import { STANDING_HIP } from '../motion/Pose';
@@ -33,6 +34,7 @@ export class PlayerView {
     progress: 0,
     kickKind: null,
     kickTurn: 0,
+    kickPower: 1,
     diveHeight: 0,
     actionSide: 1,
     hasBall: false,
@@ -61,6 +63,8 @@ export class PlayerView {
   /** How fast (rad/s) he is turning to a kick and back from it, 0 = not at all; and which way the last kick went. */
   private turning = 0;
   private kickHeading = 0;
+  /** The ball of this kick has left his foot. */
+  private struck = false;
   /** The way he faced when he began to kick. */
   private before = 0;
   private lastSpeed = 0;
@@ -70,10 +74,11 @@ export class PlayerView {
     look: RigLook,
     materials: RigMaterialCache,
     private readonly strongLeg: 0 | 1,
+    manner: Manner = PLAIN,
   ) {
     const kickingLeg = strongLeg;
     this.rig = new PlayerRig(look, materials);
-    this.animation = new PlayerAnimation(this.rig, kickingLeg, (playerId * 0.37) % 1);
+    this.animation = new PlayerAnimation(this.rig, kickingLeg, (playerId * 0.37) % 1, manner);
   }
 
   /** The leg the current or last kick used (1 = right). */
@@ -134,6 +139,13 @@ export class PlayerView {
     i.progress = sameAction ? lerp(a.actionProgress, b.actionProgress, t) : b.actionProgress;
     i.kickKind = b.kickKind;
     i.kickTurn = wrapAngle(this.kickHeading - r.facing);
+    // How hard he hit it is seen on the ball, the moment it has left his foot.
+    const struck = b.action === 'kick' && b.actionPhase !== 'windup';
+    if (struck && !this.struck) {
+      const { speedMin, speedMax } = GameplayConfig.shooting;
+      i.kickPower = clamp((Math.hypot(curr.ball.vx, curr.ball.vz) - speedMin) / (speedMax - speedMin), 0, 1);
+    }
+    this.struck = struck;
     i.diveHeight = b.diveHeight;
     i.actionSide = sideOf(b);
     // Over a dead ball he stands as he would without it: no sole on it, no touches.
