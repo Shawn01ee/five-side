@@ -14,7 +14,7 @@ interface Scene {
 }
 
 /** The controlled player near goal, everyone else out of the way, a loose ball in the air in front of him. */
-const scene = (height: number, ahead = 0.92, facing = 0, fallingSpeed = 0, playerX = 11): Scene => {
+const scene = (height: number, ahead = 0.92, facing = 0, fallingSpeed = 0, playerX = 11, toward = 0): Scene => {
   const m = humanMatch(31);
   m.input.hold('shortPass');
   m.run(0.02);
@@ -28,7 +28,7 @@ const scene = (height: number, ahead = 0.92, facing = 0, fallingSpeed = 0, playe
   me.placeAt(playerX, 0, facing);
   w.possession.loseControl();
   w.ball.placeAt(playerX + ahead, 0.2, height);
-  if (fallingSpeed) w.ball.kick(new Vec3(0, fallingSpeed, 0));
+  if (fallingSpeed || toward) w.ball.kick(new Vec3(-toward, fallingSpeed, 0));
   m.run(DT); // the controller works from the last published snapshot: let it see the ball in the air
   const techniques: Technique[] = [];
   const kicks: Array<{ kind: string; speed: number }> = [];
@@ -36,6 +36,9 @@ const scene = (height: number, ahead = 0.92, facing = 0, fallingSpeed = 0, playe
   m.runtime.coordinator.events.on('BallKicked', (e) => kicks.push({ kind: e.kind, speed: e.speed }));
   return { m, me, techniques, kicks };
 };
+
+/** A ball coming at his head. */
+const cross = (height = 1.8): Scene => scene(height, 1.7, 0, 0, 11, 7);
 
 const tap = (m: HumanMatch, ...keys: Parameters<HumanMatch['input']['hold']>): void => {
   m.input.hold(...keys);
@@ -64,7 +67,7 @@ describe('Volleys and headers', () => {
     const volley = scene(0.9);
     tap(volley.m, 'shoot');
     volley.m.run(0.4);
-    const header = scene(1.7);
+    const header = cross();
     tap(header.m, 'shoot');
     header.m.run(0.4);
     expect(header.techniques).toContain('header');
@@ -78,7 +81,7 @@ describe('Volleys and headers', () => {
     expect(pass.techniques).toContain('volley');
     expect(pass.kicks.some((k) => k.kind === 'pass')).toBe(true);
 
-    const lob = scene(1.6);
+    const lob = cross(1.7);
     tap(lob.m, 'loftedPass');
     lob.m.run(0.4);
     expect(lob.techniques).toContain('header');
@@ -104,8 +107,17 @@ describe('Volleys and headers', () => {
     expect(far.techniques).not.toContain('volley');
   });
 
+  it('pressed early he waits for the ball to come down to him, and goes for it when he can reach it', () => {
+    const { m, me, techniques } = scene(1.75, 0.9);
+    tap(m, 'shoot');
+    m.run(0.05);
+    expect(me.action.kind).toBe('none'); // his head does not reach a ball that far away
+    m.run(0.4);
+    expect(techniques).toContain('volley');
+  });
+
   it('shows the header pose while the header is being played', () => {
-    const { m } = scene(1.7);
+    const { m } = cross();
     tap(m, 'shoot');
     let seen = false;
     for (let i = 0; i < 40; i++) {

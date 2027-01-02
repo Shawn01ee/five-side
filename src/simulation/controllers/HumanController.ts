@@ -307,7 +307,7 @@ export class HumanController implements IPlayerController {
         this.prepared = !overhead && coming && (intent.kind === 'pass' || intent.kind === 'shoot');
         // A press for a ball still coming lasts until it arrives; otherwise only briefly.
         const ot = GameplayConfig.oneTouch;
-        const hold = overhead ? 0 : this.prepared ? clamp(findInterception(self, s.ball, 6.6).time + ot.holdAfterArrival, BUFFER_TIME, ot.maxHold) : BUFFER_TIME;
+        const hold = overhead ? 0 : this.prepared ? clamp(findInterception(self, s.ball, 6.6).time + ot.holdAfterArrival, BUFFER_TIME, ot.maxHold) : loose && !hasBall && ballDist < air.humanRange && s.ball.y > air.minHeight ? air.patience : BUFFER_TIME;
         this.bufferedUntil = time + hold;
       } else if (this.prepared && steering && this.buffered?.kind === 'pass') {
         // While it comes, the arrow still picks who the one-touch pass goes to.

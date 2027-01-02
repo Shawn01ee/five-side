@@ -12,6 +12,15 @@ import type { PassingSystem } from './PassingSystem';
 import type { ShootingSystem } from './ShootingSystem';
 
 /** Reach from the player's centre within which a strike connects with the ball. */
+/** A strike in the air: how long until it, and where the ball is then, seen from him. */
+interface Meeting {
+  readonly windup: number;
+  readonly kind: AerialKind;
+  readonly y: number;
+  readonly dx: number;
+  readonly dz: number;
+}
+
 const KICK_REACH = 1.15;
 const KICK_MAX_HEIGHT = 0.95;
 
@@ -86,15 +95,17 @@ export class ActionResolver {
         }
         // A ball in the air is struck at once (volley or header); one out of reach is not worth a swing.
         const air = this.tuning.aerial;
-        const aerial = owns ? null : aerialKindAt(ball.position.y, air);
+        const flying = !owns && ball.position.y > air.minHeight;
+        const meeting = flying ? this.meetInTheAir(player, intent.kind === 'shoot' && this.sideOn(player)) : null;
+        if (flying && (!meeting || !loose || !possession.canTouch(player.id, time))) return;
+        const aerial = meeting?.kind ?? null;
         const p = this.tuning.passing;
         const s = this.tuning.shooting;
         // A rabona (only off a ball at his feet) takes longer to wrap the leg round.
         const rabona = owns && intent.rabona === true && possession.state === 'controlled';
-        const windup = aerial ? air.windup : rabona ? this.tuning.skills.rabonaWindup : intent.kind === 'shoot' ? s.windup : p.windup;
+        const windup = meeting ? meeting.windup : rabona ? this.tuning.skills.rabonaWindup : intent.kind === 'shoot' ? s.windup : p.windup;
         // First-time kicks on a loose ball: within reach now, or arriving to meet the swing.
-        if (!owns && !(loose && possession.canTouch(player.id, time) && this.meetsStrike(player, windup))) return;
-        if (!owns && ball.position.y > air.headerMaxHeight) return;
+        if (!owns && !meeting && !(loose && possession.canTouch(player.id, time) && this.meetsStrike(player, windup))) return;
         let dirX: number;
         let dirZ: number;
         let kickKind: KickKind;
@@ -102,7 +113,7 @@ export class ActionResolver {
           const goalX = this.world.attackDirection(player.side) * this.world.pitch.halfLength;
           dirX = goalX - ball.position.x;
           dirZ = (intent.aim ? Math.sign(intent.aim.z) * 1.0 : 0) - ball.position.z;
-          if (aerial && this.isSideVolley(player, goalX)) kickKind = 'sideVolley';
+          if (meeting?.kind === 'volley' && this.isSideVolley(player, meeting)) kickKind = 'sideVolley';
           else kickKind = aerial === 'header' ? 'header' : intent.style === 'chip' ? 'chip' : 'shot';
           const follow = aerial ? air.followThrough : s.followThrough;
           if (player.startKick(intent, kickKind, dirX, dirZ, windup, follow, rabona)) {
@@ -173,6 +184,39 @@ export class ActionResolver {
     const az = dz + (ball.velocity.z - player.velocity.z) * windup;
     const atStrike = Math.hypot(ax, az);
     return atStrike < this.tuning.oneTouch.strikeDistance || (Math.hypot(dx, dz) < KICK_REACH + 0.2 && atStrike < KICK_REACH);
+  }
+
+  /**
+   * When and where he can get head or foot to a ball in the air. He waits for it while it is still coming
+   * (null), and starts so that the strike falls together with the ball: a body needs its time to get there.
+   */
+  private meetInTheAir(player: Player, sideOn: boolean): Meeting | null {
+    const { ball } = this.world;
+    const air = this.tuning.aerial;
+    const rx = ball.position.x - player.position.x;
+    const rz = ball.position.z - player.position.z;
+    const vx = ball.velocity.x - player.velocity.x;
+    const vz = ball.velocity.z - player.velocity.z;
+    let best: Meeting | null = null;
+    let spare = Infinity;
+    for (let t: number = air.windup; t <= air.prepare + 1e-6; t += 1 / 120) {
+      const y = ball.position.y + ball.velocity.y * t - 0.5 * PhysicsConfig.gravity * t * t;
+      // Side-on to the goal a leg gets up to where he would otherwise need his head.
+      const kind = sideOn && y > air.minHeight && y <= air.sideVolley.maxHeight ? 'volley' : aerialKindAt(y, air);
+      if (!kind) continue;
+      const dx = rx + vx * t;
+      const dz = rz + vz * t;
+      const d = Math.hypot(dx, dz);
+      const over = d - (kind === 'header' ? air.headerAt : air.volleyAt);
+      // Hanging there it is struck at once; he only waits for a ball that is really coming.
+      if (over >= spare - 0.012) continue;
+      spare = over;
+      best = d <= (kind === 'header' ? air.headerReach : air.volleyReach) ? { windup: t, kind, y, dx, dz } : null;
+      if (over <= 0) return best;
+      // A good deal nearer a moment later: there is time.
+      if (t > air.prepare - 1 / 120 && dx * vx + dz * vz < -d) return null;
+    }
+    return best;
   }
 
   /**
@@ -307,17 +351,17 @@ export class ActionResolver {
     return side;
   }
 
-  private isSideVolley(player: Player, goalX: number): boolean {
-    const { ball } = this.world;
-    const { minHeight, sideVolley } = this.tuning.aerial;
-    if (ball.position.y <= minHeight || ball.position.y > sideVolley.maxHeight) return false;
-    const fx = Math.cos(player.facing);
-    const fz = Math.sin(player.facing);
-    const gx = goalX - player.position.x;
+  /** His shoulder points at the goal, more or less: the way to hit a side volley. */
+  private sideOn(player: Player): boolean {
+    const { forwardCosMin, forwardCosMax } = this.tuning.aerial.sideVolley;
+    const gx = this.world.attackDirection(player.side) * this.world.pitch.halfLength - player.position.x;
     const gz = -player.position.z;
-    const facingGoal = (gx * fx + gz * fz) / (Math.hypot(gx, gz) || 1);
-    const ballForward = (ball.position.x - player.position.x) * fx + (ball.position.z - player.position.z) * fz;
-    return facingGoal >= sideVolley.forwardCosMin && facingGoal <= sideVolley.forwardCosMax && ballForward >= -0.35;
+    const facingGoal = (gx * Math.cos(player.facing) + gz * Math.sin(player.facing)) / (Math.hypot(gx, gz) || 1);
+    return facingGoal >= forwardCosMin && facingGoal <= forwardCosMax;
+  }
+
+  private isSideVolley(player: Player, at: Meeting): boolean {
+    return this.sideOn(player) && at.y <= this.tuning.aerial.sideVolley.maxHeight && at.dx * Math.cos(player.facing) + at.dz * Math.sin(player.facing) >= -0.35;
   }
 
   private canKickOverhead(player: Player, untilContact: number): boolean {
@@ -368,10 +412,12 @@ export class ActionResolver {
       return true;
     }
 
-    const aerial = owns ? null : aerialKindAt(ball.position.y, air);
+    // What he went up for is what he does, if the ball is a hand higher or lower than he thought.
+    const aerial: AerialKind | null = owns || ball.position.y <= air.minHeight || ball.position.y > air.headerMaxHeight + 0.1 ? null : player.action.kickKind === 'header' ? 'header' : 'volley';
     const sideVolley = aerial !== null && player.action.kickKind === 'sideVolley' && ball.position.y <= air.sideVolley.maxHeight;
     const reach = sideVolley || aerial === 'volley' ? air.volleyReach : aerial === 'header' ? air.headerReach : KICK_REACH;
-    if (dist > reach || (aerial === null && ball.position.y > KICK_MAX_HEIGHT) || ball.position.y > air.headerMaxHeight) return false; // whiff
+    // In the air he had to judge it beforehand: a hand's breadth is forgiven.
+    if (dist > reach + (aerial ? 0.08 : 0) || (aerial === null && ball.position.y > KICK_MAX_HEIGHT) || ball.position.y > air.headerMaxHeight) return false; // whiff
 
     const incomingSpeed = Math.hypot(ball.velocity.x, ball.velocity.z);
     if (intent.kind === 'pass') {

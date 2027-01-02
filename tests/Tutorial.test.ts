@@ -116,7 +116,7 @@ describe('Prologue tutorial', () => {
     m.input.hold('shoot');
     tick(DT);
     m.input.release('shoot');
-    tick(0.6);
+    tick(0.8);
     expect(view.last?.done).toBe(true);
     tick(1.5);
     expect(d.stepIndex).toBe(10);
