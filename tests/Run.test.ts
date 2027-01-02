@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { cardOf, PlayerPool, samePerson, StreetPool } from '../src/application/PlayerPool';
 import {
-  addRun, BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, chooseTactic, Condition, conditionAhead, conditionOf, extendRun, finishMatch, goOn, HEARTS, income, keepFive, kickOff, leaveShop, levelOf, mustRest, newRun, NO_RECORD, nextOpponent, opponentPerks, opponentTeam, payRules,
-  placesFor, Plans, priceOf, readRecord, readRun, renewMain, respin, restock, restockPrice, runPerks, runTeam, settle, signMain, SPINS, squadOf, stageAt, STAGES, swap, tiredBy, upgradePrice, withArmband, type Offer, type PlanId, type Run,
+  addRun, asHePlays, BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, chooseTactic, Condition, conditionAhead, conditionOf, extendRun, finishMatch, goOn, HEARTS, income, keepFive, kickOff, leaveShop, levelOf, mainKeys, mustRest, newRun, NO_RECORD, nextOpponent, opponentPerks, opponentTeam, outfitOf, payRules,
+  placesFor, Plans, Prices, readRecord, readRun, renewMain, respin, restock, restockPrice, runPerks, runTeam, runWear, settle, signMain, SPINS, squadOf, stageAt, STAGES, swap, tiredBy, TRAIN, train, trainPrice, treat, wearersOf, type Offer, type PlanId, type Run,
 } from '../src/application/Run';
+import { GEAR_IDS, GEAR_PLACES, Gears, type GearId } from '../src/application/Gear';
 import { SideTactics } from '../src/application/SideTactics';
 import { boardKind, Boards, BOARD_IDS, MAIN_IDS, Mains, openClauses, SLOTS, TOP_CLAUSE, type BoardId, type Contract } from '../src/application/Sponsors';
 import { DIFFICULTY_ORDER } from '../src/config/DifficultyConfig';
@@ -131,8 +132,8 @@ describe('The machine', () => {
     for (const place of [0, 4]) {
       const r = chooseCaptain(keepFive(newRun(9)), place);
       const p = r.team.players[place]!;
-      expect(overall(withArmband(r, p))).toBeGreaterThanOrEqual(overall(p) + CAPTAIN - 1);
-      expect(withArmband(r, r.team.players[2]!)).toBe(r.team.players[2]);
+      expect(overall(asHePlays(r, p))).toBeGreaterThanOrEqual(overall(p) + CAPTAIN - 1);
+      expect(asHePlays(r, r.team.players[2]!)).toBe(r.team.players[2]);
       const plain = runTeam({ ...r, captain: null }, 'clear', null).players;
       const led = runTeam(r, 'clear', null).players;
       led.forEach((q, i) => (i === place ? expect(mains(q)).toBeGreaterThan(mains(plain[i]!)) : expect(q).toEqual(plain[i])));
@@ -339,14 +340,15 @@ describe('Condition', () => {
 describe('The shop', () => {
   const open = (seed = 7): Run => play(started(seed), 1, 0);
 
-  it('always has three players nobody in the squad is, two boards, an upgrade and a treatment', () => {
+  it('always has three players nobody in the squad is, two boards and two pieces of gear', () => {
     for (let seed = 1; seed <= 60; seed++) {
       const r = open(seed);
       const kinds = r.shelf.map((w) => w.offer.kind);
       expect(kinds.filter((k) => k === 'card')).toHaveLength(3);
       expect(kinds.filter((k) => k === 'board')).toHaveLength(2);
-      expect(kinds).toContain('upgrade');
-      expect(kinds).toContain('physio');
+      const gear = r.shelf.flatMap((w) => (w.offer.kind === 'gear' ? [Gears[w.offer.id]] : []));
+      expect(gear).toHaveLength(2);
+      expect(gear.filter((g) => g.keeper).length).toBeLessThan(2);
       expect(kinds).not.toContain('heart'); // three hearts already
       const ids = r.shelf.map((w) => JSON.stringify(w.offer));
       expect(new Set(ids).size).toBe(ids.length);
@@ -367,7 +369,7 @@ describe('The shop', () => {
     expect(buy(rich(after), 0).bench).toHaveLength(r.bench.length + 1);
   });
 
-  it('a new player goes to the bench; with a full bench somebody leaves, with his upgrades', () => {
+  it('a new player goes to the bench; with a full bench somebody leaves, with all he was given', () => {
     let r = rich(open());
     const cards = PlayerPool.filter((c) => c.player.role !== 'GK' && !squadOf(r).some((p) => samePerson(p, c.player)));
     const distinct = cards.filter((c, i) => cards.findIndex((d) => samePerson(c.player, d.player)) === i);
@@ -377,39 +379,51 @@ describe('The shop', () => {
     const full = shelfOf(r, { kind: 'card', origin: more });
     expect(buy(full, 0)).toBe(full); // needs to know who leaves
     const starter = placesFor(full, more).find((i) => i < 5 && full.team.players[i]!.shirtNumber !== full.captain)!;
-    const upgraded = { ...full, levels: { [full.team.players[starter]!.shirtNumber]: 2 } };
-    const after = buy(upgraded, 0, starter);
+    const number = full.team.players[starter]!.shirtNumber;
+    const after = buy({ ...full, levels: { [number]: { sho: 2 } }, gear: { [number]: { main: 'spikes' } } }, 0, starter);
     expect(squadOf(after)).toHaveLength(5 + BENCH);
     expect(after.team.players[starter]!.origin).toBe(more);
     expect(levelOf(after, after.team.players[starter]!)).toBe(0);
+    expect(after.gear).toEqual({});
     expect(checkTeam(after.team, '')).toEqual([]);
     expect(placesFor(full, more)).not.toContain(0); // an outfield player is no keeper
     expect(new Set(squadOf(after).map((p) => p.shirtNumber)).size).toBe(8);
   });
 
-  it('an upgrade makes one player better, costs more each time, and ends after three', () => {
-    let r = rich(shelfOf(open(), { kind: 'upgrade' }));
-    const before = mains(r.team.players[1]!);
+  it('training raises the one rating you choose, costs more each time, and ends after six', () => {
+    let r = rich(open());
+    const before = r.team.players[1]!;
     const prices: number[] = [];
-    for (let i = 0; i < 3; i++) {
-      prices.push(upgradePrice(r, 1)!);
+    for (const key of ['def', 'def', 'pas', 'pac', 'dri', 'sho'] as const) {
+      const was = r.team.players[1]!.attributes;
+      prices.push(trainPrice(r, 1)!);
       const paid = r.coins;
-      r = buy(r, 0, 1);
-      expect(paid - r.coins).toBe(prices[i]);
+      r = train(r, 1, key);
+      expect(paid - r.coins).toBe(prices.at(-1));
+      expect(r.team.players[1]!.attributes).toEqual({ ...was, [key]: Math.min(99, was[key] + TRAIN.points) });
     }
+    expect(prices).toEqual([...TRAIN.prices]);
     expect(prices).toEqual([...prices].sort((a, b) => a - b));
-    expect(mains(r.team.players[1]!)).toBeGreaterThan(before);
-    expect(upgradePrice(r, 1)).toBeNull();
-    expect(buy(r, 0, 1)).toBe(r);
-    expect(priceOf(r, 0)).toBe(prices[0]); // the others can still have theirs
+    expect(r.levels[before.shirtNumber]).toEqual({ def: 2, pas: 1, pac: 1, dri: 1, sho: 1 });
+    expect(trainPrice(r, 1)).toBeNull();
+    expect(train(r, 1, 'pas')).toBe(r);
+    expect(trainPrice(r, 2)).toBe(prices[0]); // the others can still have theirs
+    expect(train(r, 0, 'sho')).toBe(r); // a keeper trains as a keeper
+    expect(mainKeys(r.team.players[0]!)).toEqual(['ref', 'han', 'pos']);
+    expect(train({ ...r, coins: 0 }, 2, 'pas')).toEqual({ ...r, coins: 0 });
+    const best = { ...r, team: { ...r.team, players: r.team.players.map((p, i) => (i === 2 ? { ...p, attributes: { ...p.attributes, pas: 99 } } : p)) } };
+    expect(train(best, 2, 'pas')).toBe(best); // nothing left to learn
   });
 
   it('a treatment brings a player back, and a heart is only for sale when one is missing', () => {
-    const r = rich(shelfOf(open(), { kind: 'physio' }));
+    const r = rich(open());
     const p = r.team.players[3]!;
     const tired = { ...r, condition: { [p.shirtNumber]: 20 } };
-    expect(conditionOf(buy(tired, 0, 3), p)).toBe(20 + Condition.physio);
-    expect(buy({ ...r, condition: {} }, 0, 3)).toEqual({ ...r, condition: {} });
+    const fresh = treat(tired, 3);
+    expect(conditionOf(fresh, p)).toBe(20 + Condition.physio);
+    expect(tired.coins - fresh.coins).toBe(Prices.physio);
+    const well = { ...r, condition: {} };
+    expect(treat(well, 3)).toBe(well);
     const heart = rich(shelfOf({ ...open(), hearts: 1 }, { kind: 'heart' }));
     expect(buy(heart, 0).hearts).toBe(2);
     expect(buy({ ...heart, hearts: HEARTS }, 0).coins).toBe(heart.coins);
@@ -424,6 +438,58 @@ describe('The shop', () => {
     expect(restockPrice({ ...r, boards: ['coin'] })).toBe(0);
     expect(restock({ ...r, coins: 0 })).toEqual({ ...r, coins: 0 });
     expect(restockPrice(play(next(again), 1, 0))).toBe(restockPrice(r));
+  });
+});
+
+describe('Gear', () => {
+  const shop = (id: GearId, seed = 7): Run => rich(shelfOf(play(started(seed), 1, 0), { kind: 'gear', id }));
+
+  it('belongs to one player; a new pair takes the place of the old one, and a keeper wears his own', () => {
+    const r = shop('spikes');
+    expect(buy(r, 0)).toBe(r); // needs to know whose
+    expect(buy(r, 0, 0)).toBe(r);
+    expect(wearersOf(r, 'octopus')).toEqual([0]);
+    const one = buy(r, 0, 3);
+    const man = one.team.players[3]!;
+    expect(outfitOf(one, man)).toEqual({ main: 'spikes' });
+    expect(one.shelf[0]!.sold).toBe(true);
+    const two = buy({ ...shop('chain'), gear: one.gear }, 0, 3);
+    expect(outfitOf(two, man)).toEqual({ main: 'spikes', extra: 'chain' });
+    expect(outfitOf(buy({ ...shop('rice'), gear: two.gear }, 0, 3), man)).toEqual({ main: 'rice', extra: 'chain' });
+  });
+
+  it('every piece does something for him, and nothing for the others', () => {
+    for (const id of GEAR_IDS) {
+      const r = shop(id);
+      const place = Gears[id].keeper ? 0 : 3;
+      const on = buy(r, 0, place);
+      const does = (x: Run): unknown[] => [runTeam(x, 'clear', null).players.map((p) => p.attributes), runWear(x), payRules(x), play({ ...x, phase: 'route' }, 1, 0).condition];
+      expect(does(on), id).not.toEqual(does(r));
+      runTeam(on, 'clear', null).players.forEach((p, i) => i !== place && expect(p, id).toEqual(runTeam(r, 'clear', null).players[i]));
+      const seen = runTeam(on, 'clear', null).players[place]!.boots;
+      expect(seen, id).toBe(Gears[id].place === 'main' ? Gears[id].colour : undefined);
+    }
+    expect(new Set(GEAR_IDS.map((id) => Gears[id].colour)).size).toBe(GEAR_IDS.length);
+  });
+
+  it('nobody is offered what somebody already has', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const r = play({ ...started(seed), gear: { 99: { main: 'spikes', extra: 'chain' }, 98: { main: 'cannon' } } }, 1, 0);
+      for (const w of r.shelf) if (w.offer.kind === 'gear') expect(['spikes', 'chain', 'cannon']).not.toContain(w.offer.id);
+    }
+    const all = Object.fromEntries(GEAR_IDS.map((id, i) => [String(50 + i), { [Gears[id].place]: id }]));
+    expect(play({ ...started(3), gear: all }, 1, 0).shelf.some((w) => w.offer.kind === 'gear')).toBe(false);
+    expect(new Set(GEAR_IDS.map((id) => Gears[id].place))).toEqual(new Set(GEAR_PLACES));
+  });
+
+  it('his goals pay more with the chain, and the iron heart saves his legs', () => {
+    const r = started(7);
+    const number = r.team.players[3]!.shirtNumber;
+    expect(payRules({ ...r, gear: { [number]: { extra: 'chain' } } }).by).toEqual({ 3: 1.5 });
+    expect(payRules(r).by).toBeUndefined();
+    const spared = play({ ...r, gear: { [number]: { extra: 'heart' } } }, 1, 0);
+    const plain = play(r, 1, 0);
+    expect(spared.condition[number]!).toBeGreaterThan(plain.condition[number]! + 8);
   });
 });
 
@@ -575,11 +641,23 @@ describe('A stored run', () => {
     steps.push(r, kickOff(r, r.plans[1]!), swap(r, 1, 2));
     r = play(r, 2, 1, { earned: 700 });
     steps.push(r, buy(rich(r), 0), restock(rich(r)));
-    const i = r.shelf.findIndex((w) => w.offer.kind === 'upgrade');
-    steps.push(buy(rich(r), i, 2), leaveShop(r), play({ ...r, ...started(21), hearts: 1 }, 0, 1));
+    const i = r.shelf.findIndex((w) => w.offer.kind === 'gear' && !Gears[w.offer.id].keeper);
+    steps.push(buy(rich(r), i, 2), train(rich(r), 2, 'pas'), treat(rich(r), 1), leaveShop(r), play({ ...r, ...started(21), hearts: 1 }, 0, 1));
     steps.push(play({ ...started(21), stage: 4, boards: ['boots', 'pairs'] }, 2, 0));
     steps.push({ ...started(21), phase: 'won', stage: STAGES.length, foe: null, plans: [] });
     for (const s of steps) expect(readRun(stored(s)), s.phase).toEqual(s);
+  });
+
+  it('from before you chose what to train keeps it all, and the prices it had come to', () => {
+    const r = play(started(21), 2, 1);
+    const number = r.team.players[2]!.shirtNumber;
+    const { gear: _gear, ...older } = { ...r, levels: { [number]: 2 }, shelf: [...r.shelf.filter((w) => w.offer.kind !== 'gear'), { offer: { kind: 'upgrade' }, price: 340, sold: false }, { offer: { kind: 'physio' }, price: 200, sold: false }] };
+    const now = readRun(stored(older))!;
+    expect(now.shelf.map((w) => w.offer.kind)).toEqual(r.shelf.filter((w) => w.offer.kind !== 'gear').map((w) => w.offer.kind));
+    expect(now.gear).toEqual({});
+    expect(levelOf(now, now.team.players[2]!)).toBe(4);
+    expect(trainPrice(now, 2)).toBe(TRAIN.prices[4]);
+    expect(readRun(stored({ ...r, gear: { [number]: { main: 'octopus', extra: 'spikes' } } }))!.gear).toEqual({}); // not for him, not there
   });
 
   it('from before there were coins goes on, with some to spend', () => {

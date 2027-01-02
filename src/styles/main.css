@@ -4817,6 +4817,309 @@ details.howto summary {
   margin-bottom: 16px;
 }
 
+/* Players for sale on the left, everything else in small beside them. */
+.rn-stand {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.rn-stand .rn-shelf {
+  flex: 0 1 auto;
+  grid-template-columns: repeat(3, var(--card, 206px));
+  margin: 0;
+}
+
+.rn-goods {
+  display: grid;
+  flex: 1 1 340px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-auto-rows: 1fr;
+  gap: 12px;
+}
+
+.rn-goods .rn-card {
+  justify-content: center;
+  padding: 10px;
+}
+
+.rn-goods .rn-price {
+  margin-top: 2px;
+}
+
+.rn-goods .rn-mark {
+  font-size: 40px;
+}
+
+.rn-goods .sp-sign.big {
+  min-height: 46px;
+  font-size: 18px;
+}
+
+.rn-card.gear {
+  border-color: var(--azure);
+}
+
+.gr-icon {
+  width: 56px;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+/* What somebody wears, in small. */
+.rn-wears {
+  display: flex;
+  gap: 4px;
+}
+
+.rn-wears :is(.gr-icon, i) {
+  display: block;
+  width: 28px;
+  height: 24px;
+}
+
+.rn-wears i {
+  outline: 1px dashed var(--deep);
+  outline-offset: -3px;
+}
+
+/* One player's sheet. */
+.rn-sheet {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px 22px;
+  align-items: start;
+  margin-bottom: 14px;
+  padding: 14px 16px 16px;
+}
+
+.rn-who {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: 12px;
+  align-items: center;
+}
+
+.rn-who img {
+  width: 56px;
+  image-rendering: pixelated;
+}
+
+.rn-whose {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+
+.rn-whose > b {
+  font: 700 20px/1.2 var(--hangul);
+}
+
+.rn-whose .rn-role b {
+  font: 400 24px/1 var(--data);
+  color: var(--chalk);
+}
+
+.rn-whose .rn-role .low {
+  color: var(--orange);
+}
+
+.rn-chart {
+  grid-row: 2 / span 2;
+  padding: 6px 10px;
+  background: var(--ink);
+}
+
+.rn-sheet h4 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 30px;
+  margin: 0;
+  font: 700 14px/1.2 var(--hangul);
+  color: var(--sky);
+}
+
+.rn-sheet h4 .rn-price {
+  margin: 0;
+}
+
+.rn-train {
+  display: grid;
+  grid-row: 2 / span 2;
+  gap: 6px;
+}
+
+.rn-rating {
+  display: grid;
+  grid-template-columns: 46px 34px 56px 1fr;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  padding: 4px 12px;
+  text-align: left;
+  background: var(--ink);
+  border: 2px solid var(--azure);
+}
+
+.rn-rating:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--blue);
+}
+
+.rn-rating:disabled {
+  border-color: var(--deep);
+}
+
+.rn-rating:disabled :is(.rn-then, small) {
+  opacity: 0.45;
+}
+
+.rn-rating b {
+  font: 700 14px/1 var(--display);
+}
+
+.rn-now,
+.rn-then {
+  font: 400 20px/1 var(--data);
+}
+
+.rn-then {
+  color: var(--lime);
+}
+
+.rn-rating small {
+  font: 700 13px/1 var(--hangul);
+  text-align: right;
+  color: var(--ball);
+}
+
+.rn-rating.bumped .rn-now {
+  color: var(--lime);
+  animation: rn-bump 0.35s steps(5);
+}
+
+@keyframes rn-bump {
+  from {
+    transform: translateY(-9px) scale(1.5);
+  }
+}
+
+.rn-care {
+  display: grid;
+  gap: 8px;
+}
+
+.rn-cure {
+  display: flex;
+  font: 700 15px/1.2 var(--hangul);
+  letter-spacing: 0;
+  white-space: nowrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rn-cure .rn-price {
+  margin: 0;
+}
+
+.rn-gear {
+  display: grid;
+  gap: 8px;
+}
+
+.rn-slot {
+  display: grid;
+  grid-template: auto auto / 60px 1fr;
+  gap: 2px 12px;
+  align-items: center;
+  min-height: 62px;
+  padding: 6px 12px;
+  background: var(--ink);
+}
+
+.rn-slot .gr-icon {
+  grid-row: 1 / -1;
+}
+
+.rn-slot .rn-name {
+  align-self: end;
+  font-size: 15px;
+}
+
+.rn-slot .rn-text {
+  align-self: start;
+}
+
+.rn-slot.free {
+  grid-template: 1fr / 1fr;
+  place-items: center;
+  font: 400 13px/1.2 var(--hangul);
+  color: var(--mute);
+  background: none;
+  outline: 2px dashed var(--deep);
+  outline-offset: -2px;
+}
+
+.rn-fresh {
+  width: fit-content;
+  min-width: 260px;
+  margin: 0 auto 14px;
+  border-color: var(--ball);
+}
+
+@media (max-width: 760px) {
+  .rn-sheet {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+
+  .rn-chart,
+  .rn-train {
+    grid-row: auto;
+  }
+
+  .rn-chart {
+    display: grid;
+    place-items: center;
+  }
+
+  .rn-stand .rn-shelf {
+    flex-basis: 100%;
+    grid-template-columns: repeat(auto-fill, var(--card, 206px));
+  }
+}
+
+/* Upright phone: two by two, and the third player has two small things beside him. */
+@media (max-width: 540px) {
+  .rn-stand {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .rn-stand :is(.rn-shelf, .rn-goods) {
+    display: contents;
+  }
+
+  .rn-stand .rn-card.player {
+    justify-self: center;
+  }
+
+  .rn-stand .rn-card.player:nth-child(3) {
+    grid-row: span 2;
+  }
+
+  .rn-screen .rn-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .rn-screen .rn-mini {
+    padding: 8px 4px;
+  }
+}
+
 .rn-h {
   width: fit-content;
   margin: 4px 0 10px;
@@ -5153,6 +5456,10 @@ details.howto summary {
 
 .rn-mini:not(:disabled):is(:hover, :focus-visible) {
   background: var(--blue);
+}
+
+.rn-mini:disabled {
+  opacity: 0.4;
 }
 
 .rn-mini.picked {
@@ -6638,6 +6945,20 @@ details.howto summary {
   :is(.pp-list, .ca-cards, .rn-shelf, .rn-offers) {
     --card: 165px;
     gap: 10px;
+  }
+
+  .rn-stand {
+    gap: 10px;
+  }
+
+  .rn-goods {
+    flex-basis: 250px;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+  }
+
+  .gr-icon {
+    width: 42px;
   }
 
   .rn-offers {

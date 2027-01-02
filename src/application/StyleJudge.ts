@@ -32,6 +32,8 @@ export interface PayRules {
   readonly plus: Readonly<Partial<Record<StyleId, number>>>;
   /** × everything. */
   readonly all: number;
+  /** × everything again, by who scores. */
+  readonly by?: Readonly<Partial<Record<number, number>>>;
 }
 export const PLAIN_RULES: PayRules = { perGoal: 0, perPass: 0, plus: {}, all: 1 };
 
@@ -46,12 +48,13 @@ export interface Tally {
   readonly total: number;
 }
 
-const tallyOf = (passes: number, styles: readonly StyleId[], rules: PayRules): Tally => {
+const tallyOf = (passes: number, styles: readonly StyleId[], rules: PayRules, scorer: number | null = null): Tally => {
+  const all = rules.all * ((scorer !== null ? rules.by?.[scorer] : undefined) ?? 1);
   const counted = Math.min(passes, GoalPay.passesMost);
   const fromPasses = counted * (GoalPay.pass + rules.perPass);
   const list = styles.map((id) => ({ id, times: Styles[id].times + (rules.plus[id] ?? 0) }));
-  const total = list.reduce((x, s) => x * s.times, GoalPay.goal + fromPasses) * rules.all;
-  return { base: GoalPay.goal, passes: counted, fromPasses, styles: list, all: rules.all, extra: rules.perGoal, total: Math.round(total / 5) * 5 + rules.perGoal };
+  const total = list.reduce((x, s) => x * s.times, GoalPay.goal + fromPasses) * all;
+  return { base: GoalPay.goal, passes: counted, fromPasses, styles: list, all, extra: rules.perGoal, total: Math.round(total / 5) * 5 + rules.perGoal };
 };
 
 export interface JudgeClock {
@@ -122,7 +125,7 @@ export class StyleJudge {
         if (this.late()) styles.add('late');
         const t: Tally = e.ownGoal
           ? { base: GoalPay.ownGoal, passes: 0, fromPasses: 0, styles: [], all: 1, extra: 0, total: GoalPay.ownGoal }
-          : tallyOf(this.passes, (Object.keys(Styles) as StyleId[]).filter((id) => styles.has(id)), this.rules);
+          : tallyOf(this.passes, (Object.keys(Styles) as StyleId[]).filter((id) => styles.has(id)), this.rules, e.scorerId);
         this.tallies.push(t);
         this.earned += t.total;
         this.onTally(t);

@@ -36,8 +36,9 @@ export const rigLookFor = (team: TeamSetup, p: PlayerSetup): RigLook => {
     sleeve: keeper ? team.kit.goalkeeperSecondary : team.kit.primary,
     shorts: keeper ? team.kit.goalkeeperSecondary : team.kit.shorts,
     socks: keeper ? team.kit.goalkeeperPrimary : team.kit.socks,
-    boots: 0x1c1d22,
+    boots: (keeper ? undefined : p.boots) ?? 0x1c1d22,
     longSleeves: keeper,
+    gloves: p.boots ?? 0xf2efe6,
     number: { value: p.shirtNumber, ink: numberColour(team, keeper) },
   };
 };

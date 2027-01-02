@@ -30,6 +30,8 @@ export interface RigLook {
   readonly socks: number;
   readonly boots: number;
   readonly longSleeves: boolean;
+  /** Only seen with long sleeves: on a keeper. */
+  readonly gloves?: number;
   /** On the back of the shirt. */
   readonly number: BackNumber | null;
 }
@@ -444,7 +446,7 @@ export class PlayerRig {
       const wrist = this.wrists[i]!;
       wrist.position.y = -(BUILD.foreArm - 0.055) * s;
       elbow.add(wrist);
-      limb(wrist, look.longSleeves ? materials.get(0xf2efe6) : skin, Body.hand);
+      limb(wrist, look.longSleeves ? materials.get(look.gloves ?? 0xf2efe6) : skin, Body.hand);
     }
 
     // Legs: each with its own leg of the shorts.
