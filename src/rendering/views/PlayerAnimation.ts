@@ -116,6 +116,14 @@ export class PlayerAnimation {
   private low = 0;
   private lastProgress = 0;
   private look = 0;
+  /** How a header is met: the lean to it, and how far up or down he has to go (m, for a 1.8 m player). */
+  private readonly heading = { lean: 0, roll: 0, rise: 0 };
+  /** How far up the thigh was as the foot met the ball. */
+  private raised = 0;
+  /** The striking leg of a side volley as it met the ball. */
+  private readonly volley = { thigh: 1, knee: -0.3, legOut: 0, spread: 0 };
+  /** How high the ball of a volley was: 0 at the knee and below, 1 at the chest. */
+  private high = 0;
   /** Where the foot met the ball, off the drawn swing (thigh, knee, spread). */
   private readonly met: [number, number, number] = [0, 0, 0];
   /** A strike on its way through: it swings out into the next stride, longer than the kick itself lasts. */
@@ -248,6 +256,9 @@ export class PlayerAnimation {
           free = k;
           strike.bodyBefore.over(t, input.progress, k, 1);
           this.openTo(input.kickTurn, smoothstep(0, 0.8, input.progress));
+          // The higher the ball, the further back and away from it he leans, to get his leg up there.
+          this.high = near(input) ? smoothstep(0.45, 1.15, input.ballHeight) : 0;
+          this.leanAway(k, smoothstep(0.1, 0.9, input.progress));
           // He has picked his man out before he hits it.
           t.look = clamp(input.kickTurn * 0.7, -1.05, 1.05) * smoothstep(0, 0.35, input.progress) * (1 - smoothstep(0.55, 0.95, input.progress));
         }
@@ -278,8 +289,15 @@ export class PlayerAnimation {
       // Only a hard shot takes the whole body with it.
       Shots.snap.bodyAfter.over(t, through.at, through.leg, hold * through.soft);
       this.openTo(input.kickTurn, hold);
+      this.leanAway(through.leg, hold);
     }
     feet.legs(t, drop, free, dt);
+    // Up in the air the legs hang a little bent, the heels behind him.
+    if (t.lift > 0 && state === 'kick' && !strike) for (const i of [0, 1] as const) {
+      const up = Math.min(1, t.lift / 0.3);
+      t.thigh[i] = lerp(t.thigh[i], i === k ? -0.18 : 0.12, 0.7 * up);
+      t.knee[i] = lerp(t.knee[i], i === k ? -0.85 : -0.5, 0.7 * up);
+    }
     if (through) this.strikingLeg(input, through.strike, through.leg, through.at, false);
     else if (strike) this.strikingLeg(input, strike, k, input.progress, true);
     else if (state === 'skill' && input.phase === 'windup') this.trickLeg(input, k);
@@ -561,6 +579,15 @@ export class PlayerAnimation {
     return 1 - smoothstep(0.42, 0.84, at);
   }
 
+  /** Away from the striking leg and back, as far as the height of the ball asks for. */
+  private leanAway(leg: 0 | 1, weight: number): void {
+    const t = this.target;
+    const w = this.high * weight;
+    t.lean -= 0.42 * w;
+    t.roll -= (leg === 1 ? 1 : -1) * 0.26 * w;
+    t.head += 0.25 * w;
+  }
+
   /** The chest opens further toward a pass to the side than the hips do. */
   private openTo(turn: number, weight: number): void {
     this.target.twist += clamp(turn, -1.5, 1.5) * 0.24 * weight;
@@ -590,7 +617,8 @@ export class PlayerAnimation {
     t.thigh[k] = swing * ahead;
     t.spread[k] = t.spread[k] * ahead + swing * aside * right * 0.8;
     if (!windup && ahead < 0) t.knee[k] += ahead * 0.7 * smoothstep(0, 0.25, p); // the heel comes up behind him
-    const open = strike.open > 0 ? footOpen(turn * right, strike.open) : 0;
+    // Up at his hip the foot cannot be turned out as it is on the turf: a high ball goes off the instep.
+    const open = strike.open > 0 ? footOpen(turn * right, strike.open) * (1 - 0.9 * this.high) : 0;
     if (strike.open > 0) t.legOut[k] *= open / strike.open;
     const drawn = [t.thigh[k], t.knee[k], t.spread[k]] as const;
     const contact = windup ? smoothstep(0.7, 1, p) : 0;
@@ -609,9 +637,12 @@ export class PlayerAnimation {
       met[0] = t.thigh[k] - drawn[0];
       met[1] = t.knee[k] - drawn[1];
       met[2] = t.spread[k] - drawn[2];
+      this.raised = t.thigh[k];
     } else {
       const still = 1 - smoothstep(0.1, 0.7, p);
+      // Up there already, the leg does not fly up as far again: it comes down from where it met the ball.
       t.thigh[k] += met[0] * still;
+      if (this.high > 0) t.thigh[k] = Math.min(t.thigh[k], Math.max(1.16, lerp(this.raised + 0.1, 0.6, smoothstep(0.15, 0.8, p))));
       t.knee[k] = Math.min(-0.04, t.knee[k] + met[1] * still);
       t.spread[k] += met[2] * still;
     }
@@ -629,28 +660,47 @@ export class PlayerAnimation {
   }
 
   /**
-   * A header. The simulation releases the ball almost at once (0.05 s), so there is no time to
-   * show a back-swing: the pose is the contact itself, the head arriving at the ball, then it
-   * settles. A ball below the head is met by bending the knees and folding forward; a ball
-   * above it, by springing up. Returns how far he is down on his knees.
+   * A header. The forehead goes to the ball, wherever it is: he leans to it, forward, back or to a side,
+   * goes up for a high one and down on his knees for a low one, and nods through it the way it is to go.
+   * Returns how far he is down on his knees.
    */
   private header(input: AnimationInput): number {
     const t = this.target;
     const p = input.progress;
-    const hit = input.phase === 'windup' ? smoothstep(0, 1, p) : 1 - smoothstep(0.2, 1, p);
+    const windup = input.phase === 'windup';
     const scale = this.rig.dims.hipHeight / STANDING_HIP;
-    const need = clamp((input.ballHeight - 1.68 * scale) / scale, -0.5, 0.5);
-    const stoop = clamp(-need / 0.4, 0, 1);
-    const spring = clamp(need / 0.4, 0, 1);
-    t.lean = lerp(t.lean, 0.24 + 0.55 * stoop, hit);
-    t.head = 0.45 * hit;
-    t.lift = 0.48 * spring * hit * scale;
-    for (const i of [0, 1] as const) {
-      t.raise[i] = lerp(t.raise[i], 0.65, hit);
-      t.swing[i] = lerp(t.swing[i], 0.25 + t.lean, hit);
-      t.elbow[i] = lerp(t.elbow[i], 0.9, hit);
+    const turn = clamp(input.kickTurn, -2, 2);
+    const at = this.heading;
+    if (windup) {
+      // Behind the ball, seen from where it is to go; no further than a man can lean without falling over.
+      let f = (input.ballForward - FOREHEAD * Math.cos(turn)) / scale;
+      let s = (input.ballSide - FOREHEAD * Math.sin(turn)) / scale;
+      const far = Math.hypot(f, s);
+      const most = f < 0 ? 0.24 : 0.42;
+      if (far > most) [f, s] = [(f / far) * most, (s / far) * most];
+      at.lean = f / 0.47;
+      at.roll = Math.asin(clamp(s / 0.63, -0.6, 0.6));
+      const tall = Math.cos(at.roll) * (BUILD.waist + BUILD.ribs * Math.cos(0.45 * at.lean) + 0.395 * Math.cos(at.lean));
+      at.rise = clamp(input.ballHeight / scale - 0.02 - tall - 0.965, -0.45, 0.5);
     }
-    return 0.28 * stoop * hit;
+    const hit = windup ? smoothstep(0, 1, p) : 1 - smoothstep(0.2, 1, p);
+    const nod = windup ? 0 : Math.sin(Math.PI * Math.min(1, p * 1.6));
+    // Back a little before it, and through it after: the strength comes from the trunk, not from the neck.
+    const cock = windup ? -0.16 * Math.sin(Math.PI * p) : 0.2 * nod;
+    t.lean = lerp(t.lean, at.lean + cock * Math.cos(turn), hit);
+    t.roll = lerp(t.roll, at.roll + cock * Math.sin(turn), hit);
+    t.twist += clamp(turn, -1.1, 1.1) * 0.45 * hit;
+    t.look = clamp(turn * 0.5, -0.8, 0.8) * hit;
+    t.head = (-0.55 * Math.max(0, at.lean) + 0.1 + 0.4 * nod) * hit;
+    t.lift = Math.max(0, at.rise) * hit * scale;
+    for (const i of [0, 1] as const) {
+      // Arms out for balance, the one on the side he leans to lower.
+      const near = (i === 1 ? 1 : -1) * Math.sign(at.roll) * Math.min(1, Math.abs(at.roll) * 2);
+      t.raise[i] = lerp(t.raise[i], 0.72 - 0.25 * near, hit);
+      t.swing[i] = lerp(t.swing[i], 0.1 + t.lean - 0.35 * nod, hit);
+      t.elbow[i] = lerp(t.elbow[i], 0.95, hit);
+    }
+    return Math.max(0, -at.rise) * hit;
   }
 
   // ---------------------------------------------------------------------------
@@ -825,41 +875,67 @@ export class PlayerAnimation {
     }
   }
 
+  /**
+   * A side volley: his shoulder points at the goal, the far leg comes up sideways and round on to the ball,
+   * the trunk falls away over the standing leg, and the swing takes his hips round after it.
+   */
   private sideVolley(input: AnimationInput): void {
     const t = this.target;
     const p = input.phase === 'active' ? 0 : input.progress;
     const windup = input.phase === 'windup';
-    const reach = windup ? smoothstep(0.25, 1, p) : 1 - smoothstep(0, 0.86, p);
-    const leg = input.actionSide > 0 ? 1 : 0;
-    const sup = 1 - leg;
-    t.roll = -0.26 * input.actionSide * reach;
-    t.heightWeight = reach;
-    t.height = STANDING_HIP + 0.13 * reach;
-    t.thigh[leg] = 1.48 * reach;
-    t.knee[leg] = -0.24 * reach;
-    t.legOut[leg] = 0.8 * input.actionSide * reach;
-    t.thigh[sup] = 0.16 * reach;
-    t.knee[sup] = -0.38 * reach;
-    t.raise[leg] = 0.6 * reach;
-    t.raise[sup] = 1.02 * reach;
-    t.elbow[0] = t.elbow[1] = 0.42 * reach;
+    const k = this.kickingLeg;
+    const sup = (1 - k) as 0 | 1;
+    const goal = k === 1 ? -1 : 1; // the side the ball goes to: across him
+    const reach = windup ? smoothstep(0, 0.9, p) : 1 - smoothstep(0.25, 1, p);
+    const round = windup ? 0.55 * smoothstep(0.2, 1, p) : 0.55 + 0.45 * smoothstep(0, 0.4, p);
+    const d = this.rig.dims;
+    const scale = d.hipHeight / STANDING_HIP;
+    if (windup) this.high = smoothstep(0.5, 1.3, input.ballHeight);
+    t.yaw = goal * 0.95 * round * (windup ? 1 : 1 - smoothstep(0.5, 1, p));
+    t.roll = goal * (0.24 + 0.26 * this.high) * reach;
+    t.lean = (0.02 - 0.2 * this.high) * reach + 0.1 * (1 - reach);
+    t.twist = -goal * 0.3 * (windup ? Math.sin(Math.PI * p) : -0.6 * reach);
+    t.head = 0.12 * reach;
+    t.look = -goal * 0.35 * (windup ? p : reach);
+    t.heightWeight = 1;
+    t.height = STANDING_HIP - 0.03 + 0.05 * this.high * reach;
+    t.thigh[sup] = 0.1 * reach;
+    t.knee[sup] = -0.2 * reach - 0.06;
+    t.spread[sup] = 0.16 * reach;
+    t.raise[sup] = 1.15 * reach + 0.1;
+    t.raise[k] = 0.75 * reach + 0.1;
+    t.swing[sup] = -0.3 * reach;
+    t.swing[k] = (windup ? -0.5 : 0.35) * reach;
+    t.elbow[0] = t.elbow[1] = 0.45;
 
-    if (windup && input.ballDistance < 1.3) {
-      const d = this.rig.dims;
-      const scale = d.hipHeight / STANDING_HIP;
-      const above = input.ballHeight - BALL_RADIUS - t.height * scale;
-      const cos = Math.cos(t.roll);
-      const sin = Math.sin(t.roll);
-      const across = input.ballSide * cos - above * sin - input.actionSide * 0.09 * scale;
-      const down = -(above * cos + input.ballSide * sin);
-      const yaw = clamp(Math.atan2(across, input.ballForward), -1.75, 1.75);
-      const along = input.ballForward * Math.cos(yaw) + across * Math.sin(yaw);
-      solveLeg(along, down, d.thigh, d.shin, this.ik);
-      const contact = smoothstep(0, 1, p);
-      t.legOut[leg] += (yaw - t.legOut[leg]!) * contact;
-      t.thigh[leg] += (this.ik[0] - t.thigh[leg]!) * contact;
-      t.knee[leg] += (this.ik[1] - t.knee[leg]!) * contact;
+    const met = this.volley;
+    // Out to the side and folded before it comes round; straight through the ball and on across him after it.
+    const out = k === 1 ? 1 : -1;
+    const drawn = windup
+      ? { thigh: lerp(0.2, 1, smoothstep(0.1, 0.8, p)), knee: -lerp(0.3, 1.25, Math.sin(Math.PI * Math.min(1, p * 1.1))), legOut: out * 0.9 * smoothstep(0, 0.5, p), spread: 0.25 * smoothstep(0, 0.6, p) }
+      : { thigh: met.thigh * (1 - smoothstep(0.1, 0.85, p)), knee: lerp(met.knee, -0.55, Math.sin(Math.PI * p)), legOut: lerp(met.legOut, -out * 0.35, smoothstep(0, 0.4, p)) * (1 - smoothstep(0.5, 1, p)), spread: met.spread * (1 - smoothstep(0, 0.6, p)) };
+    t.thigh[k] = drawn.thigh;
+    t.knee[k] = drawn.knee;
+    t.legOut[k] = drawn.legOut;
+    t.spread[k] = drawn.spread;
+    t.ankle[k] = -0.45 * reach;
+    if (!windup) return;
+    if (input.ballDistance < 1.45) {
+      const way = clamp(input.kickTurn, -2, 2);
+      const contact = smoothstep(0.45, 1, p);
+      const from = [t.thigh[k], t.knee[k], t.legOut[k], t.spread[k]] as const;
+      // The leg lies flat: turned out so that the laces meet the ball.
+      t.legOut[k] = 0;
+      reachAnkle(t, k, input.ballForward - 0.15 * scale * Math.cos(way), Math.max(0.2, input.ballHeight - 0.02), input.ballSide - 0.15 * scale * Math.sin(way), t.height * scale, d);
+      t.thigh[k] = lerp(from[0], t.thigh[k], contact);
+      t.knee[k] = lerp(from[1], t.knee[k], contact);
+      t.legOut[k] = lerp(from[2], t.legOut[k], contact);
+      t.spread[k] = lerp(from[3], t.spread[k], contact);
     }
+    met.thigh = t.thigh[k];
+    met.knee = t.knee[k];
+    met.legOut = t.legOut[k];
+    met.spread = t.spread[k];
   }
 
   /** A block tackle: down on a bent standing leg, side-on, the other foot put in at the ball. */
@@ -1170,6 +1246,10 @@ export class PlayerAnimation {
   }
 }
 
+/** The middle of his head to the middle of the ball as he heads it (m). */
+const FOREHEAD = 0.21;
+/** The ball is there to be seen and struck. */
+const near = (input: AnimationInput): boolean => input.ballDistance < 1.6;
 /** How long a leg swings on after the ball has gone (s), until it lands as his next step. */
 const THROUGH = { pass: 0.4, chip: 0.38, lofted: 0.44, shot: 0.43 } as const;
 /** The softest shot is followed through this much like a mere jab at the ball. */

@@ -119,8 +119,8 @@ export class PlayerView {
     if (striking) {
       if (this.lastAction !== 'kick') this.before = Number.isNaN(this.lastFacing) ? facing : this.lastFacing;
       this.turning = TURN[b.kickKind as keyof typeof TURN];
-      this.kickHeading = Math.atan2(b.actionDirZ, b.actionDirX);
     }
+    if (b.action === 'kick') this.kickHeading = Math.atan2(b.actionDirZ, b.actionDirX);
     if (this.turning > 0 && !moved && !Number.isNaN(this.lastFacing)) {
       const pace = striking || b.action === 'none' ? this.turning : TURN.other;
       r.facing = approachAngle(this.lastFacing, facing, pace * dt);
@@ -205,7 +205,14 @@ export class PlayerView {
       const aerial = b.kickKind === 'header' || b.kickKind === 'overhead' || b.kickKind === 'throw';
       // Seen from before he turned: to his side he plays it across his body, off the inside of the foot.
       const weak = !aerial && b.skillMove !== 'rabona' && usesWeakFoot(this.before, b.actionDirX, b.actionDirZ, preferred, open);
-      this.animation.setKickingLeg(weak ? ((1 - this.strongLeg) as 0 | 1) : this.strongLeg);
+      // A ball in the air is struck with the foot on its side, seen the way the kick goes: there is no time to get round it.
+      const soon = 0.1;
+      const across = (curr.ball.z + (curr.ball.vz - b.vz) * soon - b.z) * b.actionDirX - (curr.ball.x + (curr.ball.vx - b.vx) * soon - b.x) * b.actionDirZ;
+      const flying = aerial || curr.ball.y < GameplayConfig.aerial.minHeight || Math.abs(across) < 0.1 ? 0 : across;
+      // A side volley is struck with the far leg, his shoulder to the goal.
+      if (b.kickKind === 'sideVolley') this.animation.setKickingLeg(i.actionSide > 0 ? 0 : 1);
+      else if (flying !== 0) this.animation.setKickingLeg(flying > 0 ? 1 : 0);
+      else this.animation.setKickingLeg(weak ? ((1 - this.strongLeg) as 0 | 1) : this.strongLeg);
     }
     this.lastAction = b.action;
     this.animation.update(i, dt);
@@ -216,7 +223,7 @@ export class PlayerView {
 }
 
 /** How fast a body opens to a kick (rad/s): a pass goes off the foot, a long ball needs the hips round. */
-const TURN = { pass: 7.5, chip: 9, lofted: 11, shot: 12, other: 22 } as const;
+const TURN = { pass: 7.5, chip: 9, lofted: 11, shot: 12, header: 8, other: 22 } as const;
 
 /** +1 if the action direction points to the player's right (local +Z), else -1. */
 const sideOf = (p: PlayerSnapshot): number => {

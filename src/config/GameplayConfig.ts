@@ -197,10 +197,16 @@ export const GameplayConfig = {
     minHeight: 0.5,
     volleyMaxHeight: 1.2,
     headerMaxHeight: 2.15,
-    volleyReach: 1.2,
-    headerReach: 0.95,
-    /** The strike comes almost at once: there is no time for a back-swing. */
+    /** From the middle of his body to the ball (m): as far as foot or head can get, and where he likes to have it. */
+    volleyReach: 1.05,
+    headerReach: 0.66,
+    volleyAt: 0.62,
+    headerAt: 0.45,
+    /** He goes for it this long before it is there: at least `windup` when it is on him already, `prepare` when he sees it coming. */
     windup: 0.05,
+    prepare: 0.16,
+    /** Pressed early for a ball in the air beside him, he waits for it to come down to him this long. */
+    patience: 0.7,
     followThrough: 0.22,
     /** A human volley or header is a single press with this power (no charge). */
     shotPower: 0.8,

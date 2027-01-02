@@ -178,25 +178,27 @@ describe('Aerial kick poses', () => {
     expect(foot.y).toBeGreaterThan(-0.05);
   });
 
-  it('opens the striking leg sideways on a side volley', () => {
-    const v = makeView();
-    const s = createMatchSnapshot(1);
-    const p = s.players[0]!;
-    p.action = 'kick';
-    p.kickKind = 'sideVolley';
-    p.actionDirX = 0;
-    p.actionDirZ = 1;
-    const ball = { x: 0.1, y: 1.25, z: 0.6 };
-    for (let i = 0; i <= 6; i++) {
-      p.actionProgress = i / 6;
-      v.update(s, s, 1, 0.01, ball);
+  it('a side volley: the far leg comes round on to the ball, the trunk falls away from it', () => {
+    for (const goal of [1, -1] as const) {
+      const v = makeView();
+      const s = createMatchSnapshot(1);
+      const p = s.players[0]!;
+      const far = goal > 0 ? 0 : 1;
+      const ball = { x: 0.55, y: 1, z: -0.1 * goal };
+      for (let i = 0; i <= 18; i++) {
+        if (i === 1) Object.assign(p, { action: 'kick', kickKind: 'sideVolley', actionDirX: 0, actionDirZ: goal });
+        p.actionProgress = i / 18;
+        v.update(s, s, 1, 0.009, ball);
+      }
+      v.rig.root.updateMatrixWorld(true);
+      const foot = v.rig.ankles[far].getWorldPosition(new Vector3());
+      expect(v.kickLeg).toBe(far);
+      expect(Math.hypot(foot.x - ball.x, foot.y - ball.y, foot.z - ball.z)).toBeLessThan(0.24);
+      expect(v.rig.hips.rotation.x * goal).toBeGreaterThan(0.1); // over the standing leg
+      expect(v.rig.ankles[1 - far]!.getWorldPosition(new Vector3()).y).toBeLessThan(0.2);
     }
-    expect(v.rig.thighs[1].rotation.y).toBeLessThan(-0.5);
-    const foot = v.rig.ankles[1].getWorldPosition(new Vector3());
-    expect(Math.abs(foot.z - ball.z)).toBeLessThan(0.22);
-    expect(Math.abs(foot.y + 0.11 - ball.y)).toBeLessThan(0.22);
-    expect(v.rig.hips.rotation.x).toBeLessThan(-0.1);
   });
+
 });
 
 describe('Running celebrations', () => {
