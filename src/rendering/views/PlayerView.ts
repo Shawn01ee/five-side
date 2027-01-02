@@ -86,6 +86,11 @@ export class PlayerView {
     return this.animation.kickLeg;
   }
 
+  /** The foot that came down in the frame just drawn (0 left, 1 right). */
+  get landed(): 0 | 1 | null {
+    return this.animation.landed;
+  }
+
   get animationState(): string {
     return this.animation.state;
   }

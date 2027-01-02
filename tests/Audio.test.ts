@@ -106,36 +106,47 @@ describe('The crowd is on your side', () => {
 });
 
 describe('Boots on the turf', () => {
-  /** One player runs in a straight line for a second; returns what was heard. */
-  const run = (speed: number, id: number, ballX: number): SoundCue[] => {
+  /** One player runs in a straight line for a second and puts a foot down `steps` times; returns what was heard of it. */
+  const run = (speed: number, id: number, ballX: number, steps = 5): SoundCue[] => {
     const s = createMatchSnapshot(10);
     s.controlledPlayerId = 2;
     s.ball.x = ballX;
+    s.players.forEach((p, i) => (p.id = i));
+    for (const p of s.players) if (p.id !== 2 && p.id !== id) p.x = 15;
     const p = s.players[id]!;
-    p.id = id;
     p.speed = p.vx = speed;
     const feet = new FootSounds();
     const out: SoundCue[] = [];
     for (let i = 0; i <= 60; i++) {
       s.time = 1 + i / 60;
       p.x = (speed * i) / 60;
-      feet.update(s, out);
+      const down = i > 0 && i % Math.round(60 / steps) === 0;
+      feet.update(s, s.players.map((q) => (down && q.id === id ? ((i / Math.round(60 / steps)) % 2 === 0 ? 0 : 1) : null)), out);
     }
     return out.filter((c) => c.kind === 'step');
   };
 
-  it('steps come with the stride: more of them the faster he runs, none when he walks', () => {
-    const jog = run(3, 2, 0).length;
-    const sprint = run(7, 2, 0).length;
-    expect(jog).toBeGreaterThanOrEqual(3);
-    expect(sprint).toBeGreaterThan(jog);
-    expect(sprint).toBeLessThanOrEqual(7);
+  it('a step is heard when the drawn foot comes down, left and right in turn; none when he walks', () => {
+    const heard = run(7, 2, 0);
+    expect(heard).toHaveLength(5);
+    expect(heard.map((c) => c.foot)).toEqual([1, 0, 1, 0, 1]);
+    expect(heard[0]!.intensity).toBeGreaterThan(run(3, 2, 0)[0]!.intensity);
     expect(run(1, 2, 0)).toHaveLength(0);
   });
 
-  it('a team-mate is heard beside the ball, not across the pitch', () => {
+  it('besides the user\'s man only the one nearest to the ball is heard, and not from across the pitch', () => {
     expect(run(6, 3, 3).length).toBeGreaterThan(0);
+    expect(run(6, 3, 3)[0]!.intensity).toBeLessThan(run(6, 2, 3)[0]!.intensity);
     expect(run(6, 3, -18)).toHaveLength(0);
+    const s = createMatchSnapshot(10);
+    s.controlledPlayerId = 2;
+    s.players.forEach((p, i) => Object.assign(p, { id: i, speed: 6, x: i * 0.1 }));
+    const feet = new FootSounds();
+    const out: SoundCue[] = [];
+    feet.update(s, [], out);
+    s.time = 1 / 60;
+    feet.update(s, s.players.map(() => 0 as const), out);
+    expect(out.filter((c) => c.kind === 'step')).toHaveLength(2);
   });
 
   it('a slide scrapes once', () => {
@@ -145,7 +156,7 @@ describe('Boots on the turf', () => {
     for (let i = 0; i < 20; i++) {
       s.time = i / 60;
       s.players[4]!.action = i < 5 ? 'none' : 'slide';
-      feet.update(s, out);
+      feet.update(s, [], out);
     }
     expect(out.map((c) => c.kind)).toEqual(['slide']);
   });
@@ -160,7 +171,7 @@ describe('Boots on the turf', () => {
         const p = s.players[4]!;
         p.action = i < 5 || i > 30 ? 'none' : action;
         p.actionPhase = i < 20 ? 'active' : 'recover';
-        feet.update(s, out);
+        feet.update(s, [], out);
       }
       return out.map((c) => c.kind);
     };

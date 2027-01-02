@@ -107,6 +107,8 @@ const hermite = (a: number, b: number, ma: number, mb: number, u: number): numbe
  */
 export class Footwork {
   readonly feet: readonly [Foot, Foot] = [newFoot(), newFoot()];
+  /** The foot that came down out of a stride in this frame (0 left, 1 right): that is when a step is heard. */
+  landed: 0 | 1 | null = null;
   /** The gait cycle, 0–1. The left leg swings furthest forward at 0.25, the right one at 0.75. */
   gait = 0;
   private yaw = 0;
@@ -195,6 +197,8 @@ export class Footwork {
 
   /** Moves the feet for this frame. */
   update(at: FootworkInput, dt: number): void {
+    this.landed = null;
+    const up = [!this.feet[0].planted, !this.feet[1].planted];
     if (!this.settled) {
       this.standUp(at);
       this.settled = true;
@@ -206,6 +210,7 @@ export class Footwork {
     for (const foot of this.feet) if (foot.planted) this.fromPitch(foot, at);
     if (this.stands) this.stand(at, dt);
     else this.stride(at, speed);
+    if (!this.stands) for (const i of [0, 1] as const) if (up[i] && this.feet[i].planted) this.landed = i;
   }
 
   /** The foot on its way through meets the ball: like `bend`, but a foot that is down stays down. */

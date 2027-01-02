@@ -1,6 +1,4 @@
-import { OwnStride } from '../domain/models/Manner';
 import { TacticTuning } from '../simulation/ai/TacticTuning';
-import { mannerOf } from './Manners';
 import { ratePlayer } from '../domain/rules/PlayerRating';
 import { DEFAULT_DIFFICULTY, isDifficultyId, type DifficultyId } from '../config/DifficultyConfig';
 import { SilentAudio, type IGameAudio } from '../audio/AudioManager';
@@ -840,8 +838,7 @@ export class Game {
     const events = this.runtime.coordinator.events;
     this.deps.renderer.bindEvents(events);
     this.hud?.bind(events);
-    const { home, away } = this.runtime.setups;
-    this.matchAudio.bind(events, this.runtime.coordinator.snapshot, [...home.players, ...away.players].map((p) => OwnStride[mannerOf(p).run]));
+    this.matchAudio.bind(events, this.runtime.coordinator.snapshot);
     this.tally?.dispose();
     // The cursor may already sit on the receiver when a pass is reported: go by where it was before the step.
     this.tally = this.runtime.human ? new PlayTally(events, (id) => id === this.previous.controlledPlayerId) : null;
@@ -986,7 +983,7 @@ export class Game {
       this.snapCamera = false;
       this.replayOverlay.setProgress(p.progress);
       this.hud.update(this.replayHudView(replay, snapshot), frameSeconds);
-      this.matchAudio.updateReplay(p.current, p.speed);
+      this.matchAudio.updateReplay(p.current, p.speed, this.deps.renderer.landed);
       if (p.done) this.endReplay();
       return;
     }
@@ -998,7 +995,7 @@ export class Game {
     if (this.deps.touch && this.mode === 'playing') this.deps.touch.setContext(penalty ? (penalty.role === 'taker' ? 'spot' : 'dive') : touchContext(snapshot));
     const { match } = this.runtime.coordinator;
     this.matchAudio.update(
-      { mode: this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results' ? this.mode : 'menu', snapshot, halfLength: this.runtime.world.pitch.halfLength, secondsLeft: match.currentHalfDuration - match.clockSeconds, practice: this.training !== null || this.tutorial !== null, penalty },
+      { mode: this.mode === 'playing' || this.mode === 'paused' || this.mode === 'results' ? this.mode : 'menu', snapshot, halfLength: this.runtime.world.pitch.halfLength, secondsLeft: match.currentHalfDuration - match.clockSeconds, practice: this.training !== null || this.tutorial !== null, penalty, landed: this.deps.renderer.landed },
       frameSeconds,
     );
     if (this.finishedAt >= 0 && this.mode === 'playing' && this.clock - this.finishedAt > RESULTS_DELAY) this.showResults();

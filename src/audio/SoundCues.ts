@@ -1,5 +1,4 @@
 import type { GameEventMap, Technique } from '../domain/events/GameEvents';
-import { runStride } from '../domain/models/Gait';
 import type { MatchSnapshot, PlayerSnapshot } from '../domain/models/MatchSnapshot';
 import type { PlayerId, TeamSide } from '../domain/models/Types';
 
@@ -10,6 +9,8 @@ interface CueBase {
   readonly at?: { readonly x: number; readonly z: number };
   /** Seconds from now. */
   readonly delay?: number;
+  /** A step: which foot (0 left, 1 right). */
+  readonly foot?: 0 | 1;
 }
 
 /** A sound to play, independent of how it is synthesised. */
@@ -213,33 +214,34 @@ interface Runner {
   z: number;
   vx: number;
   vz: number;
-  travelled: number;
   action: PlayerSnapshot['action'];
   phase: PlayerSnapshot['actionPhase'];
   lastCut: number;
 }
 
+/** The foot a player put down in this frame (0 left, 1 right), if he did. */
+export type Landing = 0 | 1 | null;
+
 /**
- * Boots on the turf, for the player the user controls and whoever is near the ball: a step
- * every half stride (the stride the legs are drawn with), a scuff when he turns sharply, the
- * long scrape of a slide, and a keeper's body landing.
+ * Boots on the turf: a step the moment the drawn foot comes down, a scuff when he turns sharply, the
+ * long scrape of a slide, and a keeper's body landing. Steps are heard from the player the user
+ * controls and, further off, from one more: whoever is nearest to the ball. Ten men are a clatter.
  */
 export class FootSounds {
-  /** × the stride of each player who has his own (`OwnStride`), by id: heard as it is seen. */
-  strides: readonly number[] = [];
   private readonly runners: Runner[] = [];
   private lastTime = -1;
 
-  update(s: MatchSnapshot, out: SoundCue[]): void {
+  update(s: MatchSnapshot, landed: readonly Landing[], out: SoundCue[]): void {
     const dt = s.time - this.lastTime;
     const fresh = this.runners.length !== s.players.length || dt < 0 || dt > 0.25;
     if (dt === 0 && !fresh) return;
     this.lastTime = s.time;
     if (fresh) {
       this.runners.length = 0;
-      for (const p of s.players) this.runners.push({ x: p.x, z: p.z, vx: p.vx, vz: p.vz, travelled: p.id * 0.13, action: p.action, phase: p.actionPhase, lastCut: -9 });
+      for (const p of s.players) this.runners.push({ x: p.x, z: p.z, vx: p.vx, vz: p.vz, action: p.action, phase: p.actionPhase, lastCut: -9 });
       return;
     }
+    const other = this.nearestToBall(s);
     for (let i = 0; i < s.players.length; i++) {
       const p = s.players[i]!;
       const r = this.runners[i]!;
@@ -259,12 +261,10 @@ export class FootSounds {
             out.push({ kind: 'cut', intensity: clamp01(loud * (0.4 + pull / 90)), at });
             r.lastCut = s.time;
           }
-          r.travelled += moved;
-          const half = runStride(p.speed, p.hasBall, this.strides[p.id] ?? 1) / 2;
-          if (r.travelled >= half) {
-            r.travelled %= half;
+          const foot = landed[i] ?? null;
+          if (foot !== null && (p.id === s.controlledPlayerId || i === other)) {
             const intensity = clamp01(loud * (0.3 + p.speed / 10));
-            if (intensity > FEET.floor) out.push({ kind: 'step', intensity, at });
+            if (intensity > FEET.floor) out.push({ kind: 'step', intensity, at, foot });
           }
         }
       }
@@ -275,6 +275,19 @@ export class FootSounds {
       r.action = p.action;
       r.phase = p.actionPhase;
     }
+  }
+
+  /** Whoever else is nearest to the ball (-1: nobody is). */
+  private nearestToBall(s: MatchSnapshot): number {
+    let best = -1;
+    let least = Infinity;
+    s.players.forEach((p, i) => {
+      const d = Math.hypot(p.x - s.ball.x, p.z - s.ball.z);
+      if (p.id === s.controlledPlayerId || p.sentOff || d >= least) return;
+      best = i;
+      least = d;
+    });
+    return best;
   }
 
   reset(): void {

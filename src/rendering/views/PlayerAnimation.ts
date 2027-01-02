@@ -159,6 +159,11 @@ export class PlayerAnimation {
     return this.kickingLeg;
   }
 
+  /** The foot that came down in this frame, walking or running (0 left, 1 right). */
+  get landed(): 0 | 1 | null {
+    return this.onFeet ? this.footwork.landed : null;
+  }
+
   get state(): AnimationState {
     return this._state;
   }
