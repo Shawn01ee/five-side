@@ -1,6 +1,6 @@
-import { Matrix4, MeshLambertMaterial, Vector2, Vector3, type Group } from 'three';
+import { Matrix4, MeshLambertMaterial, Vector2, Vector3, type Camera, type Group } from 'three';
 import { PIXEL_DIGITS, shirtDigits } from '../world/TextureFactory';
-import { TONE_COUNT, inTonesOf, paintInTones, tonesOf } from './ToneMaterial';
+import { TONE_COUNT, paintInTones, tonesFromTo, tonesOf } from './ToneMaterial';
 
 /** Size of the picture the players are drawn into, in art pixels. Set by the renderer. */
 export const drawnAt = { value: new Vector2(640, 360) };
@@ -26,13 +26,53 @@ const SPOT = { behind: 0.107, up: 0.085, half: 0.175 } as const;
 /** Largest size of one dot (m). Never less than one art pixel, so in play the number is as small as it can be read. */
 const DOT = 0.034;
 
+/**
+ * When a number can be read, by how squarely his back is turned to the camera (1 = straight at it).
+ * The chest swings with every stride, so the way it points is averaged over about one (`settle`), the
+ * number goes later than it comes (`from`, `until`), stays for a moment (`hold`), and comes and goes
+ * as a dye does (`fade`) instead of being switched.
+ */
+const READABLE = { from: 0.43, until: 0.27, twoDigits: 0.12, settle: 0.22, hold: 0.4, fade: 0.18, room: 1.5, squeeze: 1.1 } as const;
+
+/** Decides whether one back number shows. Apart from the drawing, so that it can be tested. */
+export class NumberSight {
+  /** How much of the dye shows, 0 to 1. */
+  amount = 0;
+  private facing = 0;
+  private on = false;
+  private since = 0;
+  private fresh = true;
+
+  /** From here on nothing is known: the next look decides at once. */
+  reset(): void {
+    this.fresh = true;
+  }
+
+  /** `facing`: see `READABLE`. `over`: how many art pixels the number is wider than the back. */
+  look(facing: number, wide: boolean, over: (facing: number) => number, dt: number): void {
+    const r = READABLE;
+    this.facing = this.fresh ? facing : this.facing + (facing - this.facing) * (1 - Math.exp(-dt / r.settle));
+    this.since += dt;
+    const limit = (this.on && !this.fresh ? r.until : r.from) + (wide ? r.twoDigits : 0);
+    const wanted = this.facing > limit && over(this.facing) < r.room + (this.on && !this.fresh ? r.squeeze : 0);
+    if (wanted !== this.on && (this.fresh || this.since >= r.hold)) {
+      this.on = wanted;
+      this.since = 0;
+    }
+    const step = this.fresh ? 1 : dt / r.fade;
+    this.amount = this.on ? Math.min(1, this.amount + step) : Math.max(0, this.amount - step);
+    this.fresh = false;
+  }
+}
+
 const VERTEX = /* glsl */ `
   uniform mat4 uChest;
   uniform vec3 uSpot;
   uniform float uWide;
   uniform vec2 uDrawnAt;
+  uniform float uShow;
   flat varying vec4 vPrint; // middle of the number (art pixels), and which way is up along the back
-  flat varying float vUnit; // art pixels to a dot, 0 when the back is turned away
+  flat varying float vUnit; // art pixels to a dot, 0 when the number does not show
   varying float vBehind;    // in front of (-) or behind (+) the middle of the body
   vec2 pixelOf(vec3 p) {
     vec4 c = projectionMatrix * viewMatrix * uChest * vec4(p, 1.0);
@@ -40,7 +80,7 @@ const VERTEX = /* glsl */ `
   }
   void main() {`;
 
-/** The number sits on the cloth of the back: it goes round the side with the shirt, but not over the seam. */
+/** The number sits on the cloth of the back: it goes round the side with the shirt, a hand's breadth over the seam and no further. */
 const PLACE = /* glsl */ `
   #include <project_vertex>
   vec3 cloth = vec3(-uSpot.x, uSpot.y, 0.0);
@@ -57,18 +97,19 @@ const PLACE = /* glsl */ `
   float aside = dot(middle - pixelOf(vec3(0.0, uSpot.y, 0.0)), right);
   float room = max(0.0, half_ - uWide * unit * 0.5);
   vPrint = vec4(middle + right * (clamp(aside, -room, room) - aside), up);
-  vUnit = facing > (uWide > 3.5 ? 0.52 : 0.4) && uWide * unit < half_ * 2.0 + 1.5 ? unit : 0.0;
+  vUnit = uShow > 0.0 ? unit : 0.0;
 `;
 
 const READ = /* glsl */ `
   uniform vec3 uInk[${TONE_COUNT}];
   uniform float uWide;
+  uniform float uShow;
   uniform int uRows[5];
   flat varying vec4 vPrint;
   flat varying float vUnit;
   varying float vBehind;
   bool printed() {
-    if (vUnit < 0.5 || vBehind < 0.0) return false;
+    if (vUnit < 0.5 || vBehind < -0.05) return false;
     vec2 up = vPrint.zw;
     bool upright = abs(up.y) >= abs(up.x);
     vec2 size = vec2(uWide, 5.0) * vUnit;
@@ -86,6 +127,10 @@ const READ = /* glsl */ `
   }
   void main() {`;
 
+const SPOT_NOW = new Vector3();
+const BACKWARD = new Vector3();
+const TO_CAMERA = new Vector3();
+
 /**
  * A shirt with its back number in the cloth itself: the number is a colour of the shirt's own surface, so
  * it is lit and shaded with it, arms and hair cover it, and it turns and leans with the back. Its dots
@@ -95,14 +140,16 @@ export class PrintedShirt {
   readonly material = new MeshLambertMaterial();
   private readonly uniforms = {
     uChest: { value: new Matrix4() }, uSpot: { value: new Vector3() }, uWide: { value: 3 },
-    uTones: { value: tonesOf(0xffffff) }, uInk: { value: tonesOf(0) }, uRows: { value: [0, 0, 0, 0, 0] }, uDrawnAt: drawnAt,
+    uTones: { value: tonesOf(0xffffff) }, uInk: { value: tonesOf(0) }, uRows: { value: [0, 0, 0, 0, 0] }, uDrawnAt: drawnAt, uShow: { value: 1 },
   };
+  private readonly sight = new NumberSight();
+  private chest: Group | null = null;
 
   constructor() {
     this.material.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, this.uniforms);
       s.vertexShader = s.vertexShader.replace('void main() {', VERTEX).replace('#include <project_vertex>', PLACE);
-      paintInTones(s, `\n        if (printed()) ${inTonesOf('uInk')}`);
+      paintInTones(s, `\n        if (printed()) ${tonesFromTo('uTones', 'uInk', 'uShow')}`);
       s.fragmentShader = s.fragmentShader.replace('void main() {', READ);
     };
     this.material.customProgramCacheKey = () => 'shirt-number';
@@ -119,5 +166,28 @@ export class PrintedShirt {
     u.uTones.value = tonesOf(cloth);
     u.uInk.value = tonesOf(number.ink);
     u.uRows.value = [...bits];
+    u.uShow.value = 1;
+    this.chest = chest;
+    this.sight.reset();
+  }
+
+  /** Once a frame, before it is drawn. `cut`: the picture has nothing to do with the last one. */
+  update(camera: Camera, dt: number, cut: boolean): void {
+    const u = this.uniforms;
+    if (!this.chest) return;
+    if (cut) this.sight.reset();
+    this.chest.updateWorldMatrix(true, false);
+    const spot = SPOT_NOW.set(-u.uSpot.value.x, u.uSpot.value.y, 0).applyMatrix4(this.chest.matrixWorld);
+    const backward = BACKWARD.setFromMatrixColumn(this.chest.matrixWorld, 0).normalize().negate();
+    const facing = backward.dot(TO_CAMERA.setFromMatrixPosition(camera.matrixWorld).sub(spot).normalize());
+    // As in the shader: art pixels to a metre there, and to a dot.
+    const m = camera.projectionMatrix.elements;
+    const depth = m[11]! * spot.applyMatrix4(camera.matrixWorldInverse).z + m[15]!;
+    const perMetre = (m[5]! * drawnAt.value.y * 0.5) / Math.max(depth, 0.01);
+    const unit = Math.max(1, Math.floor(perMetre * DOT));
+    const { x: behind, z: half } = u.uSpot.value;
+    const over = (f: number): number => u.uWide.value * unit - 2 * perMetre * Math.hypot(half * f, behind * Math.sqrt(Math.max(0, 1 - f * f)));
+    this.sight.look(facing, u.uWide.value > 3.5, over, dt);
+    u.uShow.value = this.sight.amount;
   }
 }

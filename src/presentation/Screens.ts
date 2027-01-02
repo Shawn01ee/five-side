@@ -51,6 +51,7 @@ const CONTROLS: ReadonlyArray<readonly [string, string] | string> = [
   ['S · W', tr('굴려주기 · 스루 던지기 (방향키로 받을 선수 지정)', 'Roll out · throw through (aim with the arrows)')],
   ['A / D', tr('롱킥', 'Long kick')],
   [tr('4초', '4 sec'), tr('안에 내보내야 합니다 (넘으면 자동으로 패스)', 'to release it (after that it is passed automatically)')],
+  [tr('킥인 · 코너', 'Kick-in · corner'), tr('여기도 4초. 넘으면 자동으로 패스', 'four seconds as well, then it is passed for you')],
   tr('수비할 때', 'Defending'),
   ['S', tr('선수 전환 (방향키로 방향 지정)', 'Switch player (aim with the arrows)')],
   ['D / A', tr('스탠딩 태클 / 슬라이딩 태클', 'Standing tackle / slide tackle')],

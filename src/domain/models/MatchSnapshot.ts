@@ -74,6 +74,8 @@ export interface RestartSnapshotState {
   spotZ: number;
   takerId: number | null;
   takerReady: boolean;
+  /** Seconds left to take it, null while there is no clock on it. */
+  left: number | null;
   /** A free kick from the second penalty mark (accumulated fouls). */
   tenMetre: boolean;
 }
@@ -168,7 +170,7 @@ export const createMatchSnapshot = (playerCount: number): MatchSnapshotState => 
   },
   attackDirection: { home: 1, away: -1 },
   score: { home: 0, away: 0 },
-  restart: { type: null, side: null, spotX: 0, spotZ: 0, takerId: null, takerReady: false, tenMetre: false },
+  restart: { type: null, side: null, spotX: 0, spotZ: 0, takerId: null, takerReady: false, left: null, tenMetre: false },
   controlledPlayerId: null,
   humanSide: null,
   shotCharge: 0,

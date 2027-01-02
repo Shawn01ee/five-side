@@ -1780,10 +1780,14 @@ details.howto summary {
   }
 }
 
-/* Keeper's four-second count while the ball is in his hands. */
+/* The four-second count: the ball in the keeper's hands, or a kick-in. */
 .ptag .tech.count {
   font: 700 15px var(--hangul);
   color: var(--chalk);
+}
+
+.ptag .tech.hurry {
+  color: var(--coral);
 }
 
 .ptag .identity {

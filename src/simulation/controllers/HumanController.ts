@@ -188,6 +188,8 @@ export class HumanController implements IPlayerController {
       const teammate = input.isHeld('teammate');
       const shotBackswing = self.action === 'kick' && self.actionPhase === 'windup' && (self.kickKind === 'shot' || self.kickKind === 'chip');
       let intent: ActionIntent | null = null;
+      // The clock of a kick-in has run out: whatever he is holding goes now.
+      const late = hasBall && s.restart.left === 0 && s.restart.takerId === self.id;
       if (input.wasPressed('shortPass') && hasBall && (this.chargeStart >= 0 || shotBackswing)) {
         // D then S: sell the shot, then cut away with the ball.
         intent = { kind: 'skill', move: 'fakeShot', dir: aim ?? NO_DIRECTION };
@@ -206,7 +208,7 @@ export class HumanController implements IPlayerController {
         const pc = GameplayConfig.passing;
         const held = time - h.at;
         this.passPower = held <= pc.tapTime ? 0 : clamp((held - pc.tapTime) / pc.fullPowerTime, 0, 1);
-        if (input.isHeld(h.key)) {
+        if (input.isHeld(h.key) && !late) {
           // Aim with the arrow while the key is down; a change of arrow in the same instant
           // as letting go does not redirect the pass.
           h.aim = aim ? Vec2.from(aim) : null;
@@ -291,7 +293,7 @@ export class HumanController implements IPlayerController {
         this.charge = Math.min(1, (time - this.chargeStart) / this.shooting.fullChargeTime);
         this.shotModifier ||= modifier;
         this.shotTeammate ||= teammate;
-        if (input.wasReleased('shoot') || !input.isHeld('shoot')) {
+        if (late || input.wasReleased('shoot') || !input.isHeld('shoot')) {
           const style: ShotStyle = this.shotModifier ? 'finesse' : this.shotTeammate ? 'chip' : 'normal';
           const power = Math.max(this.charge, this.shooting.minPower);
           const rabona = this.chargeRabona || (hasBall && skillHeld);
@@ -300,6 +302,7 @@ export class HumanController implements IPlayerController {
           this.chargeRabona = false;
         }
       }
+      if (late && !intent && !this.buffered && self.action === 'none') intent = this.pass(this.overTheWall(s, self) ? 'lofted' : 'ground', aim);
       if (intent) {
         this.buffered = intent;
         // An overhead kick is a deliberate attempt on this press only (never buffered).

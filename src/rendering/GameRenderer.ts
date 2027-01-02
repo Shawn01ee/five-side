@@ -310,6 +310,7 @@ export class GameRenderer {
       // far back, so fog would bury the whole stadium.
       const fog = this.scene.fog;
       this.scene.fog = null;
+      this.printNumbers(this.diorama.camera, dt, snapCamera);
       this.pipeline.render(this.renderer, this.scene, this.diorama.camera);
       this.scene.fog = fog;
       if (this.unseen.length > 0 && --this.untilNext <= 0) {
@@ -337,7 +338,13 @@ export class GameRenderer {
       cam.position.z += o.z;
       cam.rotateZ(o.roll);
     }
+    this.printNumbers(cam, dt, snapCamera || cut);
     this.pipeline.render(this.renderer, this.scene, cam);
+  }
+
+  private printNumbers(camera: Camera, dt: number, cut: boolean): void {
+    camera.updateMatrixWorld();
+    for (const view of this.players) view.rig.updateNumber(camera, dt, cut);
   }
 
   /** What the scene is seen through now. */

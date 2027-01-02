@@ -1,6 +1,7 @@
 import {
   BoxGeometry,
   BufferGeometry,
+  type Camera,
   Euler,
   Group,
   Matrix4,
@@ -472,6 +473,11 @@ export class PlayerRig {
       ankle.add(toe);
       limb(toe, boots, Body.toe);
     }
+  }
+
+  /** The back number as this camera will see it. */
+  updateNumber(camera: Camera, dt: number, cut: boolean): void {
+    this.shirt?.update(camera, dt, cut);
   }
 
   dispose(): void {
