@@ -115,7 +115,7 @@ ${['legend', 'gold', 'silver', 'bronze'].map((t) => { const v = cards.filter((c)
 | 동네 | ${street.cards.length} | ${Math.min(...street.cards.map((c) => c.ovr))}~${Math.max(...street.cards.map((c) => c.ovr))} |
 
 - 한 표에서 정렬하거나 검색하려면 [players.csv](players.csv)를 보세요.
-- OVR은 포지션마다 중요한 능력치에 가중치를 준 값입니다. 팀컬러, 유물, 훈련 보너스는 들어 있지 않습니다.
+- OVR은 포지션마다 중요한 능력치에 가중치를 준 값입니다. 팀컬러, 스폰서, 강화 보너스는 들어 있지 않습니다.
 - PAC 속력 · SHO 슛 · PAS 패스 · DRI 드리블 · DEF 수비 · STA 체력 · AGI 민첩 · CMP 침착 · FTC 첫 터치 · WKF 약발 · REA 반응 · REF 반사 · HAN 핸들링 · POS 위치 선정
 
 ## 팀 목록

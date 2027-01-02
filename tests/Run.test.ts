@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { cardOf, PlayerPool, samePerson, StreetPool } from '../src/application/PlayerPool';
 import {
-  addRun, BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, chooseTactic, COIN_RELICS, Condition, conditionAhead, conditionOf, extendRun, finishMatch, goOn, HEARTS, income, keepFive, kickOff, leaveShop, levelOf, mustRest, newRun, NO_RECORD, nextOpponent, opponentPerks, opponentTeam, payRules,
-  placesFor, PLAY_RELICS, Plans, priceOf, readRecord, readRun, Relics, respin, restock, restockPrice, runPerks, runTeam, settle, SPINS, squadOf, stageAt, STAGES, swap, tiredBy, upgradePrice, withArmband, type Offer, type PlanId, type RelicId, type Run,
+  addRun, BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, chooseTactic, Condition, conditionAhead, conditionOf, extendRun, finishMatch, goOn, HEARTS, income, keepFive, kickOff, leaveShop, levelOf, mustRest, newRun, NO_RECORD, nextOpponent, opponentPerks, opponentTeam, payRules,
+  placesFor, Plans, priceOf, readRecord, readRun, renewMain, respin, restock, restockPrice, runPerks, runTeam, settle, signMain, SPINS, squadOf, stageAt, STAGES, swap, tiredBy, upgradePrice, withArmband, type Offer, type PlanId, type Run,
 } from '../src/application/Run';
 import { SideTactics } from '../src/application/SideTactics';
+import { boardKind, Boards, BOARD_IDS, MAIN_IDS, Mains, openClauses, SLOTS, TOP_CLAUSE, type BoardId, type Contract } from '../src/application/Sponsors';
 import { DIFFICULTY_ORDER } from '../src/config/DifficultyConfig';
 import type { PlayerSetup } from '../src/domain/models/TeamSetup';
 import { tierOf } from '../src/application/Tiers';
@@ -14,7 +15,11 @@ import { LOCAL_NAMES } from '../src/application/LocalNames';
 import { overall } from '../src/domain/rules/Overall';
 import { checkTeam, kitsClash } from '../src/domain/rules/RosterRules';
 
-const started = (seed = 1): Run => chooseCaptain(keepFive(newRun(seed)), 0);
+const CHICKEN: Contract = { id: 'chicken', money: 0, power: 0 };
+/** Signs with the first who wants to, or raises the first clause. */
+const through = (r: Run): Run => (r.phase !== 'contract' ? r : r.main ? renewMain(r, openClauses(r.main)[0]!) : signMain(r, r.offers[0]!));
+/** Before the first match, with a main sponsor who changes no rating. */
+const started = (seed = 1): Run => ({ ...through(chooseCaptain(keepFive(newRun(seed)), 0)), main: CHICKEN });
 /** The same, with somebody from the neighbourhood on the bench. */
 const withSub = (seed: number): Run => {
   const r = started(seed);
@@ -27,7 +32,7 @@ const play = (r: Run, gf: number, ga: number, o: { earned?: number; work?: numbe
 };
 /** Everybody fresh, so a scenario can go on as long as it likes. */
 const rested = (r: Run): Run => ({ ...r, condition: {} });
-const next = (r: Run): Run => rested(leaveShop(r));
+const next = (r: Run): Run => rested(leaveShop(through(r)));
 const rich = (r: Run): Run => ({ ...r, coins: 100000 });
 const shelfOf = (r: Run, offer: Offer, price = 100): Run => ({ ...r, phase: 'shop', shelf: [{ offer, price, sold: false }] });
 const mains = (p: PlayerSetup): number => (p.role === 'GK' ? p.attributes.ref + p.attributes.han + p.attributes.pos : p.attributes.pac + p.attributes.sho + p.attributes.pas + p.attributes.dri + p.attributes.def);
@@ -113,8 +118,9 @@ describe('The machine', () => {
       const r = chooseCaptain(five, seed % 5);
       expect(squadOf(r)).toEqual(five.team.players);
       expect(r.captain).toBe(five.team.players[seed % 5]!.shirtNumber);
-      expect(r.foe).not.toBeNull();
-      expect(new Set(r.plans).size).toBe(3);
+      expect(r).toMatchObject({ phase: 'contract', main: null });
+      expect(through(r).foe).not.toBeNull();
+      expect(new Set(through(r).plans).size).toBe(3);
     }
     const five = keepFive(newRun(1));
     expect(chooseCaptain(five, 5)).toBe(five);
@@ -155,7 +161,7 @@ describe('Opponents', () => {
         expect(DIFFICULTY_ORDER.indexOf(o.difficulty)).toBe(Math.min(3, DIFFICULTY_ORDER.indexOf(stageAt(r.stage).difficulty) + (o.elite ? 1 : 0)));
         met.push(o.id);
         r = play(r, 2, 0);
-        if (r.phase === 'shop') r = next(r);
+        if (r.phase !== 'won') r = next(r);
       }
       expect(r).toMatchObject({ phase: 'won', stage: STAGES.length });
       expect(new Set(traits).size).toBe(3);
@@ -300,7 +306,7 @@ describe('Condition', () => {
     expect(at(Condition.tired)).toBe(at(100));
     expect(at(30)).toBeLessThan(at(60));
     expect(at(0)).toBeLessThan(at(30));
-    expect(tiredBy(100)).toBe(0);
+    expect(tiredBy(r, 100)).toBe(0);
   });
 
   it('a spent player cannot start while somebody else can; with nobody else he has to', () => {
@@ -333,19 +339,19 @@ describe('Condition', () => {
 describe('The shop', () => {
   const open = (seed = 7): Run => play(started(seed), 1, 0);
 
-  it('always has three players nobody in the squad is, two relics, an upgrade and a treatment', () => {
+  it('always has three players nobody in the squad is, two boards, an upgrade and a treatment', () => {
     for (let seed = 1; seed <= 60; seed++) {
       const r = open(seed);
       const kinds = r.shelf.map((w) => w.offer.kind);
       expect(kinds.filter((k) => k === 'card')).toHaveLength(3);
-      expect(kinds.filter((k) => k === 'relic')).toHaveLength(2);
+      expect(kinds.filter((k) => k === 'board')).toHaveLength(2);
       expect(kinds).toContain('upgrade');
       expect(kinds).toContain('physio');
       expect(kinds).not.toContain('heart'); // three hearts already
       const ids = r.shelf.map((w) => JSON.stringify(w.offer));
       expect(new Set(ids).size).toBe(ids.length);
       for (const w of r.shelf) if (w.offer.kind === 'card') for (const p of squadOf(r)) expect(samePerson(p, cardByOrigin(w.offer.origin).player)).toBe(false);
-      expect((PLAY_RELICS as readonly string[]).includes((r.shelf.find((w) => w.offer.kind === 'relic')!.offer as { id: string }).id)).toBe(true);
+      expect(boardKind((r.shelf.find((w) => w.offer.kind === 'board')!.offer as { id: BoardId }).id)).toBe('play');
     }
     expect(play(started(1), 0, 1).shelf.some((w) => w.offer.kind === 'heart')).toBe(true);
   });
@@ -409,35 +415,105 @@ describe('The shop', () => {
     expect(buy({ ...heart, hearts: HEARTS }, 0).coins).toBe(heart.coins);
   });
 
-  it('restocking costs more every time, less with the lucky coin, and starts afresh in the next shop', () => {
+  it('restocking costs more every time, less with the lottery on a board, and starts afresh in the next shop', () => {
     const r = rich(open());
     const again = restock(r);
     expect(again.shelf).not.toEqual(r.shelf);
     expect(r.coins - again.coins).toBe(restockPrice(r));
     expect(restockPrice(again)).toBeGreaterThan(restockPrice(r));
-    expect(restockPrice({ ...r, relics: ['coin'] })).toBe(0);
+    expect(restockPrice({ ...r, boards: ['coin'] })).toBe(0);
     expect(restock({ ...r, coins: 0 })).toEqual({ ...r, coins: 0 });
     expect(restockPrice(play(next(again), 1, 0))).toBe(restockPrice(r));
   });
 });
 
-describe('Relics and plans', () => {
-  it('every relic does something: for the ratings, the way you play, or the coins', () => {
-    const base: Run = { ...started(9), hearts: 1 };
-    for (const id of Object.keys(Relics) as RelicId[]) {
-      const r: Run = { ...base, relics: [id] };
-      if ((PLAY_RELICS as readonly string[]).includes(id)) expect(runPerks(r), id).toContain(id);
-      else if ((COIN_RELICS as readonly string[]).includes(id)) {
-        const pays = JSON.stringify(payRules(r)) !== JSON.stringify(payRules(base)) || income(play({ ...r, coins: 1000 }, 1, 0)) > income(play({ ...base, coins: 1000 }, 1, 0));
-        expect(pays, id).toBe(true);
-      } else if (id === 'coin') expect(restockPrice(r)).toBe(0);
-      else if (id === 'scarf') {
-        const two = { ...base, team: { ...base.team, players: base.team.players } };
-        expect(total(runTeam({ ...two, relics: ['scarf'] }, 'rain'))).toBeGreaterThanOrEqual(total(runTeam(two, 'rain')));
-      } else expect(total(runTeam(r, 'rain')), id).toBeGreaterThan(total(runTeam(base, 'rain')));
+describe('Sponsors', () => {
+  const paid = (r: Run): string => `${JSON.stringify(payRules(r))} ${income(play({ ...r, coins: 1000 }, 1, 0))}`;
+
+  it('three different ones want to sign, and one may: for the whole run', () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 30; seed++) {
+      const r = chooseCaptain(keepFive(newRun(seed)), 0);
+      expect(new Set(r.offers).size).toBe(3);
+      r.offers.forEach((id) => seen.add(id));
+      const other = MAIN_IDS.find((id) => !r.offers.includes(id))!;
+      expect(signMain(r, other)).toBe(r);
+      const done = signMain(r, r.offers[1]!);
+      expect(done).toMatchObject({ phase: 'route', main: { id: r.offers[1], money: 0, power: 0 }, offers: [] });
+      expect(signMain(done, r.offers[0]!)).toBe(done);
+    }
+    expect(seen.size).toBe(MAIN_IDS.length);
+  });
+
+  it('each of them pays and helps, and more with every step', () => {
+    const tired = { ...started(9), condition: Object.fromEntries(started(9).team.players.map((p) => [p.shirtNumber, 20])) };
+    for (const id of MAIN_IDS) {
+      const at = (money: number, power: number): Run => ({ ...tired, main: { id, money, power } });
+      const strength = (r: Run): number => total(runTeam(r, 'clear', null)) + Object.values(play({ ...r, condition: {} }, 1, 0).condition).reduce((a, b) => a + b, 0);
+      for (let n = 0; n <= TOP_CLAUSE; n++) {
+        const before = n === 0 ? { ...tired, main: null } : at(n - 1, 0);
+        expect(paid(at(n, 0)), `${id} money ${n}`).not.toBe(paid(before));
+        expect(strength(at(0, n)), `${id} power ${n}`).toBeGreaterThan(strength(n === 0 ? { ...tired, main: null } : at(0, n - 1)));
+        expect(Mains[id].says.money(n).length * Mains[id].says.power(n).length).toBeGreaterThan(0);
+      }
+      expect(new Set([0, 1, 2, 3].map(Mains[id].says.money)).size).toBe(4);
     }
   });
 
+  it('after every boss one clause goes up, until both are at the top; after the others none', () => {
+    const r = started(6);
+    expect(play(r, 1, 0).phase).toBe('shop');
+    expect(play({ ...r, stage: 2 }, 1, 1).phase).toBe('shop');
+    const boss = play({ ...r, stage: 2 }, 1, 0);
+    expect(boss).toMatchObject({ phase: 'contract', stage: 3, main: CHICKEN });
+    const renewed = renewMain(boss, 'power');
+    expect(renewed).toMatchObject({ phase: 'shop', main: { id: 'chicken', money: 0, power: 1 }, shelf: boss.shelf, foe: boss.foe });
+    expect(renewMain(renewed, 'power')).toBe(renewed);
+    const top: Contract = { id: 'chicken', money: TOP_CLAUSE, power: 1 };
+    const last = play({ ...r, stage: 2, main: top }, 1, 0);
+    expect(renewMain(last, 'money')).toBe(last);
+    expect(renewMain(last, 'power').main).toEqual({ ...top, power: 2 });
+    expect(play({ ...r, stage: 2, main: { ...top, power: TOP_CLAUSE } }, 1, 0).phase).toBe('shop');
+  });
+
+  it('every board does something: for the ratings, the way you play, or the coins', () => {
+    const base: Run = { ...started(9), hearts: 1 };
+    for (const id of BOARD_IDS) {
+      const r: Run = { ...base, boards: [id] };
+      expect(Boards[id].name.length * Boards[id].text.length).toBeGreaterThan(0);
+      if (boardKind(id) === 'play') expect(runPerks(r), id).toContain(id);
+      else if (boardKind(id) === 'money') expect(paid(r), id).not.toBe(paid(base));
+      else if (id === 'coin') expect(restockPrice(r)).toBe(0);
+      else if (id === 'scarf') expect(total(runTeam(r, 'rain'))).toBeGreaterThanOrEqual(total(runTeam(base, 'rain')));
+      else expect(total(runTeam(r, 'rain')), id).toBeGreaterThan(total(runTeam(base, 'rain')));
+    }
+  });
+
+  it('there are four boards: the fifth goes up when another comes down', () => {
+    const four: BoardId[] = ['boots', 'gloves', 'pairs', 'hyena'];
+    const r = rich({ ...shelfOf(started(3), { kind: 'board', id: 'scarf' }), boards: four.slice(0, 3) });
+    expect(buy(r, 0).boards).toEqual(['boots', 'gloves', 'pairs', 'scarf']);
+    const full = { ...r, boards: four };
+    expect(full.boards).toHaveLength(SLOTS);
+    expect(buy(full, 0)).toBe(full);
+    expect(buy(full, 0, 1)).toMatchObject({ boards: ['boots', 'scarf', 'pairs', 'hyena'], coins: full.coins - 100 });
+    expect(buy({ ...full, boards: ['scarf', 'gloves', 'pairs', 'hyena'] }, 0, 1).boards[1]).toBe('gloves'); // it is up already
+  });
+
+  it('a run from before there were any goes on: three sponsors come at once, four boards stay, the rest is paid back', () => {
+    const { main: _main, offers: _offers, boards: _boards, ...rest } = { ...started(25), coins: 100 };
+    const now = readRun(JSON.parse(JSON.stringify({ ...rest, relics: ['boots', 'oneTwo', 'gloves', 'pairs', 'hyena', 'scarf'] })))!;
+    expect(now).toMatchObject({ phase: 'contract', main: null, boards: ['gloves', 'pairs', 'hyena', 'scarf'], foe: rest.foe });
+    expect(now.coins).toBe(100 + 340 + 420);
+    expect(signMain(now, now.offers[0]!)).toMatchObject({ phase: 'route', foe: rest.foe, plans: rest.plans });
+    const shop = play(started(25), 1, 0);
+    const { main: _m, offers: _o, boards: _b, ...inShop } = shop;
+    const back = readRun(JSON.parse(JSON.stringify({ ...inShop, relics: [], shelf: shop.shelf.map((w) => (w.offer.kind === 'board' ? { ...w, offer: { ...w.offer, kind: 'relic' } } : w)) })))!;
+    expect(signMain(back, back.offers[2]!)).toMatchObject({ phase: 'shop', shelf: shop.shelf, foe: shop.foe });
+  });
+});
+
+describe('Plans', () => {
   it('every plan changes something, and one has to be chosen', () => {
     const r = started(9);
     const o = nextOpponent(r);
@@ -494,11 +570,14 @@ describe('A stored run', () => {
     r = keepFive(r);
     steps.push(r);
     r = chooseCaptain(r, 2);
+    steps.push(r);
+    r = through(r);
     steps.push(r, kickOff(r, r.plans[1]!), swap(r, 1, 2));
     r = play(r, 2, 1, { earned: 700 });
     steps.push(r, buy(rich(r), 0), restock(rich(r)));
     const i = r.shelf.findIndex((w) => w.offer.kind === 'upgrade');
     steps.push(buy(rich(r), i, 2), leaveShop(r), play({ ...r, ...started(21), hearts: 1 }, 0, 1));
+    steps.push(play({ ...started(21), stage: 4, boards: ['boots', 'pairs'] }, 2, 0));
     steps.push({ ...started(21), phase: 'won', stage: STAGES.length, foe: null, plans: [] });
     for (const s of steps) expect(readRun(stored(s)), s.phase).toEqual(s);
   });
@@ -507,11 +586,12 @@ describe('A stored run', () => {
     const r = started(22);
     const old = { version: 1, seed: 5, draws: 4, phase: 'reward', stage: 2, hearts: 2, rerolls: 1, team: r.team, captain: r.captain, relics: ['boots'], offers: [{ kind: 'training' }, { kind: 'heart' }, { kind: 'training' }], route: [], met: ['MKU', 'KOR02'], playing: null };
     const now = readRun(stored(old))!;
-    expect(now).toMatchObject({ version: 2, phase: 'shop', stage: 2, hearts: 2, relics: ['boots'], bench: [] });
+    expect(now).toMatchObject({ version: 2, phase: 'contract', stage: 2, hearts: 2, boards: ['boots'], bench: [] });
     expect(now.coins).toBeGreaterThan(0);
     expect(now.shelf.length).toBeGreaterThan(5);
     const between = readRun(stored({ ...old, phase: 'route', offers: [], route: ['RML', 'KOR22'] }))!;
-    expect(between.phase).toBe('route');
+    expect(between.phase).toBe('contract');
+    expect(through(between)).toMatchObject({ phase: 'route', foe: between.foe });
     expect(between.plans).toHaveLength(3);
   });
 
@@ -569,6 +649,6 @@ describe('A stored run', () => {
     const waiting = keepFive(newRun(24));
     const now = readRun(stored({ ...waiting, offers: [{ kind: 'card', origin: 'GER14-8' }] }))!;
     expect(now).toEqual(waiting);
-    expect(chooseCaptain(now, 3).phase).toBe('route');
+    expect(through(chooseCaptain(now, 3)).phase).toBe('route');
   });
 });

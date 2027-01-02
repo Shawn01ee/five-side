@@ -1,7 +1,7 @@
 import { tr } from '../../i18n/Language';
 
 /**
- * Something a whole team can do, beyond its ratings: a relic of the rogue run or a boss's
+ * Something a whole team can do, beyond its ratings: an advertising board of the rogue run or a boss's
  * speciality. Most wait for something to happen on the pitch and then help for a few seconds.
  */
 export type PerkId =

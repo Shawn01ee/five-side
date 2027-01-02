@@ -71,7 +71,7 @@ export interface MatchOptions {
   readonly difficulty?: DifficultyId;
   /** The side the difficulty applies to; by default the one the user does not control. */
   readonly difficultySide?: TeamSide;
-  /** Team perks (rogue run relics and boss specialities). */
+  /** Team perks (the boards of a rogue run, and boss specialities). */
   readonly perks?: PerkSides;
   /** What a team is about: a core tactic (`TacticTuning`), or a candidate in self-play. Left out, it plays as tuned. */
   readonly tactics?: Partial<Record<TeamSide, TacticsOverride>>;

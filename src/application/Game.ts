@@ -47,6 +47,7 @@ import { afterMatch, nextMatch, readCareer, seasonOver, yourPlace, type Career }
 import { sumOf, type Showing } from './Growth';
 import { withColours } from './TeamColour';
 import type { PerkSides } from '../simulation/PerkSystem';
+import { Boards, Mains } from './Sponsors';
 import { StyleJudge } from './StyleJudge';
 import { WorkTally } from './WorkTally';
 import { addRun, extendRun, income, pastOf, payRules, type PlanId, finishMatch, kickOff, nextOpponent, opponentPerks, opponentTeam, readRecord, readRun, runPerks, runTeam, type Run, type RunRecord } from './Run';
@@ -554,6 +555,7 @@ export class Game {
   private play(choice: MatchChoice, teams: Rosters, perks?: PerkSides, tactics?: MatchOptions['tactics']): void {
     this.judge = null;
     this.work = null;
+    this.deps.renderer.setBoards(this.runMatch && this.run ? [...(this.run.main ? [Mains[this.run.main.id]] : []), ...this.run.boards.map((id) => Boards[id])].map(({ name, bg, fg }) => ({ text: name, bg, fg })) : []);
     this.matchDifficulty = choice.difficulty;
     this.endTutorial();
     this.replaceRuntime(

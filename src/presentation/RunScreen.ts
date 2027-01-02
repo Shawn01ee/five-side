@@ -1,10 +1,11 @@
 import { Difficulty } from '../config/DifficultyConfig';
 import { StreetPool, PlayerPool, cardOf } from '../application/PlayerPool';
 import {
-  BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, chooseTactic, colourExtra, COIN_RELICS, coloursWith, Condition, conditionAhead, conditionOf, goOn, keepFive, leaveShop, levelOf, mustRest, newRun, nextOpponent, opponentTeam, placesFor, PLAY_RELICS, Plans, priceOf, Relics, respin,
-  restock, restockPrice, runTeam, settle, squadOf, stageAt, STAGES, swap, tiredBy, UPGRADE, upgradePrice, winPay, withArmband, type Opponent, type PlanId, type RelicId, type Run, type RunRecord,
+  BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, chooseTactic, colourExtra, coloursWith, Condition, conditionAhead, conditionOf, goOn, keepFive, leaveShop, levelOf, mustRest, newRun, nextOpponent, opponentTeam, placesFor, Plans, priceOf, renewMain, respin,
+  restock, restockPrice, runTeam, settle, signMain, squadOf, stageAt, STAGES, swap, tiredBy, UPGRADE, upgradePrice, winPay, withArmband, type Opponent, type PlanId, type Run, type RunRecord,
 } from '../application/Run';
 import { averageOf, bestOf, lineOf, stylesOf } from '../application/RunLog';
+import { boardKind, Boards, Mains, openClauses, SLOTS, type BoardId, type BoardKind, type Clause } from '../application/Sponsors';
 import { Styles } from '../application/StyleJudge';
 import { teamColours } from '../application/TeamColour';
 import { tierOf } from '../application/Tiers';
@@ -20,6 +21,7 @@ import { portraitImg } from './Portrait';
 import { nextFoe, oursNow, recordLine, runHearts, runPath, runRules, ideaLine } from './RunGlance';
 import { TacticPicker } from './TacticPicker';
 import { btn, header, Screen } from './Screens';
+import { rented, sign, signs } from './SponsorSigns';
 import { TacticsBoard, type BoardMemory } from './TacticsBoard';
 
 export type RunSound = 'tick' | 'card' | 'coin' | 'lucky';
@@ -38,7 +40,7 @@ const coins = (n: number): string => n.toLocaleString('en-US');
 
 /**
  * The roguelike run. Every step asks for a decision: which reels to hold, who leads, with what plan
- * to meet whoever has been drawn, who rests, and what to spend the coins on.
+ * to meet whoever has been drawn, who pays for it all, who rests, and what to spend the coins on.
  */
 export class RunScreen extends Screen {
   private readonly body = el('div', 's-body');
@@ -126,6 +128,7 @@ export class RunScreen extends Screen {
       !run ? this.start()
       : run.phase === 'draw' ? this.machine(run, fresh)
       : run.phase === 'captain' ? this.captain(run)
+      : run.phase === 'contract' ? this.contract(run)
       : run.phase === 'shop' ? this.shop(run)
       : run.phase === 'route' ? this.route(run)
       : this.finish(run);
@@ -294,7 +297,7 @@ export class RunScreen extends Screen {
   // Between matches
   // ---------------------------------------------------------------------------
 
-  /** Where you are: stages, hearts, coins and relics. */
+  /** Where you are: stages, hearts and coins. */
   private status(run: Run): HTMLElement {
     const bar = el('section', 'rn-status panel');
     const purse = el('span', 'rn-purse');
@@ -302,15 +305,6 @@ export class RunScreen extends Screen {
     purse.append(amount, el('small', '', tr('코인', 'coins')));
     this.count(amount, run.coins);
     bar.append(runPath(run), runHearts(run), purse);
-    if (run.relics.length > 0) {
-      const relics = el('ul', 'rn-relics');
-      for (const id of run.relics) {
-        const li = el('li');
-        li.append(el('b', '', Relics[id].name), el('span', '', Relics[id].text));
-        relics.append(li);
-      }
-      bar.append(relics);
-    }
     return bar;
   }
 
@@ -354,7 +348,7 @@ export class RunScreen extends Screen {
         bar.style.setProperty('--v', `${Math.min(condition, then)}%`);
         bar.style.setProperty('--w', `${Math.max(condition, then)}%`);
         bar.classList.toggle('gain', then > condition);
-        const less = tiredBy(condition);
+        const less = tiredBy(run, condition);
         const role = el('span', 'rn-role', `${RoleLabels[p.role]} `);
         role.append(el('span', less > 0 ? 'low' : '', String(overall(withArmband(run, p)) - less)), level > 0 ? ` +${level}` : '');
         const fresh = el('small', '', choice?.note);
@@ -460,7 +454,7 @@ export class RunScreen extends Screen {
     go.disabled = say !== '';
     acts.append(this.quit(), go);
     foot.append(...(say ? [el('div', 'ed-msg warn', say)] : [this.versus(run, o)]), acts);
-    return [this.status(run), ...intro, el('h3', 'rn-h', tr('상대', 'OPPONENT')), foe, el('h3', 'rn-h', tr('작전 카드', 'PLAN CARD')), plans, board, foot];
+    return [this.status(run), ...intro, el('h3', 'rn-h', tr('상대', 'OPPONENT')), foe, el('h3', 'rn-h', tr('작전 카드', 'PLAN CARD')), plans, board, el('h3', 'rn-h', tr('스폰서', 'SPONSORS')), signs(run), foot];
   }
 
   /** Whoever has been drawn comes out from under a card, once; an elite side with a flash. */
@@ -473,7 +467,7 @@ export class RunScreen extends Screen {
     window.setTimeout(() => box.isConnected && this.ctx.sound(run.elite ? 'lucky' : 'card', 0.8), 450);
   }
 
-  /** Your side against theirs as they would kick off now: plan, colours, relics and tired legs included. */
+  /** Your side against theirs as they would kick off now: plan, colours, sponsors and tired legs included. */
   private versus(run: Run, o: Opponent): HTMLElement {
     const us = teamOverall(runTeam(run, o.weather, this.plan));
     const them = teamOverall(opponentTeam(o, this.plan));
@@ -513,12 +507,13 @@ export class RunScreen extends Screen {
       if (o.kind === 'card') c = this.card(o.origin, run, price, () => (run.bench.length < BENCH ? this.purchase(run, i) : this.choose(i)));
       else {
         const [mark, name, kind, text] =
-          o.kind === 'relic' ? ['◆', Relics[o.id].name, relicKind(o.id), Relics[o.id].text] as const
+          o.kind === 'board' ? [null, Boards[o.id].name, kindName(boardKind(o.id)), Boards[o.id].text] as const
           : o.kind === 'heart' ? ['♥', tr('하트', 'Heart'), tr('회복', 'RECOVERY'), tr('♥ +1', '♥ +1')] as const
           : o.kind === 'physio' ? ['✚', tr('집중 치료', 'Treatment'), tr('컨디션', 'CONDITION'), tr(`한 명 +${Condition.physio}%`, `One player +${Condition.physio}%`)] as const
           : ['▲', tr('선수 강화', 'Upgrade'), tr('강화', 'UPGRADE'), tr(`한 명 +${UPGRADE.points} (최대 3번)`, `One player +${UPGRADE.points} (3 times at most)`)] as const;
-        c = button('', () => (o.kind === 'relic' || o.kind === 'heart' ? this.purchase(run, i) : this.choose(i)), `rn-card ware ${o.kind}${o.kind === 'relic' ? ` ${relicClass(o.id)}` : ''}`);
-        c.append(el('span', 'rn-mark', mark), el('b', 'rn-name', name), el('span', 'rn-kind', kind), el('span', 'rn-text', text), this.tag(run, price));
+        const atOnce = o.kind === 'heart' || (o.kind === 'board' && run.boards.length < SLOTS);
+        c = button('', () => (atOnce ? this.purchase(run, i) : this.choose(i)), `rn-card ware ${o.kind}${o.kind === 'board' ? ` ${boardKind(o.id)}` : ''}`);
+        c.append(...(o.kind === 'board' ? [sign(Boards[o.id], 'big')] : [el('span', 'rn-mark', mark ?? ''), el('b', 'rn-name', name)]), el('span', 'rn-kind', kind), el('span', 'rn-text', text), this.tag(run, price));
       }
       c.disabled = w.sold || price > run.coins;
       if (w.sold) {
@@ -550,6 +545,7 @@ export class RunScreen extends Screen {
     return [
       this.status(run), ...(run.walkedOut ? [el('p', 'ca-intro', tr('중간에 나와 패배 처리됐습니다.', 'Walking out counted as a defeat.'))] : run.pay ? [this.payslip(run)] : []), ahead,
       el('h3', 'rn-h', tr('상점', 'THE SHOP')), shelf,
+      el('h3', 'rn-h', tr('스폰서', 'SPONSORS')), signs(run),
       this.squad(run, tr('우리 선수단', 'Your squad'), () => null), foot,
     ];
   }
@@ -558,7 +554,7 @@ export class RunScreen extends Screen {
     const p = run.pay!;
     const line = el('p', 'ca-intro rn-pay');
     const parts = [
-      [tr('골', 'Goals'), p.goals], [tr('승리', 'Win'), p.win], [tr('무실점', 'Clean sheet'), p.cleanSheet], [tr('이자', 'Interest'), p.interest], [tr('내기', 'Bet'), p.wager],
+      [tr('골', 'Goals'), p.goals], [tr('승리', 'Win'), p.win], [tr('무실점', 'Clean sheet'), p.cleanSheet], [tr('스폰서', 'Sponsor'), p.sponsor], [tr('이자', 'Interest'), p.interest], [tr('내기', 'Bet'), p.wager],
     ] as const;
     const shown = parts.filter(([, n]) => n !== 0);
     if (shown.length === 0) line.textContent = tr('이번엔 코인 0', 'No coins this time');
@@ -584,9 +580,10 @@ export class RunScreen extends Screen {
     this.root.scrollTop = 0;
   }
 
-  /** Who gets the upgrade or the treatment, or leaves for the new man. */
+  /** Who gets the upgrade or the treatment, or leaves for the new man; which board comes down for the new one. */
   private choosing(run: Run, ware: number): HTMLElement[] {
     const o = run.shelf[ware]!.offer;
+    if (o.kind === 'board') return this.takeDown(run, ware);
     const [title, text] =
       o.kind === 'card' ? [tr('누구를 내보낼까요?', 'Who leaves?'), tr(`벤치가 꽉 찼습니다. ${cardByOrigin(o.origin).player.name} 대신 한 명이 떠납니다.`, `The bench is full: one player leaves for ${cardByOrigin(o.origin).player.name}.`)]
       : o.kind === 'physio' ? [tr('누구를 치료할까요?', 'Whom to treat?'), tr(`컨디션 +${Condition.physio}%`, `Condition +${Condition.physio}%`)]
@@ -597,12 +594,66 @@ export class RunScreen extends Screen {
       const price = upgradePrice(run, place);
       return price !== null && price <= run.coins ? { note: `${coins(price)} ${tr('코인', 'coins')}`, run: () => this.purchase(run, ware, place) } : null;
     });
+    return [this.status(run), el('p', 'ca-intro', text), board, this.backToShop()];
+  }
+
+  private backToShop(): HTMLElement {
     const acts = el('div', 'su-acts');
     acts.append(btn(tr('상점으로 돌아가기', 'BACK TO THE SHOP'), () => {
       this.pending = null;
       this.show(false);
     }));
-    return [this.status(run), el('p', 'ca-intro', text), board, acts];
+    return acts;
+  }
+
+  /** Every board is let: one has to come down. */
+  private takeDown(run: Run, ware: number): HTMLElement[] {
+    const o = run.shelf[ware]!.offer as { readonly id: BoardId };
+    const fresh = el('div', 'sp-new panel');
+    fresh.append(...rented(o.id));
+    const list = el('div', 'sp-slots');
+    run.boards.forEach((id, i) => {
+      const b = button('', () => this.purchase(run, ware, i), 'rn-card board');
+      b.append(...rented(id), el('span', 'rn-price', tr('내리기', 'TAKE DOWN')));
+      list.append(b);
+    });
+    return [el('p', 'ca-intro', tr('광고판이 꽉 찼습니다. 무엇을 내릴까요?', 'Every board is let. Which one comes down?')), fresh, list, this.backToShop()];
+  }
+
+  // ---------------------------------------------------------------------------
+  // The main sponsor
+  // ---------------------------------------------------------------------------
+
+  /** Three want to sign, one may; after a boss the one you have pays more, or helps more. */
+  private contract(run: Run): HTMLElement[] {
+    const list = el('div', 'sp-offers');
+    /** The sign goes up, and on. */
+    const take = (card: HTMLElement, next: Run): void => {
+      if (next === run) return;
+      if (calm()) return this.go(next);
+      for (const b of list.querySelectorAll('button')) b.disabled = true;
+      list.classList.add('chosen');
+      card.classList.add('taken');
+      this.ctx.sound('lucky', 0.8);
+      window.setTimeout(() => card.isConnected && this.go(next), 750);
+    };
+    const { main } = run;
+    if (!main) {
+      for (const id of run.offers) {
+        const card = button('', () => take(card, signMain(run, id)), 'rn-card sp-offer');
+        card.append(sign(Mains[id], 'big'), line('money', Mains[id].says.money(0)), line('power', Mains[id].says.power(0)));
+        list.append(card);
+      }
+      return [el('p', 'ca-intro', tr('끝까지 함께할 메인 스폰서를 고르세요.', 'Choose a main sponsor for the whole run.')), list];
+    }
+    const { says } = Mains[main.id];
+    for (const clause of openClauses(main)) {
+      const now = main[clause];
+      const card = button('', () => take(card, renewMain(run, clause)), `rn-card sp-offer ${clause}`);
+      card.append(line(clause, ''), el('s', 'sp-was', says[clause](now)), el('b', 'sp-will', says[clause](now + 1)));
+      list.append(card);
+    }
+    return [el('p', 'ca-intro', tr('보스를 이겼습니다! 계약을 하나 올리세요.', 'The boss is beaten! Raise one clause.')), sign(Mains[main.id], 'big sp-head'), list];
   }
 
   // ---------------------------------------------------------------------------
@@ -635,7 +686,7 @@ export class RunScreen extends Screen {
     const acts = el('div', 'su-acts');
     if (won) acts.append(btn(tr('새로 도전', 'NEW RUN'), () => this.pull()), btn(tr('무한 도전 ▶', 'GO ON ▶'), () => this.go(goOn(run)), 'btn go'));
     else acts.append(btn(tr('레버 당기기 ▶', 'PULL THE LEVER ▶'), () => this.pull(), 'btn go'));
-    return [this.status(run), panel, acts];
+    return [this.status(run), panel, signs(run), acts];
   }
 
   private quit(): HTMLButtonElement {
@@ -653,5 +704,10 @@ export class RunScreen extends Screen {
 
 /** How a condition is coloured: fresh, tired or spent. */
 const levelClass = (condition: number): string => (condition >= Condition.tired ? '' : condition >= Condition.spent ? 'low' : 'out');
-const relicClass = (id: RelicId): string => ((PLAY_RELICS as readonly string[]).includes(id) ? 'play' : (COIN_RELICS as readonly string[]).includes(id) ? 'money' : 'stat');
-const relicKind = (id: RelicId): string => ({ play: tr('플레이 유물', 'PLAY RELIC'), money: tr('코인 유물', 'COIN RELIC'), stat: tr('능력치 유물', 'STAT RELIC') })[relicClass(id) as 'play' | 'money' | 'stat'];
+const kindName = (kind: BoardKind): string => ({ play: tr('플레이', 'PLAY'), money: tr('코인', 'COINS'), stat: tr('능력치', 'RATINGS') })[kind];
+/** One clause of a contract: what it is for, and what it says. */
+const line = (clause: Clause, text: string): HTMLElement => {
+  const p = el('span', `sp-clause ${clause}`);
+  p.append(el('small', '', clause === 'money' ? tr('코인', 'COINS') : tr('전력', 'TEAM')), text);
+  return p;
+};

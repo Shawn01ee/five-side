@@ -118,7 +118,7 @@ export class MatchHUD {
   private bannerUntil = 0;
   private bannerPriority = 0;
   private techUntil = 0;
-  /** Relics and boss specialities as they come into play, the newest last. */
+  /** Boards and boss specialities as they come into play, the newest last. */
   private readonly perks = el('div', 'perks');
   /** Rogue run: what a goal would pay right now. */
   private readonly combo = el('div', 'combo hidden');
@@ -296,12 +296,13 @@ export class MatchHUD {
     part('', String(t.base), tr('골', 'Goal'));
     if (t.fromPasses > 0) part('', `+${t.fromPasses}`, tr(`패스 ${t.passes}`, `${t.passes} passes`));
     for (const s of t.styles) part('times', `×${s.times}`, Styles[s.id].name);
-    if (t.all !== 1) part('times', `×${Math.round(t.all * 100) / 100}`, tr('유물·작전', 'Relic, plan'));
+    if (t.all !== 1) part('times', `×${Math.round(t.all * 100) / 100}`, tr('광고·작전', 'Board, plan'));
+    if (t.extra > 0) part('', `+${t.extra}`, tr('스폰서', 'Sponsor'));
     part('sum', `${t.total}`, tr('코인', 'coins'));
     this.splash.append(box);
   }
 
-  /** A relic or a boss's speciality at work: a short note under the scoreboard, in its side's place. */
+  /** A board or a boss's speciality at work: a short note under the scoreboard, in its side's place. */
   private showPerk(e: GameEventMap['PerkTriggered']): void {
     const mine = e.side === this.humanSide;
     const who = e.playerId !== null ? this.ctx.playerNames[e.playerId] : null;
