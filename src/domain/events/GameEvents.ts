@@ -76,6 +76,8 @@ export interface GameEventMap {
   PlayerReturned: { readonly playerId: number; readonly side: TeamSide };
   TackleWon: { readonly tacklerId: number; readonly victimId: number; readonly slide: boolean };
   KickOffTaken: { readonly side: TeamSide };
+  /** The time of the half is up, and this side may finish its attack. */
+  LastAttack: { readonly side: TeamSide };
   HalfTimeReached: { readonly score: ScoreLine };
   SecondHalfStarted: { readonly score: ScoreLine };
   /** Level after the second half: extra time is next. */

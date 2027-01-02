@@ -263,6 +263,12 @@ export const GameplayConfig = {
      * radius above, and slid the rest of the way to his feet with nobody touching it.
      */
     footReach: 0.5,
+    /** The man a pass is for stretches a leg for one that would run past him: this far (m). He drags it in this fast (m/s). */
+    stretch: 0.95,
+    dragIn: 1.8,
+    /** With an opponent this near the ball (m) he does not wait for it to come to his foot, and his body is in the way: × his chances in a contest. */
+    crowded: 1.15,
+    shield: 1.8,
     /**
      * A defender blocks a shot only if it passes this close to him (plus a little for a good
      * defender). Receiving a pass uses the wider radius above; a shot is not a pass to be
@@ -576,6 +582,8 @@ export const GameplayConfig = {
     restartExclusionRadius: 5,
     foulRestartExclusionRadius: 5,
     halfTimeDuration: 4.0,
+    /** Time is up and a team is on the attack: this long to finish it (s), one minute on the clock of a three-minute half. */
+    lastAttack: 9,
     /** Extra time (when a match asks for it): two halves, each this share of a normal half. */
     extraHalfFactor: 0.5,
     /** The match minutes shown for an extra-time half (a real futsal extra half is 5 minutes). */

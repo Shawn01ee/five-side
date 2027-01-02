@@ -1060,7 +1060,7 @@ export class Game {
     const periods = { 1: '1ST HALF', 2: '2ND HALF', 3: tr('연장 전반', 'EXTRA 1ST'), 4: tr('연장 후반', 'EXTRA 2ND') } as const;
     // The break after the second half is the one before extra time (a halfTime phase there only occurs when it is level).
     const half = m.phase === 'halfTime' ? (m.half === 2 ? tr('연장 전', 'EXTRA TIME') : 'HALF TIME') : m.phase === 'fullTime' ? 'FULL TIME' : periods[m.half];
-    return { half, time: `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` };
+    return { half, time: `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}${m.overTime ? ' +1' : ''}` };
   }
 
   private readonly locate = (x: number, y: number, z: number): { x: number; y: number } => this.deps.renderer.project(x, y, z, this.point);

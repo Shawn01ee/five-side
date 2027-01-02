@@ -1,6 +1,10 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { GameplayConfig } from '../src/config/GameplayConfig';
 import type { Player } from '../src/domain/entities/Player';
+import { copyMatchSnapshot, createMatchSnapshot } from '../src/domain/models/MatchSnapshot';
+import { RigMaterialCache } from '../src/rendering/views/PlayerRig';
+import { PlayerView } from '../src/rendering/views/PlayerView';
 import { cpuMatch, DT, humanMatch, type HumanMatch } from './support/TestHarness';
 
 const { reach } = GameplayConfig.dribble;
@@ -125,5 +129,69 @@ describe('A burst takes it out of him', () => {
     expect(fresh.spent).toBeGreaterThan(sprint.spent * 2.2);
     expect(fresh.his).toBe(true);
     expect(tired.top).toBeLessThan(fresh.top - 0.5);
+  });
+});
+
+describe('A pass to a man is taken', () => {
+  const LOOK = { height: 1.8, skin: 1, hair: 1, hairStyle: 0, jersey: 1, sleeve: 1, shorts: 1, socks: 1, boots: 1, longSleeves: false, number: null };
+  /** A pass to the pivot, standing in open space, that comes by this far to his side. `marker`: where an opponent stands, seen from him. */
+  const passBy = (aside: number, seed: number, marker?: readonly [number, number]) => {
+    const rt = cpuMatch(seed);
+    for (let i = 0; i < 3 / DT && rt.coordinator.snapshot.phase !== 'inPlay'; i++) rt.coordinator.step(DT);
+    // Whoever kicked off leaves his own kick alone for a moment.
+    for (let i = 0; i < 0.4 / DT; i++) rt.coordinator.step(DT);
+    const { world } = rt;
+    const me = world.team('home').getPlayers().find((p) => p.identity.role === 'PIV')!;
+    const from = world.team('home').getPlayers().find((p) => p.identity.role === 'FIX')!;
+    for (const p of world.players) if (p !== me) p.placeAt(-19, -9 + p.id * 2, 0);
+    me.placeAt(0, 0, Math.PI);
+    if (marker) world.players.find((p) => p.side === 'away' && !p.isGoalkeeper)!.placeAt(marker[0], marker[1], Math.PI);
+    world.ball.placeAt(-1.7, aside);
+    world.possession.release('pass', from.id, 'home', rt.coordinator.simulationTime, me.id);
+    world.ball.kick({ x: 9, y: 0, z: 0 } as never);
+    return { rt, me, world };
+  };
+
+  it('one that would run past his foot he catches with a leg out, and the foot is drawn on the ball', () => {
+    let taken = 0;
+    let stretched = 0;
+    for (const aside of [0.84, 0.88, 0.92, -0.84, -0.88, -0.92]) {
+      const { rt, me, world } = passBy(aside, 3);
+      const view = new PlayerView(me.id, LOOK, new RigMaterialCache(), 1);
+      const before = createMatchSnapshot(rt.coordinator.snapshot.players.length);
+      let caught = -1;
+      let nearest = 9;
+      let fastest = 0;
+      for (let i = 0; i < 0.6 / DT; i++) {
+        copyMatchSnapshot(rt.coordinator.snapshot, before);
+        rt.coordinator.step(DT);
+        view.update(before, rt.coordinator.snapshot, 1, DT, world.ball.position);
+        if (caught < 0 && world.possession.ownerId === me.id) caught = Math.hypot(world.ball.position.x - me.position.x, world.ball.position.z - me.position.z);
+        if (caught < 0 || Math.hypot(world.ball.position.x - me.position.x, world.ball.position.z - me.position.z) < reach) continue;
+        view.rig.root.updateMatrixWorld(true);
+        for (const toe of view.rig.toes) {
+          const at = toe.getWorldPosition(new Vector3());
+          nearest = Math.min(nearest, Math.hypot(at.x - world.ball.position.x, at.z - world.ball.position.z));
+        }
+        fastest = Math.max(fastest, Math.hypot(world.ball.velocity.x - me.velocity.x, world.ball.velocity.z - me.velocity.z));
+      }
+      if (world.possession.ownerId === me.id) taken++;
+      if (caught < reach) continue;
+      stretched++;
+      expect(nearest, `${aside}`).toBeLessThan(0.15); // the foot is on it
+      expect(fastest).toBeLessThan(2.8); // the pace of a foot dragging it in, not of a ball on a string
+    }
+    expect(taken).toBeGreaterThanOrEqual(4); // the widest on one side are out of his reach
+    expect(stretched).toBeGreaterThanOrEqual(2);
+  });
+
+  it('with a man at his back he goes to meet it, and mostly keeps it', () => {
+    let kept = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const { rt, me, world } = passBy(0.1, seed, [0.55, 0.15]);
+      for (let i = 0; i < 0.35 / DT && world.possession.state !== 'controlled'; i++) rt.coordinator.step(DT);
+      if (world.possession.ownerId === me.id) kept++;
+    }
+    expect(kept).toBeGreaterThan(30);
   });
 });

@@ -14,6 +14,8 @@ export { solveLeg };
 
 /** Interpolated per-frame inputs (read from simulation snapshots, never written back). */
 export interface AnimationInput {
+  /** A pass for him that will come by at full stretch: where (his frame, m), and in how many seconds. */
+  readonly catchIn?: { readonly f: number; readonly s: number; readonly time: number } | undefined;
   readonly speed: number;
   readonly sprinting: boolean;
   readonly action: ActionKind;
@@ -114,6 +116,7 @@ export class PlayerAnimation {
   private onFeet = false;
   /** How far he is down in a ready stance (eased), and how far through the action he was last frame. */
   private low = 0;
+  private stretching: 0 | 1 | null = null;
   private lastProgress = 0;
   private look = 0;
   /** How a header is met: the lean to it, and how far up or down he has to go (m, for a 1.8 m player). */
@@ -243,11 +246,12 @@ export class PlayerAnimation {
     }
     if (state === 'dribble') this.meetTheTouch(input, dt);
     feet.update(at, dt);
-    if (state === 'dribble') this.dribbleTouch(input);
+    const lunge = state === 'dribble' || state === 'soleHold' || input.catchIn !== undefined ? this.stretch(input) : 0;
+    if (state === 'dribble' && lunge === 0) this.dribbleTouch(input);
 
     feet.carry(t);
     this.trunk(input);
-    let drop = 0.12 * this.low + this.form.sit * (feet.standing ? 0 : feet.pace);
+    let drop = 0.16 * lunge + 0.12 * this.low + this.form.sit * (feet.standing ? 0 : feet.pace);
     let free: 0 | 1 | null = null;
     switch (state) {
       case 'kick':
@@ -394,6 +398,31 @@ export class PlayerAnimation {
     if (err < -0.5) err += 1;
     // Gently (at most ~0.8 of a cycle per second), so the legs never jump.
     this.footwork.hurry(clamp(err * Math.min(1, dt / Math.max(input.touchIn, 0.06)) * 0.6, -0.8 * dt, 0.8 * dt));
+  }
+
+  /** A pass caught at full stretch: the leg on that side goes out to the ball and comes back in with it. Returns how far out (0-1). */
+  private stretch(input: AnimationInput): number {
+    const coming = input.catchIn;
+    let { ballForward: f, ballSide: s } = input;
+    let out = 0;
+    if (coming) {
+      // On its way: the leg is out there when the ball is.
+      ({ f, s } = coming);
+      out = 1 - smoothstep(0.05, 0.22, coming.time);
+    } else if (input.sinceTouch < 0.3 && input.ballHeight < 0.45 && input.ballDistance < 1.1) {
+      out = smoothstep(0.58, 0.74, input.ballDistance) * (1 - smoothstep(0.2, 0.3, input.sinceTouch));
+    }
+    if (out <= 0) {
+      this.stretching = null;
+      return 0;
+    }
+    // The leg that went out is the one that brings it in, however he turns meanwhile.
+    this.stretching ??= s > 0 ? 1 : 0;
+    // The side of the foot against the ball.
+    const far = Math.hypot(f, s);
+    const k = (far - 0.06) / far;
+    this.footwork.bend(this.stretching, f * k, s * k, 0.03, 0.1, out);
+    return out;
   }
 
   /** Around the touch the swinging foot goes to the ball, wherever it is, then on to its landing. */

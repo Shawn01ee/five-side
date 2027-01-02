@@ -49,15 +49,16 @@ export class BallControlSystem {
       if (d > 0.05 && this.movingAway(p, dx, dz, d)) continue;
       const aerial = by > this.cfg.maxReceiveHeight;
       if (!aerial || by <= this.cfg.maxAerialHeight) {
-        // On the ground he takes what his feet reach, and no more.
-        let radius = aerial ? this.receiveRadius(p) * this.cfg.aerialRadiusFactor + (intended ? 0.15 : 0) : GameplayConfig.dribble.reach;
+        // On the ground he takes what his feet reach, and no more; for a pass of his own he puts a leg out.
+        let radius = aerial ? this.receiveRadius(p) * this.cfg.aerialRadiusFactor + (intended ? 0.15 : 0) : intended ? this.cfg.stretch : GameplayConfig.dribble.reach;
         // A shot struck by the other side: he blocks it with his body or a leg in the line, not from a metre away.
         if (possession.state === 'shot' && p.side !== possession.lastTouchSide && !p.isGoalkeeper) {
           radius = Math.min(radius, this.cfg.shotBlockRadius + this.cfg.shotBlockDefending * p.attributes.defending01);
         }
         if (d < radius) {
           this.contenders.push(p);
-          if (!aerial && possession.state !== 'shot' && this.stillComing(p, dx, dz, d)) continue;
+          const hurried = intended && d < GameplayConfig.dribble.reach && this.crowded(p);
+          if (!aerial && possession.state !== 'shot' && !hurried && this.stillComing(p, dx, dz, d)) continue;
           const score = d - (intended ? 0.25 : 0);
           if (score < bestScore) {
             bestScore = score;
@@ -163,6 +164,12 @@ export class BallControlSystem {
     return closing > 0.6 * d && closing / pace2 > 1 / 120;
   }
 
+  /** An opponent is at the ball as well. */
+  private crowded(p: Player): boolean {
+    const ball = this.world.ball.position;
+    return this.world.players.some((o) => o.side !== p.side && !o.sentOff && Math.hypot(o.position.x - ball.x, o.position.z - ball.z) < this.cfg.crowded);
+  }
+
   private receiveRadius(p: Player): number {
     return this.cfg.radiusBase + this.cfg.radiusFirstTouch * p.attributes.firstTouch01;
   }
@@ -172,7 +179,8 @@ export class BallControlSystem {
     const weight = (p: Player): number => {
       const d = Math.hypot(ball.x - p.position.x, ball.z - p.position.z);
       const skill = 0.5 * p.attributes.dribbling01 + 0.5 * p.attributes.defending01;
-      return (0.6 + 0.4 * skill) / (d + 0.25);
+      // The man it is for has set himself between the ball and whoever is at his back.
+      return ((0.6 + 0.4 * skill) / (d + 0.25)) * (this.world.possession.intendedReceiverId === p.id ? this.cfg.shield : 1);
     };
     const wa = weight(a);
     const wb = weight(b);
@@ -250,6 +258,11 @@ export class BallControlSystem {
     const ex = dirX * c - dirZ * s;
     const ez = dirX * s + dirZ * c;
     this.v.set(p.velocity.x + ex * push, Math.min(0, ball.velocity.y) * 0.15, p.velocity.z + ez * push);
+    const dx = ball.position.x - p.position.x;
+    const dz = ball.position.z - p.position.z;
+    const d = Math.hypot(dx, dz);
+    // Caught at full stretch: the foot is on it, and drags it in.
+    if (d > GameplayConfig.dribble.reach) this.v.set(p.velocity.x - (dx / d) * this.cfg.dragIn, this.v.y, p.velocity.z - (dz / d) * this.cfg.dragIn);
     ball.kick(this.v);
     possession.gainControl(p.id, p.side, time);
     this.dribbling.onGainedControl(p.id, time);

@@ -250,6 +250,7 @@ export class MatchHUD {
         const label = e.restart === 'corner' ? 'CORNER' : e.restart === 'kickIn' ? 'KICK IN' : 'GOAL CLEARANCE';
         this.show({ text: label, sub: this.ctx.teams[e.side].abbreviation, seconds: 1.3, priority: 1 });
       }),
+      events.on('LastAttack', () => this.show({ text: tr('마지막 공격', 'LAST ATTACK'), seconds: 1.6, priority: 2 })),
       events.on('HalfTimeReached', () => this.show({ text: 'HALF TIME', big: true, seconds: 3.5, priority: 3 })),
       events.on('SecondHalfStarted', () => this.show({ text: '2ND HALF', seconds: 1.5, priority: 2 })),
       events.on('ExtraTimeReached', () => this.show({ text: 'EXTRA TIME', sub: tr('동점 · 연장전', 'Level · extra time'), big: true, seconds: 3.5, priority: 3 })),

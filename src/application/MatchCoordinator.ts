@@ -24,6 +24,7 @@ import type { HumanController } from '../simulation/controllers/HumanController'
 import type { PlayerSwitcher } from '../simulation/controllers/PlayerSwitcher';
 import type { MovementSystem } from '../simulation/movement/MovementSystem';
 import type { BallContact, BallPhysics } from '../simulation/physics/BallPhysics';
+import { LastAttack } from '../simulation/LastAttack';
 import type { RestartSystem } from '../simulation/RestartSystem';
 import type { SimulationWorld } from '../simulation/SimulationWorld';
 import { writeSnapshot } from '../simulation/SnapshotWriter';
@@ -96,6 +97,7 @@ export class MatchCoordinator {
   private readonly perceive = (delay: number): MatchSnapshot => this.perception.view(this.time, delay) ?? this.current;
   private keeperRushing = false;
   private penaltyShotUntil = 0;
+  private readonly lastAttack = new LastAttack();
   /** The user takes or faces a penalty: seen from there until a moment after it is over. */
   private duel: { readonly role: 'taker' | 'keeper'; readonly goalSign: 1 | -1; readonly ballX: number; until: number; readonly held: boolean } | null = null;
   private advantage: PendingAdvantage | null = null;
@@ -165,6 +167,7 @@ export class MatchCoordinator {
     const { world, match } = this.sys;
     match.restartMatch('home');
     this.penaltyShotUntil = 0;
+    this.lastAttack.reset();
     this.lastCelebration = null;
     world.home.resetEnds();
     world.away.resetEnds();
@@ -659,8 +662,13 @@ export class MatchCoordinator {
     // Let an end-of-half penalty reach the goal, keeper or boundary before the whistle.
     const waitForPenalty = this.time < this.penaltyShotUntil && match.isBallInPlay &&
       world.possession.state === 'shot' && world.ball.speed > 0.3;
-    const transition = match.tick(dt, waitForPenalty);
+    const up = match.isClockRunning && match.clockSeconds + dt >= match.currentHalfDuration;
+    const before = this.lastAttack.by;
+    const attacking = up && this.lastAttack.goesOn(world, match, this.time);
+    if (attacking && before === null) events.publish('LastAttack', { side: this.lastAttack.by! });
+    const transition = match.tick(dt, waitForPenalty || attacking);
     if (!transition) return;
+    if (transition !== 'goalCelebrationOver') this.lastAttack.reset();
     const score = { home: match.score.home, away: match.score.away };
     switch (transition) {
       case 'goalCelebrationOver': {

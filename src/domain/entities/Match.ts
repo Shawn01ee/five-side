@@ -49,6 +49,7 @@ const CLOCK_RUNNING_PHASES: ReadonlySet<MatchPhase> = new Set(['inPlay', 'kickIn
  */
 export class Match {
   private _phase: MatchPhase = 'kickOff';
+  private _overTime = false;
   private _paused = false;
   private _half: 1 | 2 | 3 | 4 = 1;
   private clock = 0;
@@ -85,6 +86,10 @@ export class Match {
   }
   get clockSeconds(): number {
     return this.clock;
+  }
+  /** The time is up, and play goes on for a last attack or a shot. */
+  get overTime(): boolean {
+    return this._overTime;
   }
   get halfDuration(): number {
     return this.timing.halfDurationSeconds;
@@ -174,14 +179,15 @@ export class Match {
     return true;
   }
 
-  /** Advances clock and phase timers by simulation time. */
-  tick(dt: number, waitForPenalty = false): MatchTransition | null {
+  /** Advances clock and phase timers by simulation time. `playOn`: the half is not ended yet although its time is up. */
+  tick(dt: number, playOn = false): MatchTransition | null {
     if (this._paused) return null;
     this.phaseTime += dt;
     if (CLOCK_RUNNING_PHASES.has(this._phase)) {
       const length = this.currentHalfDuration;
       this.clock = Math.min(length, this.clock + dt);
-      if (this.clock >= length && !waitForPenalty) return this.endHalf();
+      this._overTime = this.clock >= length;
+      if (this._overTime && !playOn) return this.endHalf();
     }
     if (this._phase === 'goal' && this.phaseTime >= this.timing.goalCelebrationTime) {
       return this.clock >= this.currentHalfDuration ? this.endHalf() : 'goalCelebrationOver';
@@ -202,6 +208,7 @@ export class Match {
   }
 
   private endHalf(): MatchTransition {
+    this._overTime = false;
     this.phaseTime = 0;
     this._restart = null;
     if (this._half === 1 || this._half === 3) {
@@ -223,6 +230,7 @@ export class Match {
     this._goals.length = 0;
     this._half = 1;
     this.clock = 0;
+    this._overTime = false;
     this._paused = false;
     this.firstHalfKickOff = firstKickOff;
     this.beginKickOff(firstKickOff);
