@@ -178,6 +178,7 @@ export class PlayerView {
     }
     this.lastFacing = r.facing;
     this.lastSpeed = speed;
+    i.catchIn = this.stretchFor(curr, b, r.facing);
     i.skillMove = b.skillMove;
     i.celebrationStyle = b.celebrationStyle;
     if (ball) {
@@ -220,7 +221,27 @@ export class PlayerView {
     this.rig.root.position.set(r.x, 0, r.z);
     this.rig.root.rotation.y = -r.facing;
   }
+
+  /** Where the ball of a pass to him will be nearest, if that is at the end of his leg and nearly now. */
+  private stretchFor(s: MatchSnapshot, me: PlayerSnapshot, facing: number): AnimationInput['catchIn'] {
+    const { ball, possession } = s;
+    if (possession.state !== 'pass' || possession.intendedReceiverId !== me.id || ball.y > 0.45 || me.action !== 'none') return undefined;
+    const vx = ball.vx - me.vx;
+    const vz = ball.vz - me.vz;
+    const pace2 = vx * vx + vz * vz;
+    if (pace2 < 4) return undefined;
+    const time = -((ball.x - me.x) * vx + (ball.z - me.z) * vz) / pace2;
+    if (time < 0 || time > STRETCH.notice) return undefined;
+    const x = ball.x - me.x + vx * time;
+    const z = ball.z - me.z + vz * time;
+    const off = Math.hypot(x, z);
+    if (off < STRETCH.from || off > STRETCH.to) return undefined;
+    return { f: x * Math.cos(facing) + z * Math.sin(facing), s: z * Math.cos(facing) - x * Math.sin(facing), time };
+  }
 }
+
+/** A pass to him that will run by between here and there (m from his middle) is caught with a leg out. */
+const STRETCH = { from: 0.55, to: 1, notice: 0.22 } as const;
 
 /** How fast a body opens to a kick (rad/s): a pass goes off the foot, a long ball needs the hips round. */
 const TURN = { pass: 7.5, chip: 9, lofted: 11, shot: 12, header: 8, other: 22 } as const;
