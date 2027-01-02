@@ -34,6 +34,44 @@ describe('Passing', () => {
     expect(evaluatePassOptions({ ...query, aim: new Vec2(0, -1) })?.receiverId).toBe(4);
   });
 
+  it('the man the arrow is on is the one meant: covered, running across, or with the keeper behind him', () => {
+    const query = (s: MatchSnapshotState) => ({ snapshot: s, passer: s.players[1]!, style: 'ground' as const, attackDirection: 1 as const, halfLength: 20, halfWidth: 10, aim: new Vec2(0, 1) });
+    const covered = scenario();
+    place(covered, 6, 'away', 0.2, 4.5); // in the way to player 3
+    place(covered, 2, 'home', 5, 8); // free, 32 degrees off the arrow
+    expect(evaluatePassOptions(query(covered))?.receiverId).toBe(3);
+    const across = scenario();
+    Object.assign(across.players[3]!, { vx: -7, vz: 0 }); // where he is now, not where he will be in a second
+    place(across, 2, 'home', 4, 9);
+    expect(evaluatePassOptions(query(across))?.receiverId).toBe(3);
+    const keeper = scenario();
+    place(keeper, 0, 'home', -1.2, 7); // nearly as near the arrow as the man who is meant
+    place(keeper, 3, 'home', 0.6, 9);
+    expect(evaluatePassOptions(query(keeper))?.receiverId).toBe(3);
+  });
+
+  it('a lofted pass goes to the man with the ring as well', () => {
+    for (const seed of [4, 9, 12]) {
+      const { runtime, input, run } = humanMatch(seed);
+      const c = runtime.coordinator;
+      input.hold('shortPass');
+      run(0.05);
+      input.release('shortPass');
+      for (let i = 0; i < 6 / DT && !(c.snapshot.phase === 'inPlay' && c.snapshot.possession.ownerId === c.snapshot.controlledPlayerId); i++) run(DT);
+      input.hold('up', 'loftedPass');
+      run(0.1);
+      const ring = c.snapshot.passPreviewId;
+      input.release('loftedPass');
+      let to: number | null = null;
+      for (let i = 0; i < 0.5 / DT && to === null; i++) {
+        run(DT);
+        if (c.snapshot.possession.state === 'pass') to = c.snapshot.possession.intendedReceiverId;
+      }
+      expect(ring).not.toBeNull();
+      expect(to).toBe(ring);
+    }
+  });
+
   it('penalises lanes that an opponent can cut out', () => {
     const s = scenario();
     place(s, 6, 'away', 0.2, 4.5); // stands in the lane to player 3

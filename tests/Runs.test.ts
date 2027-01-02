@@ -107,7 +107,7 @@ describe('Off-ball runs by play style', () => {
 
   it('keeps a man up front: he comes short only while somebody else goes long', () => {
     let short = 0;
-    for (const seed of [9, 10]) {
+    for (const seed of [9, 10, 11, 12]) {
       const was = new Map<number, RunKind | null>();
       watch({}, 100, seed, (s, t) => {
         const dir = s.attackDirection.home;
