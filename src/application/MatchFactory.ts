@@ -1,5 +1,5 @@
 import { PerkTuning, type PerkId } from '../domain/rules/Perks';
-import { PerkSystem, type PerkSides } from '../simulation/PerkSystem';
+import { PerkSystem, type PerkSides, type WearSides } from '../simulation/PerkSystem';
 import { DEFAULT_DIFFICULTY, Difficulty, type DifficultyId } from '../config/DifficultyConfig';
 import { GameplayConfig } from '../config/GameplayConfig';
 import { PhysicsConfig } from '../config/PhysicsConfig';
@@ -73,6 +73,8 @@ export interface MatchOptions {
   readonly difficultySide?: TeamSide;
   /** Team perks (the boards of a rogue run, and boss specialities). */
   readonly perks?: PerkSides;
+  /** What single players wear (the gear of a rogue run). */
+  readonly wear?: WearSides;
   /** What a team is about: a core tactic (`TacticTuning`), or a candidate in self-play. Left out, it plays as tuned. */
   readonly tactics?: Partial<Record<TeamSide, TacticsOverride>>;
 }
@@ -174,7 +176,7 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
   const possession = new PossessionManager(events, playerCount);
   const weather = options.weather ?? 'clear';
   const ball = new Ball(PhysicsConfig.ball.radius, weather === 'rain');
-  const perks = options.perks ? new PerkSystem(options.perks, events, (side) => teams[side].getPlayers(), (id) => world.player(id)) : null;
+  const perks = options.perks || options.wear ? new PerkSystem(options.perks ?? {}, events, (side) => teams[side].getPlayers(), (id) => world.player(id), options.wear) : null;
   const world: SimulationWorld = new SimulationWorld(pitch, ball, teams.home, teams.away, possession, physicsRng, events, {
     cpuSide,
     cpuAccuracy: profile.cpuAccuracy,

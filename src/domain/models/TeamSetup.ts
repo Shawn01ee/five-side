@@ -19,6 +19,8 @@ export interface PlayerSetup {
   readonly playStyle?: AttributePresetId | 'custom';
   /** Which card this is ('THS-7', or 'RML15-7' for a season's), when picked from a team. Gone once renamed: then it is someone else. */
   readonly origin?: string;
+  /** Colour of his boots (a keeper: his gloves), when he has been given others than everybody's. Never stored. */
+  readonly boots?: number;
 }
 
 /** Plain data describing a team. Entities are built from this; the data never holds behaviour. */

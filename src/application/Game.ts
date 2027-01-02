@@ -51,7 +51,7 @@ import type { PerkSides } from '../simulation/PerkSystem';
 import { Boards, Mains } from './Sponsors';
 import { StyleJudge } from './StyleJudge';
 import { WorkTally } from './WorkTally';
-import { addRun, extendRun, income, pastOf, payRules, type PlanId, finishMatch, kickOff, nextOpponent, opponentPerks, opponentTeam, readRecord, readRun, runPerks, runTeam, type Run, type RunRecord } from './Run';
+import { addRun, extendRun, income, pastOf, payRules, type PlanId, finishMatch, kickOff, nextOpponent, opponentPerks, opponentTeam, readRecord, readRun, runPerks, runTeam, runWear, type Run, type RunRecord } from './Run';
 import { ordinal } from './Season';
 import { addMatch, analyse, matchesPlayed, readProfile, type Profile } from './Profile';
 import { PlayTally } from './PlayTally';
@@ -521,7 +521,7 @@ export class Game {
     this.saveRun(ready);
     this.runMatch = true;
     this.careerMatch = false;
-    this.play({ humanSide: 'home', halfMinutes: 2, session: o.session, weather: o.weather, difficulty: o.difficulty }, { home, away: opponentTeam(o, plan) }, { home: runPerks(ready), away: opponentPerks(o) }, { home: TacticTuning[ready.tactic], away: TacticTuning[o.tactic] });
+    this.play({ humanSide: 'home', halfMinutes: 2, session: o.session, weather: o.weather, difficulty: o.difficulty }, { home, away: opponentTeam(o, plan) }, { home: runPerks(ready), away: opponentPerks(o) }, { home: TacticTuning[ready.tactic], away: TacticTuning[o.tactic] }, { home: runWear(ready) });
     const { coordinator, world } = this.runtime;
     const { match } = coordinator;
     this.work = new WorkTally('home');
@@ -554,7 +554,7 @@ export class Game {
     this.runSlot.write(run);
   }
 
-  private play(choice: MatchChoice, teams: Rosters, perks?: PerkSides, tactics?: MatchOptions['tactics']): void {
+  private play(choice: MatchChoice, teams: Rosters, perks?: PerkSides, tactics?: MatchOptions['tactics'], wear?: MatchOptions['wear']): void {
     this.judge = null;
     this.work = null;
     this.deps.renderer.setBoards(this.runMatch && this.run ? [...(this.run.main ? [Mains[this.run.main.id]] : []), ...this.run.boards.map((id) => Boards[id])].map(({ name, bg, fg }) => ({ text: name, bg, fg })) : []);
@@ -571,6 +571,7 @@ export class Game {
         weather: choice.weather,
         difficulty: choice.difficulty,
         ...(perks ? { perks } : {}),
+        ...(wear ? { wear } : {}),
         ...(tactics ? { tactics } : {}),
       }),
     );

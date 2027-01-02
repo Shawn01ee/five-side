@@ -8,6 +8,16 @@ export type PerkId =
   | 'oneTwo' | 'tikiTaka' | 'comeback' | 'nonStop' | 'hyena' | 'launchPad' | 'lateHero' | 'soloist' | 'longShot' | 'daredevil'
   | 'suffocate' | 'ironHands';
 
+/** What one player brings onto the pitch by himself, all match long: factors (nothing said: 1) and additions to a chance (0). */
+export interface Wear {
+  readonly sprint?: number;
+  /** × the stamina a sprint costs. */
+  readonly drain?: number;
+  readonly shotPace?: number;
+  readonly tackleWin?: number;
+  readonly tackleResist?: number;
+}
+
 /** What the match shows when a perk comes into play. */
 export const PERK_NAMES: Readonly<Record<PerkId, string>> = {
   oneTwo: tr('원투 스프링', 'One-two spring'),

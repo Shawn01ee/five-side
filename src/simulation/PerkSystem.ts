@@ -2,9 +2,12 @@ import type { Player } from '../domain/entities/Player';
 import type { IEventPublisher, IEventSubscriber } from '../domain/events/EventBus';
 import type { Technique } from '../domain/events/GameEvents';
 import { otherSide, type PlayerId, type TeamSide } from '../domain/models/Types';
-import { PerkTuning, type PerkId } from '../domain/rules/Perks';
+import { PerkTuning, type PerkId, type Wear } from '../domain/rules/Perks';
 
 export type PerkSides = Readonly<Partial<Record<TeamSide, readonly PerkId[]>>>;
+
+/** What each player wears, by his place in the team. */
+export type WearSides = Readonly<Partial<Record<TeamSide, readonly Wear[]>>>;
 
 /** What the systems ask about a player: factors (1 = none) and additions to a chance (0 = none). */
 export interface PerkEffects {
@@ -42,13 +45,16 @@ export class PerkSystem implements PerkEffects {
   private readonly steady = new Set<string>();
   private lastPass: { from: PlayerId; to: PlayerId; at: number } | null = null;
   private readonly streak: Record<TeamSide, number> = { home: 0, away: 0 };
+  private readonly worn = new Map<PlayerId, Wear>();
 
   constructor(
     private readonly sides: PerkSides,
     private readonly events: IEventPublisher & IEventSubscriber,
     private readonly playersOf: (side: TeamSide) => readonly Player[],
     private readonly player: (id: PlayerId) => Player,
+    wear: WearSides = {},
   ) {
+    for (const side of ['home', 'away'] as const) this.playersOf(side).forEach((p, i) => wear[side]?.[i] && this.worn.set(p.id, wear[side][i]!));
     const t = PerkTuning;
     events.on('PassCompleted', (e) => {
       const side = this.player(e.fromId).side;
@@ -101,7 +107,7 @@ export class PerkSystem implements PerkEffects {
 
   sprint(p: Player): number {
     const t = PerkTuning;
-    let f = 1;
+    let f = this.worn.get(p.id)?.sprint ?? 1;
     if (this.active('oneTwo', p)) f *= t.oneTwo.sprint;
     if (this.active('comeback', p)) f *= t.comeback.sprint;
     if (this.active('hyena', p)) f *= t.hyena.sprint;
@@ -114,7 +120,7 @@ export class PerkSystem implements PerkEffects {
   }
 
   drain(p: Player): number {
-    return this.active('lateHero', p) ? PerkTuning.lateHero.drain : 1;
+    return (this.active('lateHero', p) ? PerkTuning.lateHero.drain : 1) * (this.worn.get(p.id)?.drain ?? 1);
   }
 
   passError(p: Player): number {
@@ -130,7 +136,7 @@ export class PerkSystem implements PerkEffects {
 
   /** Also the moment a perk about the shot itself shows. */
   shotPace(p: Player, distance: number, firstTime: boolean): number {
-    let f = 1;
+    let f = this.worn.get(p.id)?.shotPace ?? 1;
     for (const s of this.shotPerks(p, distance, firstTime)) f *= s.shotPace ?? 1;
     if (firstTime && this.has(p.side, 'nonStop')) this.announce('nonStop', p.side, p.id);
     if (distance > PerkTuning.longShotFrom && this.has(p.side, 'longShot')) this.announce('longShot', p.side, p.id);
@@ -138,11 +144,11 @@ export class PerkSystem implements PerkEffects {
   }
 
   tackleWin(p: Player): number {
-    return this.has(p.side, 'suffocate') ? PerkTuning.suffocate.tackleWin : 0;
+    return (this.has(p.side, 'suffocate') ? PerkTuning.suffocate.tackleWin : 0) + (this.worn.get(p.id)?.tackleWin ?? 0);
   }
 
   tackleResist(p: Player): number {
-    return (this.active('soloist', p) ? PerkTuning.soloist.tackleResist : 0) + (this.has(p.side, 'daredevil') ? PerkTuning.daredevil.tackleResist : 0);
+    return (this.active('soloist', p) ? PerkTuning.soloist.tackleResist : 0) + (this.has(p.side, 'daredevil') ? PerkTuning.daredevil.tackleResist : 0) + (this.worn.get(p.id)?.tackleResist ?? 0);
   }
 
   // -----------------------------------------------------------------------------

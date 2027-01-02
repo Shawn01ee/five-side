@@ -1,11 +1,12 @@
 import { Difficulty } from '../config/DifficultyConfig';
 import { StreetPool, PlayerPool, cardOf } from '../application/PlayerPool';
 import {
-  BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, chooseTactic, colourExtra, coloursWith, Condition, conditionAhead, conditionOf, goOn, keepFive, leaveShop, levelOf, mustRest, newRun, nextOpponent, opponentTeam, placesFor, Plans, priceOf, renewMain, respin,
-  restock, restockPrice, runTeam, settle, signMain, squadOf, stageAt, STAGES, swap, tiredBy, UPGRADE, upgradePrice, winPay, withArmband, type Opponent, type PlanId, type Run, type RunRecord,
+  asHePlays, BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, chooseTactic, colourExtra, coloursWith, Condition, conditionAhead, conditionOf, goOn, keepFive, leaveShop, levelOf, mainKeys, mustRest, newRun, nextOpponent, opponentTeam, outfitOf, placesFor, Plans, Prices, renewMain, respin,
+  restock, restockPrice, runTeam, settle, signMain, squadOf, stageAt, STAGES, swap, tiredBy, train, trainPrice, treat, wearersOf, winPay, type Opponent, type PlanId, type Run, type RunRecord,
 } from '../application/Run';
 import { averageOf, bestOf, lineOf, stylesOf } from '../application/RunLog';
-import { boardKind, Boards, Mains, openClauses, SLOTS, type BoardId, type BoardKind, type Clause } from '../application/Sponsors';
+import { GEAR_PLACES, gearOf, Gears, type GearId } from '../application/Gear';
+import { boardKind, Boards, Mains, openClauses, SLOTS, type BoardId, type Clause } from '../application/Sponsors';
 import { Styles } from '../application/StyleJudge';
 import { teamColours } from '../application/TeamColour';
 import { tierOf } from '../application/Tiers';
@@ -16,7 +17,8 @@ import { tr } from '../i18n/Language';
 import { colourChips } from './ColourChips';
 import { button, el, kit } from './dom';
 import { FORMATION, FormationPicker } from './FormationPicker';
-import { cardFace } from './PlayerCard';
+import { gearIcon } from './GearIcon';
+import { cardFace, pentagon } from './PlayerCard';
 import { portraitImg } from './Portrait';
 import { nextFoe, oursNow, recordLine, runHearts, runPath, runRules, ideaLine } from './RunGlance';
 import { TacticPicker } from './TacticPicker';
@@ -54,6 +56,9 @@ export class RunScreen extends Screen {
   private moving: number | null = null;
   /** Something bought that needs a player first. */
   private pending: number | null = null;
+  /** Whose sheet is open in the shop, by his place in the squad, and the rating he has just been trained in. */
+  private man: number | null = null;
+  private trained: string | null = null;
   private quitArmed = false;
   private shownCoins = 0;
   /** How good the five were when the shop opened, to show what the money did. */
@@ -92,8 +97,8 @@ export class RunScreen extends Screen {
 
   override key(code: string): boolean {
     if (code !== 'Escape') return false;
-    if (this.pending !== null || this.moving !== null) {
-      this.pending = this.moving = null;
+    if (this.pending !== null || this.moving !== null || this.man !== null) {
+      this.pending = this.moving = this.man = null;
       this.show(false);
     } else this.ctx.onBack();
     return true;
@@ -103,7 +108,7 @@ export class RunScreen extends Screen {
     this.held.clear();
     this.before = null;
     this.spinning = false;
-    this.plan = this.moving = this.pending = this.arrived = null;
+    this.plan = this.moving = this.pending = this.arrived = this.man = null;
     this.quitArmed = false;
     this.board = null;
   }
@@ -283,7 +288,7 @@ export class RunScreen extends Screen {
         for (const b of list.querySelectorAll('button')) b.disabled = true;
         list.classList.add('chosen');
         card.classList.add('crowned');
-        card.replaceChildren(face(withArmband(chosen, p)), el('span', 'rn-armband', '©'));
+        card.replaceChildren(face(asHePlays(chosen, p)), el('span', 'rn-armband', '©'));
         this.ctx.sound('lucky', 0.8);
         window.setTimeout(() => card.isConnected && this.go(chosen), 850);
       }, 'rn-card player');
@@ -350,7 +355,7 @@ export class RunScreen extends Screen {
         bar.classList.toggle('gain', then > condition);
         const less = tiredBy(run, condition);
         const role = el('span', 'rn-role', `${RoleLabels[p.role]} `);
-        role.append(el('span', less > 0 ? 'low' : '', String(overall(withArmband(run, p)) - less)), level > 0 ? ` +${level}` : '');
+        role.append(el('span', less > 0 ? 'low' : '', String(overall(asHePlays(run, p)) - less)), level > 0 ? ` +${level}` : '');
         const fresh = el('small', '', choice?.note);
         if (!choice?.note) {
           fresh.append(el('span', levelClass(condition), condition < Condition.spent ? tr('탈진', 'Spent') : then !== condition ? String(condition) : `${condition}%`));
@@ -358,7 +363,7 @@ export class RunScreen extends Screen {
         }
         b.append(
           portraitImg(cardOf(p)?.club ?? run.team, p), name,
-          role, bar, fresh,
+          role, bar, fresh, wears(run, p),
         );
         list.append(b);
       });
@@ -499,29 +504,30 @@ export class RunScreen extends Screen {
 
   private shop(run: Run): HTMLElement[] {
     if (this.pending !== null) return this.choosing(run, this.pending);
-    const shelf = el('div', 'rn-shelf');
+    if (this.man !== null) return this.sheet(run, this.man);
+    const people = el('div', 'rn-shelf');
+    const goods = el('div', 'rn-goods');
     run.shelf.forEach((w, i) => {
       const o = w.offer;
-      const price = priceOf(run, i);
       let c: HTMLButtonElement;
-      if (o.kind === 'card') c = this.card(o.origin, run, price, () => (run.bench.length < BENCH ? this.purchase(run, i) : this.choose(i)));
+      if (o.kind === 'card') c = this.card(o.origin, run, w.price, () => (run.bench.length < BENCH ? this.purchase(run, i) : this.choose(i)));
       else {
-        const [mark, name, kind, text] =
-          o.kind === 'board' ? [null, Boards[o.id].name, kindName(boardKind(o.id)), Boards[o.id].text] as const
-          : o.kind === 'heart' ? ['♥', tr('하트', 'Heart'), tr('회복', 'RECOVERY'), tr('♥ +1', '♥ +1')] as const
-          : o.kind === 'physio' ? ['✚', tr('집중 치료', 'Treatment'), tr('컨디션', 'CONDITION'), tr(`한 명 +${Condition.physio}%`, `One player +${Condition.physio}%`)] as const
-          : ['▲', tr('선수 강화', 'Upgrade'), tr('강화', 'UPGRADE'), tr(`한 명 +${UPGRADE.points} (최대 3번)`, `One player +${UPGRADE.points} (3 times at most)`)] as const;
         const atOnce = o.kind === 'heart' || (o.kind === 'board' && run.boards.length < SLOTS);
         c = button('', () => (atOnce ? this.purchase(run, i) : this.choose(i)), `rn-card ware ${o.kind}${o.kind === 'board' ? ` ${boardKind(o.id)}` : ''}`);
-        c.append(...(o.kind === 'board' ? [sign(Boards[o.id], 'big')] : [el('span', 'rn-mark', mark ?? ''), el('b', 'rn-name', name)]), el('span', 'rn-kind', kind), el('span', 'rn-text', text), this.tag(run, price));
+        if (o.kind === 'board') c.append(sign(Boards[o.id], 'big'), el('span', 'rn-text', Boards[o.id].text));
+        else if (o.kind === 'gear') c.append(...gearFace(o.id));
+        else c.append(el('span', 'rn-mark', '♥'), el('b', 'rn-name', tr('하트 +1', 'Heart +1')));
+        c.append(this.tag(run, w.price));
       }
-      c.disabled = w.sold || price > run.coins;
+      c.disabled = w.sold || w.price > run.coins;
       if (w.sold) {
         c.classList.add('sold');
         c.querySelector('.rn-price')!.replaceWith(el('span', 'rn-price rn-sold', tr('판매됨', 'SOLD')));
       }
-      shelf.append(c);
+      (o.kind === 'card' ? people : goods).append(c);
     });
+    const shelf = el('div', 'rn-stand');
+    shelf.append(people, goods);
     const foot = el('footer', 'ed-foot ca-foot rn-till');
     const acts = el('div', 'su-acts ca-acts');
     const price = restockPrice(run);
@@ -538,6 +544,8 @@ export class RunScreen extends Screen {
     const versus = el('div', 'rn-versus');
     versus.append(el('small', '', tr('우리', 'US')), this.number(us, this.arrived), el('i', '', 'VS'), el('b', '', String(teamOverall(opponentTeam(nextOpponent(run))))));
     foot.prepend(versus);
+    const squad = this.squad(run, tr('우리 선수단', 'Your squad'), (place) => ({ run: () => this.inspect(place) }));
+    squad.querySelector('.su-heading')!.after(el('p', 'rn-hint', tr('선수를 눌러 강화 · 치료', 'Press a player to train or treat him')));
     const ahead = el('section', 'rn-ahead panel');
     const next = nextFoe(run);
     ahead.append(el('h3', 'rn-h', tr('다음 상대', 'NEXT OPPONENT')), next);
@@ -546,8 +554,92 @@ export class RunScreen extends Screen {
       this.status(run), ...(run.walkedOut ? [el('p', 'ca-intro', tr('중간에 나와 패배 처리됐습니다.', 'Walking out counted as a defeat.'))] : run.pay ? [this.payslip(run)] : []), ahead,
       el('h3', 'rn-h', tr('상점', 'THE SHOP')), shelf,
       el('h3', 'rn-h', tr('스폰서', 'SPONSORS')), signs(run),
-      this.squad(run, tr('우리 선수단', 'Your squad'), () => null), foot,
+      squad, foot,
     ];
+  }
+
+  /** One player: what to train him in, what he wears, and a treatment when he is tired. */
+  private sheet(run: Run, place: number): HTMLElement[] {
+    const squad = squadOf(run);
+    const p = squad[place]!;
+    const now = asHePlays(run, p);
+    const condition = conditionOf(run, p);
+    const less = tiredBy(run, condition);
+    const turn = (by: number): HTMLButtonElement => {
+      const b = button(by < 0 ? '◀' : '▶', () => this.inspect((place + by + squad.length) % squad.length), 'btn rn-turn');
+      b.setAttribute('aria-label', by < 0 ? tr('이전 선수', 'Previous player') : tr('다음 선수', 'Next player'));
+      return b;
+    };
+    const head = el('div', 'rn-who');
+    const name = el('div', 'rn-whose');
+    const role = el('span', 'rn-role', `${RoleLabels[p.role]} `);
+    role.append(el('b', less > 0 ? 'low' : '', String(overall(now) - less)));
+    name.append(el('b', '', `${p.shirtNumber === run.captain ? '© ' : ''}${p.nickname || p.name}`), role);
+    head.append(turn(-1), portraitImg(cardOf(p)?.club ?? run.team, p), name, turn(1));
+
+    const price = trainPrice(run, place);
+    const ratings = el('div', 'rn-train');
+    const title = el('h4', '', tr('강화', 'TRAIN'));
+    title.append(price === null ? el('span', 'rn-price dear', tr('끝', 'DONE')) : this.tag(run, price));
+    ratings.append(title);
+    for (const key of mainKeys(p)) {
+      // What it would make of him, whoever pays.
+      const then = train({ ...run, coins: Infinity }, place, key);
+      const man = asHePlays(then, squadOf(then)[place]!);
+      const better = then !== run && price !== null && man.attributes[key] > now.attributes[key];
+      const b = button('', () => {
+        const next = train(run, place, key);
+        if (next === run) return;
+        this.trained = key;
+        this.ctx.sound('coin', 0.6);
+        this.stay(next);
+        this.trained = null;
+      }, `rn-rating${this.trained === key ? ' bumped' : ''}`);
+      b.disabled = !better || price > run.coins;
+      const gain = overall(man) - overall(now);
+      b.append(el('b', '', key.toUpperCase()), el('span', 'rn-now', String(now.attributes[key])));
+      if (better) b.append(el('span', 'rn-then', `▲ ${man.attributes[key]}`), el('small', '', gain > 0 ? `OVR +${gain}` : ''));
+      ratings.append(b);
+    }
+
+    const care = el('div', 'rn-care');
+    const bar = el('i', `rn-bar ${levelClass(condition)}`);
+    bar.style.setProperty('--v', `${condition}%`);
+    bar.style.setProperty('--w', `${Math.min(100, condition + Condition.physio)}%`);
+    bar.classList.add('gain');
+    const cure = button('', () => {
+      const next = treat(run, place);
+      if (next === run) return;
+      this.ctx.sound('coin', 0.6);
+      this.stay(next);
+    }, 'btn rn-cure');
+    const gain = Math.min(Condition.physio, 100 - condition);
+    cure.append(el('span', '', gain > 0 ? tr(`✚ 치료 +${gain}%`, `✚ TREAT +${gain}%`) : tr('✚ 치료', '✚ TREAT')), this.tag(run, Prices.physio));
+    cure.disabled = condition >= 100 || Prices.physio > run.coins;
+    care.append(el('h4', '', tr(`컨디션 ${condition}%`, `CONDITION ${condition}%`)), bar, cure);
+
+    const gear = el('div', 'rn-gear');
+    gear.append(el('h4', '', tr('장비', 'GEAR')));
+    const outfit = outfitOf(run, p);
+    for (const where of GEAR_PLACES) {
+      const id = outfit[where];
+      const slot = el('div', `rn-slot${id ? '' : ' free'}`);
+      if (id) slot.append(...gearFace(id));
+      else slot.append(el('span', '', where === 'extra' ? tr('빈 소품 칸', 'No extra') : p.role === 'GK' ? tr('빈 장갑 칸', 'No gloves') : tr('빈 신발 칸', 'No boots')));
+      gear.append(slot);
+    }
+
+    const panel = el('section', 'rn-sheet panel');
+    const chart = el('div', 'rn-chart');
+    chart.append(pentagon(now) as unknown as HTMLElement);
+    panel.append(head, chart, ratings, care, gear);
+    return [this.status(run), panel, this.backToShop()];
+  }
+
+  private inspect(place: number): void {
+    this.man = place;
+    this.show(false);
+    this.root.scrollTop = 0;
   }
 
   private payslip(run: Run): HTMLElement {
@@ -580,27 +672,37 @@ export class RunScreen extends Screen {
     this.root.scrollTop = 0;
   }
 
-  /** Who gets the upgrade or the treatment, or leaves for the new man; which board comes down for the new one. */
+  /** Who wears the new gear, or leaves for the new man; which board comes down for the new one. */
   private choosing(run: Run, ware: number): HTMLElement[] {
     const o = run.shelf[ware]!.offer;
     if (o.kind === 'board') return this.takeDown(run, ware);
-    const [title, text] =
-      o.kind === 'card' ? [tr('누구를 내보낼까요?', 'Who leaves?'), tr(`벤치가 꽉 찼습니다. ${cardByOrigin(o.origin).player.name} 대신 한 명이 떠납니다.`, `The bench is full: one player leaves for ${cardByOrigin(o.origin).player.name}.`)]
-      : o.kind === 'physio' ? [tr('누구를 치료할까요?', 'Whom to treat?'), tr(`컨디션 +${Condition.physio}%`, `Condition +${Condition.physio}%`)]
-      : [tr('누구를 강화할까요?', 'Whom to upgrade?'), tr(`능력치 +${UPGRADE.points}. 할수록 비싸집니다.`, `Ratings +${UPGRADE.points}. Each step costs more.`)];
-    const board = this.squad(run, title, (place) => {
-      if (o.kind === 'card') return placesFor(run, o.origin).includes(place) ? { note: tr('내보내기', 'Leaves'), run: () => this.purchase(run, ware, place) } : null;
-      if (o.kind === 'physio') return conditionOf(run, squadOf(run)[place]!) < 100 ? { run: () => this.purchase(run, ware, place) } : null;
-      const price = upgradePrice(run, place);
-      return price !== null && price <= run.coins ? { note: `${coins(price)} ${tr('코인', 'coins')}`, run: () => this.purchase(run, ware, place) } : null;
+    if (o.kind === 'gear') {
+      const fresh = el('div', 'rn-slot rn-fresh panel');
+      fresh.append(...gearFace(o.id));
+      const can = new Set(wearersOf(run, o.id));
+      const board = this.squad(run, tr('누가 쓸까요?', 'Who wears it?'), (place) => {
+        if (!can.has(place)) return null;
+        const old = outfitOf(run, squadOf(run)[place]!)[Gears[o.id].place];
+        return { note: old ? tr(`${Gears[old].name} 버림`, `Drops ${Gears[old].name}`) : tr('착용', 'Wears it'), run: () => this.purchase(run, ware, place) };
+      });
+      return [this.status(run), fresh, board, this.backToShop()];
+    }
+    const name = o.kind === 'card' ? cardByOrigin(o.origin).player.name : '';
+    const board = this.squad(run, tr('누구를 내보낼까요?', 'Who leaves?'), (place) => {
+      if (o.kind !== 'card' || !placesFor(run, o.origin).includes(place)) return null;
+      const p = squadOf(run)[place]!;
+      // What has been put into him goes too.
+      const [level, worn] = [levelOf(run, p), gearOf(outfitOf(run, p)).length];
+      const lost = [...(level > 0 ? [tr(`강화 ${level}`, `training ${level}`)] : []), ...(worn > 0 ? [tr(`장비 ${worn}`, `gear ${worn}`)] : [])];
+      return { note: lost.length > 0 ? tr(`${lost.join(' · ')} 잃음`, `Loses ${lost.join(', ')}`) : tr('내보내기', 'Leaves'), run: () => this.purchase(run, ware, place) };
     });
-    return [this.status(run), el('p', 'ca-intro', text), board, this.backToShop()];
+    return [this.status(run), el('p', 'ca-intro', tr(`벤치가 꽉 찼습니다. ${name} 대신 한 명이 떠납니다.`, `The bench is full: one player leaves for ${name}.`)), board, this.backToShop()];
   }
 
   private backToShop(): HTMLElement {
     const acts = el('div', 'su-acts');
     acts.append(btn(tr('상점으로 돌아가기', 'BACK TO THE SHOP'), () => {
-      this.pending = null;
+      this.pending = this.man = null;
       this.show(false);
     }));
     return acts;
@@ -702,9 +804,19 @@ export class RunScreen extends Screen {
   }
 }
 
+/** A piece of gear as it lies in the shop. */
+const gearFace = (id: GearId): HTMLElement[] => [gearIcon(id), el('b', 'rn-name', Gears[id].name), el('span', 'rn-text', Gears[id].text)];
+/** What he wears, small: an empty place too. */
+const wears = (run: Run, p: PlayerSetup): HTMLElement => {
+  const box = el('span', 'rn-wears');
+  for (const where of GEAR_PLACES) {
+    const id = outfitOf(run, p)[where];
+    box.append(id ? gearIcon(id) : el('i'));
+  }
+  return box;
+};
 /** How a condition is coloured: fresh, tired or spent. */
 const levelClass = (condition: number): string => (condition >= Condition.tired ? '' : condition >= Condition.spent ? 'low' : 'out');
-const kindName = (kind: BoardKind): string => ({ play: tr('플레이', 'PLAY'), money: tr('코인', 'COINS'), stat: tr('능력치', 'RATINGS') })[kind];
 /** One clause of a contract: what it is for, and what it says. */
 const line = (clause: Clause, text: string): HTMLElement => {
   const p = el('span', `sp-clause ${clause}`);

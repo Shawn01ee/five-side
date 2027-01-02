@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { GEAR_IDS, Gears } from '../src/application/Gear';
 import { DefaultHomeTeam } from '../src/application/DefaultRosters';
 import { createMatch, type MatchRuntime } from '../src/application/MatchFactory';
 import { GoalPay, StyleJudge, Styles, type PayRules, type StyleId, type Tally } from '../src/application/StyleJudge';
 import { WorkTally } from '../src/application/WorkTally';
 import { EventBus } from '../src/domain/events/EventBus';
 import type { TeamSide } from '../src/domain/models/Types';
-import { PerkTuning, type PerkId } from '../src/domain/rules/Perks';
+import { PerkTuning, type PerkId, type Wear } from '../src/domain/rules/Perks';
 import { PerkSystem, type PerkSides } from '../src/simulation/PerkSystem';
+import { rigLookFor } from '../src/rendering/views/PlayerLooks';
 import { TacklingSystem } from '../src/simulation/actions/TacklingSystem';
 import { DT } from './support/TestHarness';
 
-const match = (perks?: PerkSides, seed = 5): MatchRuntime => createMatch({ home: DefaultHomeTeam, away: DefaultHomeTeam, seed, halfDurationSeconds: 60, ...(perks ? { perks } : {}) });
+const match = (perks?: PerkSides, seed = 5, wear?: readonly Wear[]): MatchRuntime =>
+  createMatch({ home: DefaultHomeTeam, away: DefaultHomeTeam, seed, halfDurationSeconds: 60, ...(perks ? { perks } : {}), ...(wear ? { wear: { home: wear } } : {}) });
 
 /** A perk system on its own, with real players and a clock to turn by hand. */
 const bench = (home: readonly PerkId[]) => {
@@ -23,6 +26,41 @@ const bench = (home: readonly PerkId[]) => {
   at(1);
   return { perks, events, shown, at, p: (id: number) => world.player(id) };
 };
+
+describe('What one player wears', () => {
+  const nobody: readonly Wear[] = [{}, {}, {}, {}, {}];
+  const on = (place: number, w: Wear): Wear[] => nobody.map((x, i) => (i === place ? w : x));
+  /** Three quarters of a minute of the same match. */
+  const played = (wear?: readonly Wear[]): string => {
+    const rt = match(undefined, 5, wear);
+    for (let i = 0; i < 45 / DT; i++) rt.coordinator.step(DT);
+    return JSON.stringify(rt.coordinator.snapshot.players.map((p) => [p.x, p.z]));
+  };
+
+  it('helps him, in everything it is for, and neither a team mate nor an opponent', () => {
+    const { world } = match();
+    const wear: Wear = { sprint: 1.06, drain: 0.65, shotPace: 1.15, tackleWin: 0.08, tackleResist: 0.1 };
+    const perks = new PerkSystem({}, new EventBus(), (s) => world.team(s).getPlayers(), (id) => world.player(id), { home: on(3, wear) });
+    const ask = (id: number): number[] => {
+      const p = world.player(id);
+      return [perks.sprint(p), perks.drain(p), perks.shotPace(p, 5, false), perks.tackleWin(p), perks.tackleResist(p)];
+    };
+    expect(ask(3)).toEqual([1.06, 0.65, 1.15, 0.08, 0.1]);
+    for (const id of [2, 4, 8]) expect(ask(id)).toEqual([1, 1, 1, 0, 0]);
+  });
+
+  it('nothing on is the match as it was, and something on is another one', () => {
+    expect(played(nobody)).toBe(played());
+    expect(played(on(3, Gears.spikes.wear!))).not.toBe(played());
+  });
+
+  it('shows on the pitch: boots on a player, gloves on a keeper', () => {
+    const [keeper, , , wing] = DefaultHomeTeam.players;
+    expect(rigLookFor(DefaultHomeTeam, { ...wing!, boots: Gears.spikes.colour }).boots).toBe(Gears.spikes.colour);
+    expect(rigLookFor(DefaultHomeTeam, { ...keeper!, boots: Gears.octopus.colour })).toMatchObject({ gloves: Gears.octopus.colour, boots: rigLookFor(DefaultHomeTeam, keeper!).boots });
+    expect(GEAR_IDS.every((id) => Gears[id].price > 0)).toBe(true);
+  });
+});
 
 describe('Team perks', () => {
   it('without any, a match is exactly what it was', () => {
@@ -200,6 +238,12 @@ describe('What a goal pays', () => {
     g.send('PassCompleted', { fromId: 2, toId: 3 });
     g.send('PassCompleted', { fromId: 3, toId: 2 });
     expect(g.goal().total).toBe(Math.round(((GoalPay.goal + 50) * 3 * 1.3) / 5) * 5 + 30);
+  });
+
+  it('a gold chain makes the goals of whoever wears it dearer, and no others', () => {
+    const plain = judge().goal().total;
+    expect(judge({ perGoal: 0, perPass: 0, plus: {}, all: 1, by: { 4: 1.5 } }).goal().total).toBe(plain * 1.5);
+    expect(judge({ perGoal: 0, perPass: 0, plus: {}, all: 1, by: { 3: 1.5 } }).goal().total).toBe(plain);
   });
 
   it('in a real match every goal of the side is priced, and running is counted', () => {
