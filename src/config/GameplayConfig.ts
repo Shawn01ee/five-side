@@ -570,6 +570,8 @@ export const GameplayConfig = {
     outOfPlayDelay: 0.9,
     kickOffAIDelay: 0.9,
     setPieceAIDelay: 0.75,
+    /** Kick-in, corner and goal clearance: this long once the ball is down (futsal law). Then he plays it to the man he has in mind. */
+    setPieceLimit: 4,
     /** Corner, kick-in and goal-clearance: opponents stay 5 m away (futsal law), as for free kicks. */
     restartExclusionRadius: 5,
     foulRestartExclusionRadius: 5,

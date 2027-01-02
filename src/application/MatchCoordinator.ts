@@ -795,6 +795,7 @@ export class MatchCoordinator {
       step: this.steps,
       takerId: restarts.takerId,
       takerReady: restarts.ready,
+      restartLeft: restarts.left,
       controlledId: switcher.controlledId,
       humanSide: switcher.humanSide,
       shotCharge: human?.shotCharge ?? 0,

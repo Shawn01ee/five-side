@@ -5,11 +5,11 @@ import type { RestartType } from '../src/domain/models/MatchSnapshot';
 import { classicMapper, DT, ScriptedInput } from './support/TestHarness';
 
 interface Inner {
-  sys: { match: { awardRestart(type: RestartType, side: 'home' | 'away', x: number, z: number): boolean }; restarts: { beginSetPiece(): void } };
+  sys: { match: { awardRestart(type: RestartType, side: 'home' | 'away', x: number, z: number): boolean }; restarts: { beginSetPiece(): void; cfg: { setPieceLimit: number } } };
 }
 
-/** The user's team gets a restart at (u, z), and he takes his time over it. */
-const restart = (type: RestartType, u: number, z: number, seed = 3) => {
+/** The user's team gets a restart at (u, z). Without the clock he takes his time over it. */
+const restart = (type: RestartType, u: number, z: number, seed = 3, clock = false) => {
   const input = new ScriptedInput();
   const rt = createMatch({ home: DefaultHomeTeam, away: DefaultAwayTeam, human: { side: 'home', input, directionMapper: classicMapper }, seed });
   const c = rt.coordinator;
@@ -30,9 +30,10 @@ const restart = (type: RestartType, u: number, z: number, seed = 3) => {
   const dir = c.snapshot.attackDirection.home;
   const { match, restarts } = (c as unknown as Inner).sys;
   expect(match.awardRestart(type, 'home', u * dir, z)).toBe(true);
+  if (!clock) restarts.cfg = { ...restarts.cfg, setPieceLimit: Infinity };
   restarts.beginSetPiece();
   for (let i = 0; i < 5 / DT && !c.snapshot.restart.takerReady; i++) run(DT);
-  run(4.5); // everybody has got there, even from the other end
+  if (!clock) run(4.5); // everybody has got there, even from the other end
   const mates = () => c.snapshot.players.filter((p) => p.side === 'home' && !p.isGoalkeeper && p.id !== c.snapshot.restart.takerId);
   return { rt, c, input, run, mates, dir };
 };
@@ -128,5 +129,67 @@ describe('Set pieces', () => {
       const { run, mates, dir } = restart('kickIn', u, 10);
       run(3, () => expect(Math.min(...mates().map((p) => p.x * dir))).toBeLessThan(u));
     }
+  });
+});
+
+describe('The four-second clock', () => {
+  /** Seconds from the ball being down until it is struck, and what was struck. */
+  const wait = (r: ReturnType<typeof restart>, atMost = 8): { after: number; kind: string | null } => {
+    let kind: string | null = null;
+    let after = 0;
+    const off = r.c.events.on('BallKicked', (e) => (kind ??= e.kind));
+    while (kind === null && after < atMost) {
+      r.run(DT);
+      after += DT;
+    }
+    off();
+    return { after, kind };
+  };
+
+  it('a kick-in, a corner and a goal clearance go by themselves, to a man of ours', () => {
+    for (const [type, u, z] of [...CASES, ['goalClearance', -17, 0]] as const) {
+      const r = restart(type, u, z, 3, true);
+      expect(r.c.snapshot.restart.left).toBeGreaterThan(3.9);
+      let got: number | null = null;
+      r.c.events.on('PassCompleted', (e) => (got ??= e.toId));
+      const { after } = wait(r);
+      expect(after, type).toBeGreaterThan(3.8);
+      expect(after, type).toBeLessThan(4.6);
+      r.run(2);
+      expect(got, `${type} at ${u}, ${z}`).not.toBeNull();
+      expect(r.rt.world.player(got!).side).toBe('home');
+    }
+  });
+
+  it('whatever he is holding then goes as it is', () => {
+    for (const [key, kind] of [['loftedPass', 'lofted'], ['shoot', 'shot']] as const) {
+      const r = restart('corner', 20, 10, 3, true);
+      r.run(3.5);
+      r.input.hold(key);
+      const { after, kind: struck } = wait(r);
+      expect(after).toBeLessThan(1.1);
+      expect(struck).toBe(kind);
+    }
+  });
+
+  it('there is none on a free kick', () => {
+    const r = restart('freeKick', 5, 2, 3, true);
+    expect(r.c.snapshot.restart).toMatchObject({ takerReady: true, left: null });
+    expect(wait(r, 6).kind).toBeNull();
+  });
+
+  it('the CPU never needs it', () => {
+    const rt = createMatch({ home: DefaultHomeTeam, away: DefaultAwayTeam, seed: 5 });
+    let least = 4;
+    let clocked = 0;
+    for (let i = 0; i < 150 / DT; i++) {
+      rt.coordinator.step(DT);
+      const { left } = rt.coordinator.snapshot.restart;
+      if (left === null) continue;
+      clocked++;
+      least = Math.min(least, left);
+    }
+    expect(clocked).toBeGreaterThan(0);
+    expect(least).toBeGreaterThan(1);
   });
 });

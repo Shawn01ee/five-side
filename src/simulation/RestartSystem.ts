@@ -19,6 +19,8 @@ export class RestartSystem {
   private _takerId: PlayerId | null = null;
   private _ready = false;
   private placed = false;
+  /** When the ball was put down (time in the phase). */
+  private readyAt = 0;
   private readonly point = { x: 0, z: 0 };
 
   constructor(
@@ -34,6 +36,13 @@ export class RestartSystem {
 
   get ready(): boolean {
     return this._ready;
+  }
+
+  /** Seconds left to take it. Null without a clock: kick-offs, free kicks and penalties, or the ball is not down yet. */
+  get left(): number | null {
+    const type = this.match.restart?.type;
+    if (!this._ready || (type !== 'kickIn' && type !== 'corner' && type !== 'goalClearance')) return null;
+    return Math.max(0, this.cfg.setPieceLimit - (this.match.timeInPhase - this.readyAt));
   }
 
   /** Lines both teams up in their own halves and gives the ball to the kicking side's pivot. */
@@ -131,6 +140,7 @@ export class RestartSystem {
     world.possession.setDeadBall(taker.id, restart.side);
     this._takerId = taker.id;
     this._ready = true;
+    this.readyAt = match.timeInPhase;
     this.placed = true;
     if (restart.type === 'penalty' || restart.tenMetre) this.enforceExclusion();
   }

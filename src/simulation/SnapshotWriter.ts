@@ -11,6 +11,7 @@ export interface SnapshotExtras {
   readonly step: number;
   readonly takerId: PlayerId | null;
   readonly takerReady: boolean;
+  readonly restartLeft: number | null;
   readonly controlledId: PlayerId | null;
   readonly humanSide: TeamSide | null;
   readonly shotCharge: number;
@@ -103,6 +104,7 @@ export const writeSnapshot = (out: MatchSnapshotState, world: SimulationWorld, m
   out.restart.spotZ = r ? r.spotZ : 0;
   out.restart.takerId = extras.takerId;
   out.restart.takerReady = extras.takerReady;
+  out.restart.left = extras.restartLeft;
   out.restart.tenMetre = r?.tenMetre === true;
 
   out.controlledPlayerId = extras.controlledId;

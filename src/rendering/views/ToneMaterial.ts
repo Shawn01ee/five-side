@@ -64,6 +64,6 @@ export const toneMaterial = (hex: number): MeshLambertMaterial => {
   return m;
 };
 
-/** Paints the pixel in the tones of another colour (`name`, a uniform array), as flat. */
-export const inTonesOf = (name: string): string => `gl_FragColor = vec4(${name}[tone], ${MARK.flat});`;
+/** Paints the pixel, as flat, in the tones between two colours (uniform arrays), by `amount`. */
+export const tonesFromTo = (from: string, to: string, share: string): string => `gl_FragColor = vec4(mix(${from}[tone], ${to}[tone], ${share}), ${MARK.flat});`;
 export const TONE_COUNT = TONES.length;

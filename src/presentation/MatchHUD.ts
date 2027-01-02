@@ -127,6 +127,7 @@ export class MatchHUD {
   private readyShown = false;
   private keys!: HTMLElement;
   private holdingSince = -1;
+  private counting = false;
   private time = 0;
   private lastScore = '';
   private humanSide: TeamSide | null = null;
@@ -400,19 +401,19 @@ export class MatchHUD {
       this.tech.classList.remove('ready');
       if (this.time >= this.techUntil) this.tech.classList.remove('show');
     }
-    // Our keeper with the ball in his hands: four-second count and his own keys.
+    // Our keeper with the ball in his hands: four-second count and his own keys. The same count at a kick-in.
     const holding = player !== undefined && player.isGoalkeeper && s.possession.state === 'gkHeld' && s.possession.ownerId === player.id;
     this.keys.classList.toggle('keeper', holding);
-    if (holding) {
-      if (this.holdingSince < 0) this.holdingSince = this.time;
-      const left = Math.max(0, GameplayConfig.goalkeeper.holdLimit - (this.time - this.holdingSince));
+    if (!holding) this.holdingSince = -1;
+    else if (this.holdingSince < 0) this.holdingSince = this.time;
+    const left = holding ? Math.max(0, GameplayConfig.goalkeeper.holdLimit - (this.time - this.holdingSince)) : player && s.restart.takerId === player.id ? s.restart.left : null;
+    if (left !== null) {
       this.tech.textContent = `${Math.ceil(left)}${tr('초', ' s')}`;
       this.tech.classList.add('show', 'count');
+      this.tech.classList.toggle('hurry', left <= 2);
       this.techUntil = this.time;
-    } else if (this.holdingSince >= 0) {
-      this.holdingSince = -1;
-      this.tech.classList.remove('show', 'count');
-    }
+    } else if (this.counting) this.tech.classList.remove('show', 'count', 'hurry');
+    this.counting = left !== null;
     this.minimap.draw(s);
   }
 
