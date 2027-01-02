@@ -1,9 +1,10 @@
 import { strideLength } from '../../domain/models/Gait';
+import { OwnStride, PLAIN, type Manner } from '../../domain/models/Manner';
 import { clamp, lerp, smoothstep } from '../../domain/math/Vec';
 import type { ActionKind, ActionPhase, KickKind } from '../../domain/models/MatchSnapshot';
 import type { SkillMove } from '../../domain/models/PlayerCommand';
 import type { CelebrationStyle } from '../../domain/models/Types';
-import { ElasticoPath, RunArms, StepOverPath, Strikes, WalkArms, type BallPath, type Strike } from '../motion/clips';
+import { ElasticoPath, RunArms, RunForms, Shots, StepOverPath, Strikes, WalkArms, type BallPath, type RunForm, type Strike } from '../motion/clips';
 import { Footwork, type FootworkInput } from '../motion/Footwork';
 import { footOf, reachAnkle, solveLeg, type FootPlace } from '../motion/LegIK';
 import { BUILD, CHANNELS, packPose, resetPose, STANCE_SPREAD, STANDING_HIP, unpackPose, zeroPose, type Pose } from '../motion/Pose';
@@ -21,6 +22,8 @@ export interface AnimationInput {
   readonly kickKind: KickKind | null;
   /** Which way the last kick goes, off the way he faces (rad, + = to his right). */
   readonly kickTurn: number;
+  /** How hard a shot was hit, 0 to 1, once it is hit. */
+  readonly kickPower: number;
   readonly diveHeight: number;
   /** +1 when the action direction is to the player's right, -1 left. */
   readonly actionSide: number;
@@ -116,16 +119,22 @@ export class PlayerAnimation {
   /** Where the foot met the ball, off the drawn swing (thigh, knee, spread). */
   private readonly met: [number, number, number] = [0, 0, 0];
   /** A strike on its way through: it swings out into the next stride, longer than the kick itself lasts. */
-  private through: { readonly strike: Strike; readonly leg: 0 | 1; readonly lasts: number; at: number } | null = null;
+  private through: { readonly strike: Strike; readonly leg: 0 | 1; readonly lasts: number; readonly soft: number; at: number } | null = null;
   private readonly place: FootPlace = { f: 0, s: 0, h: 0, heel: 0 };
+  /** His own way of running, and of hitting a shot. */
+  private readonly form: RunForm;
+  private readonly shot: Strike;
 
   constructor(
     private readonly rig: PlayerRig,
     /** 1 = right foot, 0 = left foot. */
     private kickingLeg: 0 | 1,
     phaseSeed: number,
+    manner: Manner = PLAIN,
   ) {
-    this.footwork = new Footwork(rig.dims);
+    this.form = RunForms[manner.run];
+    this.shot = Shots[manner.shot];
+    this.footwork = new Footwork(rig.dims, { stride: OwnStride[manner.run], knee: this.form.knee });
     this.footwork.gait = phaseSeed % 1;
     this.time = phaseSeed * 10;
   }
@@ -216,7 +225,7 @@ export class PlayerAnimation {
     if (input.teleported) feet.forget();
     else if (!this.onFeet && this.initialised) feet.adopt(this.current, this.rig.hips.position.y, at);
 
-    const strike = state === 'kick' && input.kickKind !== 'header' ? Strikes[strikeOf(input.kickKind)] : null;
+    const strike = state === 'kick' && input.kickKind !== 'header' ? this.strikeFor(input.kickKind) : null;
     const through = this.followThrough(input, strike, dt);
     if (strike && input.phase === 'windup') {
       const pace = Math.max(3, (input.progress - this.lastProgress) / Math.max(dt, 1e-3));
@@ -230,7 +239,7 @@ export class PlayerAnimation {
 
     feet.carry(t);
     this.trunk(input);
-    let drop = 0.12 * this.low;
+    let drop = 0.12 * this.low + this.form.sit * (feet.standing ? 0 : feet.pace);
     let free: 0 | 1 | null = null;
     switch (state) {
       case 'kick':
@@ -266,6 +275,8 @@ export class PlayerAnimation {
       if (this.hold(through.at) > 0.5) free = through.leg;
       const hold = 1 - smoothstep(0.45, 1, through.at);
       through.strike.bodyAfter.over(t, through.at, through.leg, hold);
+      // Only a hard shot takes the whole body with it.
+      Shots.snap.bodyAfter.over(t, through.at, through.leg, hold * through.soft);
       this.openTo(input.kickTurn, hold);
     }
     feet.legs(t, drop, free, dt);
@@ -310,6 +321,9 @@ export class PlayerAnimation {
     // Into the run and into the turn: forward as he pushes off, back on his heels as he brakes.
     const push = clamp(input.accel * 0.022, -0.12, 0.16);
     t.lean = 0.05 + (0.22 * s01 + 0.16 * feet.speeding) * Math.max(0, way.f) + push * way.f + 0.24 * low + (input.hasBall ? 0.05 : 0) + (feet.standing ? 0.012 * breathe : 0);
+    const { form } = this;
+    const own = run * lerp(0.55, 1, feet.speeding) * Math.max(0, way.f);
+    t.lean += form.lean * own;
     t.roll += push * way.s * 0.6 + clamp(input.turnRate * input.speed * 0.028, -0.26, 0.26) * (this._state === 'skill' ? 0.35 : 1);
     // The shoulders answer the hips and stay square to where he looks.
     const swing = feet.standing ? 0 : feet.swingOfHips;
@@ -321,9 +335,9 @@ export class PlayerAnimation {
       const at = feet.gait + (i === 0 ? 0 : 0.5);
       const walk = feet.standing ? 0 : smoothstep(0.35, 1.2, input.speed);
       // An arm hangs from a leaning chest: it swings about the vertical, not about the back.
-      t.swing[i] = t.lean + lerp(0.03 * walk + WalkArms.swing.at(at) * walk, RunArms.swing.at(at) * lerp(0.78, 1, feet.speeding), run);
-      t.elbow[i] = lerp(lerp(0.28, WalkArms.elbow.at(at), walk), RunArms.elbow.at(at), run);
-      t.raise[i] = lerp(lerp(0.15, WalkArms.raise.at(at), walk), RunArms.raise.at(at), run);
+      t.swing[i] = t.lean + lerp(0.03 * walk + WalkArms.swing.at(at) * walk, RunArms.swing.at(at) * lerp(0.78, 1, feet.speeding) * lerp(1, form.pump, own), run);
+      t.elbow[i] = lerp(lerp(0.28, WalkArms.elbow.at(at), walk), RunArms.elbow.at(at) + form.fold * own, run);
+      t.raise[i] = lerp(lerp(0.15, WalkArms.raise.at(at), walk), RunArms.raise.at(at) + form.wide * own, run);
       t.reach[i] = lerp(WalkArms.reach.at(at) * walk, RunArms.reach.at(at), run);
       // Ready, or with the ball: arms out and bent for balance.
       t.swing[i] = lerp(t.swing[i], t.lean + 0.15 + 0.35 * (t.swing[i] - t.lean), wide);
@@ -451,7 +465,7 @@ export class PlayerAnimation {
       case 'fakeShot': {
         if (input.phase === 'windup') {
           // The shot's back-swing, which then never comes through.
-          const strike = Strikes.shot;
+          const strike = this.shot;
           strike.bodyBefore.over(t, p * 0.5, k, 1);
           return k;
         }
@@ -510,7 +524,7 @@ export class PlayerAnimation {
   private trickLeg(input: AnimationInput, k: 0 | 1): void {
     const t = this.target;
     const p = input.progress;
-    if (input.skillMove === 'fakeShot') Strikes.shot.legBefore.over(t, p * 0.5, k, smoothstep(0, 0.2, p));
+    if (input.skillMove === 'fakeShot') this.shot.legBefore.over(t, p * 0.5, k, smoothstep(0, 0.2, p));
     else if (input.skillMove === 'rainbow') {
       // The ball is rolled up the back of the standing leg: the heel kicks up behind.
       const e = smoothstep(0, 1, p);
@@ -531,10 +545,15 @@ export class PlayerAnimation {
   private followThrough(input: AnimationInput, strike: Strike | null, dt: number): typeof this.through {
     if (strike) {
       if (input.phase === 'windup') this.through = null;
-      else this.through ??= { strike, leg: this.kickingLeg, lasts: THROUGH[strikeOf(input.kickKind)], at: 0 };
+      else this.through ??= { strike, leg: this.kickingLeg, lasts: strike.lasts ?? THROUGH[strikeOf(input.kickKind)], soft: input.kickKind === 'shot' ? SOFTLY * (1 - input.kickPower) : 0, at: 0 };
     } else if (!RUNS_ON.has(this._state)) this.through = null;
     if (this.through && (this.through.at += dt / this.through.lasts) >= 1) this.through = null;
     return this.through;
+  }
+
+  /** A shot is his own; passes and lofted balls are everybody's. */
+  private strikeFor(kind: KickKind | null): Strike {
+    return kind === 'shot' ? this.shot : Strikes[strikeOf(kind)];
   }
 
   /** How much of the striking leg is still the strike's: all of it on the way up, none once it comes down as his next step. */
@@ -563,6 +582,7 @@ export class PlayerAnimation {
     // The drawn leg hangs from hips that lean and turn; it is drawn upright, so the hips' tilt is taken out.
     t.thigh[k] = t.knee[k] = t.ankle[k] = t.spread[k] = t.toe[k] = 0;
     (windup ? strike.legBefore : strike.legAfter).over(t, p, k, 1);
+    if (!windup && this.through) Shots.snap.legAfter.over(t, p, k, this.through.soft);
     const most = strike.open > 0 ? Math.PI : 1.1;
     const turn = clamp(input.kickTurn, -most, most);
     const [ahead, aside] = [Math.cos(turn), Math.sin(turn)];
@@ -1151,7 +1171,9 @@ export class PlayerAnimation {
 }
 
 /** How long a leg swings on after the ball has gone (s), until it lands as his next step. */
-const THROUGH = { pass: 0.4, chip: 0.38, lofted: 0.46, shot: 0.48 } as const;
+const THROUGH = { pass: 0.4, chip: 0.38, lofted: 0.44, shot: 0.43 } as const;
+/** The softest shot is followed through this much like a mere jab at the ball. */
+const SOFTLY = 0.85;
 /** What he may be doing meanwhile; anything else ends the swing. */
 const RUNS_ON: ReadonlySet<AnimationState> = new Set<AnimationState>(['idle', 'walk', 'jog', 'sprint']);
 

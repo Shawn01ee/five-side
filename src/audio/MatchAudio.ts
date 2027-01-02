@@ -61,9 +61,10 @@ export class MatchAudio {
     private readonly panOf: (x: number, z: number) => number,
   ) {}
 
-  /** A new match is on the pitch; `snapshot` is the live one it keeps writing to. */
-  bind(events: IEventSubscriber, snapshot: MatchSnapshot): void {
+  /** A new match is on the pitch; `snapshot` is the live one it keeps writing to, `strides` how long each man's steps are. */
+  bind(events: IEventSubscriber, snapshot: MatchSnapshot, strides: readonly number[] = []): void {
     this.dispose();
+    this.feet.strides = strides;
     this.resetEars();
     this.mood.reset();
     this.off = HEARD.map((name) =>

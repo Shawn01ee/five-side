@@ -1,3 +1,4 @@
+import { mannerOf } from './Manners';
 import { defaultGraphicsSettings } from '../config/GraphicsConfig';
 import { PitchGeometry } from '../domain/models/PitchGeometry';
 import { InputManager } from '../infrastructure/InputManager';
@@ -25,7 +26,7 @@ export const bootstrap = (win: Window, doc: Document): Game => {
   const settings = { ...defaultGraphicsSettings(mobile), ...loadSound(new JsonSlot(browserStore(), SOUND_KEY)) };
   // Respect the OS "reduce motion" preference for camera shake.
   if (win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) settings.screenShake = false;
-  const renderer = new GameRenderer(canvas, new PitchGeometry(), teams, settings);
+  const renderer = new GameRenderer(canvas, new PitchGeometry(), teams, settings, mannerOf);
   const input = new InputManager(win);
   const rosters = new LocalRosterRepository(browserStore(), teams);
   // Phones and tablets get on-screen controls; PCs never do.

@@ -109,8 +109,13 @@ const SIDED: ReadonlySet<string> = new Set(['roll', 'yaw', 'chest', 'legOutK', '
 export class Clip {
   private readonly curves: ReadonlyArray<readonly [Track, Curve]>;
 
-  constructor(keys: ClipKeys) {
+  constructor(private readonly keys: ClipKeys) {
     this.curves = (Object.entries(keys) as Array<[Track, readonly Key[]]>).map(([track, k]) => [track, new Curve(k)]);
+  }
+
+  /** The same clip with some of its tracks drawn again. */
+  with(keys: ClipKeys): Clip {
+    return new Clip({ ...this.keys, ...keys });
   }
 
   /** Lays the clip at `time` over a pose, `weight` of the way. */

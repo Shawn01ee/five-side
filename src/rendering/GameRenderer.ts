@@ -6,7 +6,8 @@ import type { IEventSubscriber } from '../domain/events/EventBus';
 import type { Mark } from '../domain/models/TrainingMark';
 import type { MatchSnapshot } from '../domain/models/MatchSnapshot';
 import type { PitchGeometry } from '../domain/models/PitchGeometry';
-import type { TeamSetup } from '../domain/models/TeamSetup';
+import { PLAIN, type Manner } from '../domain/models/Manner';
+import type { PlayerSetup, TeamSetup } from '../domain/models/TeamSetup';
 import type { TeamSide } from '../domain/models/Types';
 import { BroadcastCamera } from './BroadcastCamera';
 import { DioramaCamera } from './DioramaCamera';
@@ -105,6 +106,8 @@ export class GameRenderer {
     private readonly pitch: PitchGeometry,
     teams: Readonly<Record<TeamSide, TeamSetup>>,
     settings: GraphicsSettings,
+    /** How each player runs and shoots. */
+    private readonly mannerOf: (p: PlayerSetup) => Manner = () => PLAIN,
   ) {
     this.settings = { ...settings };
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -392,7 +395,7 @@ export class GameRenderer {
     for (const side of ['home', 'away'] as const) {
       const team = teams[side];
       for (const p of team.players) {
-        const view = new PlayerView(id, rigLookFor(team, p), this.materials, p.preferredFoot === 'left' ? 0 : 1);
+        const view = new PlayerView(id, rigLookFor(team, p), this.materials, p.preferredFoot === 'left' ? 0 : 1, this.mannerOf(p));
         this.players.push(view);
         this.scene.add(view.rig.root);
         id++;

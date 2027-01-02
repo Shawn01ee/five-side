@@ -1,3 +1,5 @@
+import { OwnStride } from '../domain/models/Manner';
+import { mannerOf } from './Manners';
 import { ratePlayer } from '../domain/rules/PlayerRating';
 import { DEFAULT_DIFFICULTY, isDifficultyId, type DifficultyId } from '../config/DifficultyConfig';
 import { SilentAudio, type IGameAudio } from '../audio/AudioManager';
@@ -836,7 +838,8 @@ export class Game {
     const events = this.runtime.coordinator.events;
     this.deps.renderer.bindEvents(events);
     this.hud?.bind(events);
-    this.matchAudio.bind(events, this.runtime.coordinator.snapshot);
+    const { home, away } = this.runtime.setups;
+    this.matchAudio.bind(events, this.runtime.coordinator.snapshot, [...home.players, ...away.players].map((p) => OwnStride[mannerOf(p).run]));
     this.tally?.dispose();
     // The cursor may already sit on the receiver when a pass is reported: go by where it was before the step.
     this.tally = this.runtime.human ? new PlayTally(events, (id) => id === this.previous.controlledPlayerId) : null;
