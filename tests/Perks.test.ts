@@ -195,11 +195,11 @@ describe('What a goal pays', () => {
     expect(g.j.earned).toBe(GoalPay.ownGoal);
   });
 
-  it('relics change the prices', () => {
-    const g = judge({ perPass: 15, plus: { oneTwo: 1 }, all: 1.3 });
+  it('sponsors change the prices', () => {
+    const g = judge({ perGoal: 30, perPass: 15, plus: { oneTwo: 1 }, all: 1.3 });
     g.send('PassCompleted', { fromId: 2, toId: 3 });
     g.send('PassCompleted', { fromId: 3, toId: 2 });
-    expect(g.goal().total).toBe(Math.round(((GoalPay.goal + 50) * 3 * 1.3) / 5) * 5);
+    expect(g.goal().total).toBe(Math.round(((GoalPay.goal + 50) * 3 * 1.3) / 5) * 5 + 30);
   });
 
   it('in a real match every goal of the side is priced, and running is counted', () => {

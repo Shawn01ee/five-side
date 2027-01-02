@@ -1,4 +1,4 @@
-import { PCFShadowMap, Scene, Vector3, WebGLRenderer, type Camera, type Object3D } from 'three';
+import { PCFShadowMap, Scene, Vector3, WebGLRenderer, type Camera, type CanvasTexture, type Object3D } from 'three';
 import { QualityPresets, RenderModes, type GraphicsSettings, type PitchStyle } from '../config/GraphicsConfig';
 import { PhysicsConfig } from '../config/PhysicsConfig';
 import type { Weather } from '../config/WeatherConfig';
@@ -30,7 +30,7 @@ import { GoalView } from './world/GoalView';
 import { PitchView } from './world/PitchView';
 import { RainView } from './world/RainView';
 import { StadiumView } from './world/StadiumView';
-import { TextureFactory } from './world/TextureFactory';
+import { TextureFactory, type BoardSign } from './world/TextureFactory';
 import { ImpactBurst } from './views/ImpactBurst';
 import { LandingMarker } from './views/LandingMarker';
 import { TrainingMarks } from './views/TrainingMarks';
@@ -79,6 +79,8 @@ export class GameRenderer {
   private readonly lighting: Lighting;
   private readonly textures: TextureFactory;
   private readonly materials = new RigMaterialCache();
+  private readonly boards: CanvasTexture;
+  private painted = '[]';
   /** By player: the foot he put down in the frame just drawn (0 left, 1 right). What is heard is what is seen. */
   readonly landed: Array<0 | 1 | null> = [];
   private readonly pitchView: PitchView;
@@ -123,7 +125,8 @@ export class GameRenderer {
     this.pitchStyle = RenderModes[settings.renderMode].pitch;
     this.pitchView = new PitchView(pitch, this.textures.pitchSurface(pitch, this.pitchStyle));
     this.goals = new GoalView(pitch, this.textures.net());
-    this.stadium = new StadiumView(pitch, this.textures.advertising());
+    this.boards = this.textures.advertising();
+    this.stadium = new StadiumView(pitch, this.boards);
     this.crowd = new CrowdView(this.stadium.seats, QualityPresets[settings.quality].crowdDensity);
     this.ball = new BallView(PhysicsConfig.ball.radius);
     this.rain = new RainView(pitch);
@@ -185,6 +188,14 @@ export class GameRenderer {
     for (const o of hidden) o.visible = false;
     for (const o of culled) o.frustumCulled = true;
     this.setSession(...before);
+  }
+
+  /** Who advertises beside the pitch: the first of them on every other board. None: the usual ones. */
+  setBoards(own: readonly BoardSign[]): void {
+    const key = JSON.stringify(own);
+    if (key === this.painted) return;
+    this.painted = key;
+    this.textures.paintBoards(this.boards, own);
   }
 
   /** Rebuilds the players after the rosters were edited (kits, faces, numbers). */

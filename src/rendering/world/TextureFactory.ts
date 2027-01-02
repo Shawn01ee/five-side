@@ -4,8 +4,14 @@ import { clamp, smoothstep } from '../../domain/math/Vec';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import type { PitchStyle } from '../../config/GraphicsConfig';
 
+/** What is painted on one advertising board. */
+export interface BoardSign {
+  readonly text: string;
+  readonly bg: string;
+  readonly fg: string;
+}
 /** Fictional sponsors for the advertising boards. */
-const SPONSORS: ReadonlyArray<{ text: string; bg: string; fg: string }> = [
+const SPONSORS: readonly BoardSign[] = [
   { text: 'PIXEL COLA', bg: '#b8322f', fg: '#f2efe6' },
   { text: 'FIVE SIDE', bg: '#1d3a8f', fg: '#ffd08a' },
   { text: 'HANPAN MART', bg: '#e0b43a', fg: '#1c1d22' },
@@ -306,27 +312,35 @@ export class TextureFactory {
 
   /** One long strip of sponsor panels; boards repeat it around the pitch. */
   advertising(): CanvasTexture {
-    const panel = 320;
-    const height = 48;
-    const canvas = this.canvas(panel * SPONSORS.length, height);
+    const tex = this.track(new CanvasTexture(this.canvas(320 * SPONSORS.length, 48)));
+    tex.colorSpace = SRGBColorSpace;
+    tex.wrapS = RepeatWrapping;
+    tex.anisotropy = this.maxAnisotropy;
+    this.paintBoards(tex, []);
+    return tex;
+  }
+
+  /** Paints the boards again: `own` sponsors first, every other one the first of them, and the usual ones where there is room. */
+  paintBoards(tex: CanvasTexture, own: readonly BoardSign[]): void {
+    const canvas = tex.image as HTMLCanvasElement;
+    const height = canvas.height;
+    const panel = canvas.width / SPONSORS.length;
     const ctx = canvas.getContext('2d')!;
-    SPONSORS.forEach((s, i) => {
+    const [main, ...others] = own;
+    const signs = SPONSORS.map((usual, i) => (main && i % 2 === 0 ? main : others[(i - 1) / 2] ?? usual));
+    signs.forEach((s, i) => {
       const x = i * panel;
       ctx.fillStyle = s.bg;
       ctx.fillRect(x, 0, panel, height);
       ctx.fillStyle = 'rgba(0,0,0,0.18)';
       ctx.fillRect(x, height - 6, panel, 6);
       ctx.fillStyle = s.fg;
-      ctx.font = 'bold 30px "Arial Black", Arial, sans-serif';
+      ctx.font = 'bold 30px "Arial Black", Arial, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(s.text, x + panel / 2, height / 2 - 1, panel - 24);
     });
-    const tex = this.track(new CanvasTexture(canvas));
-    tex.colorSpace = SRGBColorSpace;
-    tex.wrapS = RepeatWrapping;
-    tex.anisotropy = this.maxAnisotropy;
-    return tex;
+    tex.needsUpdate = true;
   }
 
   /** Alpha-tested square mesh for goal nets. */

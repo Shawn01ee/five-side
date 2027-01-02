@@ -22,8 +22,10 @@ export const GoalPay = { goal: 100, pass: 10, passesMost: 10, ownGoal: 50 } as c
 /** How long after it happened something still counts for a goal (s). */
 const LASTS = { oneTwo: 6, trick: 4, counter: 7, aerial: 1.5, shot: 3 } as const;
 
-/** Changes to the prices, from relics. */
+/** Changes to the prices, from sponsors and the plan. */
 export interface PayRules {
+  /** Added to `GoalPay.goal`, after everything else: nothing multiplies it. */
+  readonly perGoal: number;
   /** Added to `GoalPay.pass`. */
   readonly perPass: number;
   /** Added to a style's multiplier. */
@@ -31,7 +33,7 @@ export interface PayRules {
   /** × everything. */
   readonly all: number;
 }
-export const PLAIN_RULES: PayRules = { perPass: 0, plus: {}, all: 1 };
+export const PLAIN_RULES: PayRules = { perGoal: 0, perPass: 0, plus: {}, all: 1 };
 
 export interface Tally {
   readonly base: number;
@@ -39,6 +41,8 @@ export interface Tally {
   readonly fromPasses: number;
   readonly styles: ReadonlyArray<{ readonly id: StyleId; readonly times: number }>;
   readonly all: number;
+  /** What the main sponsor adds for any goal. */
+  readonly extra: number;
   readonly total: number;
 }
 
@@ -47,7 +51,7 @@ const tallyOf = (passes: number, styles: readonly StyleId[], rules: PayRules): T
   const fromPasses = counted * (GoalPay.pass + rules.perPass);
   const list = styles.map((id) => ({ id, times: Styles[id].times + (rules.plus[id] ?? 0) }));
   const total = list.reduce((x, s) => x * s.times, GoalPay.goal + fromPasses) * rules.all;
-  return { base: GoalPay.goal, passes: counted, fromPasses, styles: list, all: rules.all, total: Math.round(total / 5) * 5 };
+  return { base: GoalPay.goal, passes: counted, fromPasses, styles: list, all: rules.all, extra: rules.perGoal, total: Math.round(total / 5) * 5 + rules.perGoal };
 };
 
 export interface JudgeClock {
@@ -117,7 +121,7 @@ export class StyleJudge {
         if (before < e.score[otherSide(this.side)]) styles.add('chase');
         if (this.late()) styles.add('late');
         const t: Tally = e.ownGoal
-          ? { base: GoalPay.ownGoal, passes: 0, fromPasses: 0, styles: [], all: 1, total: GoalPay.ownGoal }
+          ? { base: GoalPay.ownGoal, passes: 0, fromPasses: 0, styles: [], all: 1, extra: 0, total: GoalPay.ownGoal }
           : tallyOf(this.passes, (Object.keys(Styles) as StyleId[]).filter((id) => styles.has(id)), this.rules);
         this.tallies.push(t);
         this.earned += t.total;

@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { chooseCaptain, finishMatch, goOn, keepFive, kickOff, newRun, pastOf, readRun, settle, STAGES, type Run } from '../src/application/Run';
+import { chooseCaptain, finishMatch, goOn, keepFive, kickOff, newRun, pastOf, readRun, renewMain, settle, signMain, STAGES, type Run } from '../src/application/Run';
 import { averageOf, bestOf, KEPT_RUNS, lineOf, NO_LOG, readLog, readPast, remember, stylesOf, type MatchReport, type PastRun } from '../src/application/RunLog';
 import { emptyPlayerStats, type PlayerMatchStats } from '../src/domain/rules/PlayerRating';
 
-const started = (seed = 1): Run => chooseCaptain(keepFive(newRun(seed)), 0);
+/** Signs with the first main sponsor, or raises what he pays; at the top, what he does. */
+const through = (r: Run): Run => {
+  if (r.phase !== 'contract') return r;
+  const paid = r.main ? renewMain(r, 'money') : signMain(r, r.offers[0]!);
+  return paid === r ? renewMain(r, 'power') : paid;
+};
+const started = (seed = 1): Run => through(chooseCaptain(keepFive(newRun(seed)), 0));
 const did = (rating: number, stats: Partial<PlayerMatchStats> = {}): MatchReport['showings'][number] => ({ rating, stats: { ...emptyPlayerStats(), ...stats } });
 const five = (star: Partial<PlayerMatchStats> = {}, rating = 7.5): MatchReport['showings'] => [did(6), did(6), did(6), did(6), did(rating, star)];
-const play = (r: Run, gf: number, ga: number, report: MatchReport): Run => finishMatch(kickOff({ ...r, phase: 'route', condition: {} }, r.plans[0]!), gf, ga, 0, [], report);
+const play = (r: Run, gf: number, ga: number, report: MatchReport): Run => through(finishMatch(kickOff({ ...r, phase: 'route', condition: {} }, r.plans[0]!), gf, ga, 0, [], report));
 
 describe('The log of a run', () => {
   it('adds up what everybody did, match by match, and how the goals were made', () => {
@@ -55,7 +61,7 @@ describe('The runs before this one', () => {
     while (r.phase !== 'won') r = play(r, 1, 0, { showings: five(), styles: [] });
     let past: readonly PastRun[] = remember([], pastOf(r, 100));
     expect(past[0]).toMatchObject({ seed: r.seed, stage: STAGES.length, cleared: true, captain: r.team.players[0]!.name });
-    r = { ...play(goOn(r), 1, 0, { showings: five(), styles: [] }), phase: 'over', hearts: 0 };
+    r = { ...play(through(goOn(r)), 1, 0, { showings: five(), styles: [] }), phase: 'over', hearts: 0 };
     past = remember(past, pastOf(r, 200));
     expect(past).toHaveLength(1);
     expect(past[0]).toMatchObject({ at: 200, stage: STAGES.length + 1, cleared: true });
