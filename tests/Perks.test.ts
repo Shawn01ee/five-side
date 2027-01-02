@@ -7,6 +7,7 @@ import { EventBus } from '../src/domain/events/EventBus';
 import type { TeamSide } from '../src/domain/models/Types';
 import { PerkTuning, type PerkId } from '../src/domain/rules/Perks';
 import { PerkSystem, type PerkSides } from '../src/simulation/PerkSystem';
+import { TacklingSystem } from '../src/simulation/actions/TacklingSystem';
 import { DT } from './support/TestHarness';
 
 const match = (perks?: PerkSides, seed = 5): MatchRuntime => createMatch({ home: DefaultHomeTeam, away: DefaultHomeTeam, seed, halfDurationSeconds: 60, ...(perks ? { perks } : {}) });
@@ -94,17 +95,35 @@ describe('Team perks', () => {
     expect(b.perks.shotPace(b.p(2), 5, false)).toBe(1);
   });
 
-  it('a pressing side wins the ball more often over a few matches', () => {
-    let press = 0;
-    let plain = 0;
-    for (let seed = 1; seed <= 16; seed++) {
-      const rt = match({ home: ['suffocate'] }, seed);
-      // Many first halves say more than a few whole matches, in the same time.
-      for (let i = 0; i < 60 / DT; i++) rt.coordinator.step(DT);
-      press += rt.coordinator.stats.home.tackles;
-      plain += rt.coordinator.stats.away.tackles;
-    }
-    expect(press).toBeGreaterThan(plain);
+  it('a pressing side wins more of its tackles', () => {
+    // The same duel over and over. (Counting tackles in whole matches took 256 halves to tell 423 from 310.)
+    const won = (perks?: PerkSides): number => {
+      const { world, coordinator } = match(perks);
+      const tackling = new TacklingSystem(world);
+      const man = world.team('away').getPlayers()[3]!;
+      const tackler = world.team('home').getPlayers()[1]!;
+      let wins = 0;
+      coordinator.events.on('TackleWon', () => wins++);
+      for (let n = 0; n < 600; n++) {
+        for (const p of world.players) p.placeAt(-15, p.id - 5, 0);
+        man.placeAt(0, 0, 0);
+        tackler.placeAt(1.15, 0, Math.PI);
+        world.ball.placeAt(0.5, 0);
+        world.possession.loseControl();
+        world.possession.gainControl(man.id, 'away', n);
+        expect(tackler.startTackle(false, -1, 0, 0, { windup: 0.01, active: 0.2, recover: 0.1 })).toBe(true);
+        // Into the part of it where the foot is out.
+        while (tackler.action.phase === 'windup') tackler.updateAction(DT);
+        tackling.update(tackler, n, DT);
+        tackler.cancelAction();
+        tackling.update(tackler, n, DT);
+        (coordinator as unknown as { sys: { events: { flush(): void } } }).sys.events.flush();
+      }
+      return wins;
+    };
+    const plain = won();
+    expect(plain).toBeGreaterThan(50);
+    expect(won({ home: ['suffocate'] })).toBeGreaterThan(plain + 30);
   });
 });
 

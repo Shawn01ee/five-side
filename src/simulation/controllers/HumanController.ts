@@ -494,13 +494,13 @@ export class HumanController implements IPlayerController {
     return passLaneRisk(self, mate, 11, opponents, false) > liftRisk;
   }
 
-  /** Short passes go to exactly the highlighted teammate (what you see is what you get). */
+  /** Passes to a man go to exactly the highlighted teammate (what you see is what you get). */
   private pass(style: PassStyle, aim: Vec2 | null, andRun = false, rabona = false, power?: number): ActionIntent {
     if (aim) this.aim.copy(aim);
     // Through balls also go to the highlighted runner when he is in the aimed direction;
     // otherwise they look for the best run that way.
     const targetId =
-      style === 'ground' || style === 'driven' || ((style === 'through' || style === 'loftedThrough') && this.previewAlign >= 0.3)
+      style === 'ground' || style === 'driven' || style === 'lofted' || ((style === 'through' || style === 'loftedThrough') && this.previewAlign >= 0.3)
         ? this.previewId
         : null;
     const intent = { kind: 'pass', style, aim: aim ? Vec2.from(this.aim) : null, targetId, andRun, ...(power !== undefined ? { power } : {}) } as const;

@@ -309,6 +309,8 @@ export const GameplayConfig = {
     maxDistance: 30,
     errorDegWorst: 4,
     errorDegBest: 0.4,
+    /** A short pass off a tap, to a man, is never wider of the mark than this (deg, before the dice). */
+    errorDegAssisted: 3,
     pressureErrorMultiplier: 1.35,
     orientationErrorDeg: 2.5,
     /** Passes open up more easily than shots: only a pass this far (deg) to the strong side needs the weak foot. */
@@ -335,6 +337,9 @@ export const GameplayConfig = {
     /** When the user aims, the arrow dominates; the rest only breaks ties. */
     aimedWeights: {
       alignment: 6,
+      /** The man the arrow is right on (within `onHimDeg` or so) is the one meant, however risky it is. */
+      onHim: 3,
+      onHimDeg: 13,
       distance: 0.7,
       openSpace: 0.35,
       progression: 0.25,

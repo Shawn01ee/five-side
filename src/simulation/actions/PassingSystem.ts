@@ -99,13 +99,17 @@ export const evaluatePassOptions = (q: PassQuery, cfg: PassingTuning = GameplayC
       // The user's direction decides (FIFA-style assisted passing): the teammate nearest
       // the arrow wins, with an open lane and a sensible distance as tie-breakers. A
       // short pass always finds someone; a through ball may go into space instead.
-      const a = aim.x * ux + aim.z * uz;
+      // Pointed at where he is, as the user sees him, or at where he will be: both mean him.
+      const a = Math.max(aim.x * ux + aim.z * uz, (aim.x * (mate.x - passer.x) + aim.z * (mate.z - passer.z)) / dist);
       if (through && a < 0.3 && q.onlyId === undefined) continue;
       const alignment = clamp((a + 0.25) / 1.25, 0, 1) ** 2;
       const behind = a < -0.25 ? 2.5 : 0;
-      const keeper = mate.isGoalkeeper && a < 0.85 ? 1.5 : 0;
+      // The keeper only when he is clearly the one meant.
+      const keeper = mate.isGoalkeeper ? (a < 0.97 ? 1.5 : 0.6) : 0;
+      const off = (Math.acos(clamp(a, -1, 1)) * 180) / Math.PI / a2.onHimDeg;
       utility =
         a2.alignment * alignment +
+        a2.onHim * Math.exp(-off * off) +
         a2.distance * distanceScore +
         a2.openSpace * openSpace +
         a2.progression * progression -
@@ -219,6 +223,7 @@ export class PassingSystem {
       }
     }
     errorDeg *= this.world.aimErrorScale(passer) * this.world.perks.passError(passer); // difficulty, team perks
+    if (style === 'ground' && power === null && aerial === null && !rabona && possession.isOwner(passer.id)) errorDeg = Math.min(errorDeg, this.cfg.errorDegAssisted);
     heading += ((errorDeg * Math.PI) / 180) * rng.gaussian() * 0.6;
 
     const lofted = style === 'lofted' || style === 'loftedThrough';
