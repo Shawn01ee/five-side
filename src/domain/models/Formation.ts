@@ -17,6 +17,8 @@ export interface FormationSlot {
 export interface FormationStyle {
   /** Defensive block: where the team waits and from where it presses. */
   readonly block: 'high' | 'mid' | 'low';
+  /** The line it presses from, as a share of the half length into their half, in place of the block's. */
+  readonly pressFrom?: number;
   /** Players who hunt the ball right after losing it. */
   readonly counterPressers: 1 | 2;
   /** Seconds between forward runs in a settled attack (rotation-heavy shapes run more). */

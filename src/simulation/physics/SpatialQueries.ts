@@ -154,6 +154,10 @@ export const nearestPlayerTo = (
 export const nearestOpponentDistance = (players: readonly PlayerSnapshot[], x: number, z: number, side: TeamSide): number =>
   nearestPlayerTo(players, x, z, (p) => p.side === side).distance;
 
+/** Somebody this close to the line of a pass (m) has a leg in it, and then it gets through about one time in ten. */
+const LEGS = 0.95;
+const BLOCKED = 0.9;
+
 /**
  * Probability-like risk (0–1) that an opponent intercepts a pass travelling from
  * `from` to `to`. Compares when the ball reaches each point of the lane with how
@@ -178,7 +182,9 @@ export const passLaneRisk = (
     const reach = o.isGoalkeeper ? 1.1 : 0.75;
     const tOpp = Math.max(0, distance - reach) / 6.2 + 0.12;
     const margin = tBall - tOpp;
-    const r = 1 / (1 + Math.exp(-margin * 7));
+    // A man standing in the way is in the way, however little time the ball leaves him: it hits him.
+    const blocked = lofted ? 0 : BLOCKED * clamp((LEGS - distance) / 0.3, 0, 1);
+    const r = Math.max(blocked, 1 / (1 + Math.exp(-margin * 7)));
     if (r > risk) risk = r;
   }
   return risk;

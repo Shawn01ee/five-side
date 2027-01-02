@@ -122,7 +122,8 @@ describe('Replay playback', () => {
   });
 
   it('hands out each recorded event once, in order, and skips straight to the end', () => {
-    const c = clip();
+    // A goal with a kick of somebody's before it: not every match has one in its last seconds.
+    const c = [3, 4, 5, 6, 7].map((seed) => recordGoal(12, seed).clip!).find((k) => k.events.some((e) => e.type === 'BallKicked'))!;
     const player = new ReplayPlayer(c);
     const seen: number[] = [];
     const out: typeof c.events[number][] = [];

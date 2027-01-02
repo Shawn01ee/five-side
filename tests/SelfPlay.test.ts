@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DefaultHomeTeam } from '../src/application/DefaultRosters';
-import { createMatch, type TacticsOverride } from '../src/application/MatchFactory';
+import { createMatch } from '../src/application/MatchFactory';
+import type { TacticsOverride } from '../src/simulation/ai/TacticTuning';
 import { passLaneRisk } from '../src/simulation/physics/SpatialQueries';
 import type { TeamSide } from '../src/domain/models/Types';
 import { DT } from './support/TestHarness';

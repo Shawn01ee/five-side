@@ -1,5 +1,6 @@
 import type { PlayStyleId } from '../../domain/rules/PlayStyleTraits';
 import type { PlayerRole } from '../../domain/models/Types';
+import type { TacticsOverride } from './TacticTuning';
 
 /**
  * The runs a team-mate can make off the ball:
@@ -65,6 +66,14 @@ const STYLES: Readonly<Record<Exclude<PlayStyleId, 'custom'>, MovementStyle>> = 
   },
   goalkeeper: EVEN,
 };
+
+/** The same man in a team with an idea of its own: some runs more, some less, wider or not. */
+export const leaned = (m: MovementStyle, o: Pick<TacticsOverride, 'runs' | 'wide' | 'holdWidth'>): MovementStyle => ({
+  ...m,
+  runs: Object.fromEntries((Object.keys(m.runs) as RunKind[]).map((k) => [k, m.runs[k] * (o.runs?.[k] ?? 1)])) as Record<RunKind, number>,
+  wide: m.wide + (o.wide ?? 0),
+  holdWidth: Math.max(m.holdWidth, o.holdWidth ?? 0),
+});
 
 /** A player with hand-edited ratings has no style: he moves the way his position usually does. */
 export const movementOf = (style: PlayStyleId | null | undefined, role: PlayerRole): MovementStyle => {

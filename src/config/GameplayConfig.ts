@@ -307,6 +307,8 @@ export const GameplayConfig = {
     minSpeed: 7,
     maxSpeed: 22,
     maxDistance: 30,
+    /** The pass length the assistance and the AI like best. */
+    idealDistance: 9,
     errorDegWorst: 4,
     errorDegBest: 0.4,
     /** A short pass off a tap, to a man, is never wider of the mark than this (deg, before the dice). */
@@ -572,6 +574,32 @@ export const GameplayConfig = {
     restartRead: 0.25,
     /** Weak side: a marker whose man is more than 7 m (lateral) from the ball tucks this share of the excess toward the ball. 0 = off. */
     weakTuck: 0.8,
+    // What a core tactic changes (`TacticTuning`); these values are a team without one.
+    /** Until they are in front of goal: what moving the ball on before a defender is there is worth, on top of a pass. */
+    circulate: 0,
+    /** Added to a pass and to a dribble when the carrier chooses, and the least a shot must be worth. */
+    passBonus: 0,
+    dribbleBonus: 0,
+    shotFrom: 0.85,
+    /** A pass riskier than this is not played. */
+    maxPassRisk: 0.62,
+    /** Added to dribbling away from the middle, toward the touchline. */
+    outside: 0,
+    /** On a counter: worth of going forward, on the ball and with a pass; and how many of theirs may still be goal-side. */
+    counterForward: 0,
+    counterGoalSide: 1,
+    /** Seconds between two combinations, and what the next pass of one is worth on top. */
+    comboEvery: 3,
+    comboBonus: 0.5,
+    /** The return of a give-and-go: the most risk in the lane, and the least room at its end. */
+    returnLane: 0.55,
+    returnRoom: 0.45,
+    /** The defensive shape moved up (or back), as a share of the half length. */
+    zoneShift: 0,
+    /** With the defence in order nobody goes further up than this (share of the half length from the middle; 1 = anywhere). */
+    dropTo: 1,
+    /** Players who hunt the ball in their half while the defence is in order. */
+    hunters: 1,
   },
 
   match: {

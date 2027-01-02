@@ -1,8 +1,8 @@
 import { Difficulty } from '../config/DifficultyConfig';
 import { StreetPool, PlayerPool, cardOf } from '../application/PlayerPool';
 import {
-  BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, colourExtra, COIN_RELICS, coloursWith, Condition, conditionAhead, conditionOf, goOn, keepFive, leaveShop, levelOf, mustRest, newRun, opponentAt, opponentTeam, placesFor, PLAY_RELICS, Plans, priceOf, Relics, respin,
-  restock, restockPrice, runTeam, settle, squadOf, stageAt, STAGES, swap, tiredBy, UPGRADE, upgradePrice, winPay, withArmband, type PlanId, type RelicId, type Run, type RunRecord,
+  BENCH, BossTraits, buy, CAPTAIN, cardByOrigin, chooseCaptain, chooseTactic, colourExtra, COIN_RELICS, coloursWith, Condition, conditionAhead, conditionOf, goOn, keepFive, leaveShop, levelOf, mustRest, newRun, nextOpponent, opponentTeam, placesFor, PLAY_RELICS, Plans, priceOf, Relics, respin,
+  restock, restockPrice, runTeam, settle, squadOf, stageAt, STAGES, swap, tiredBy, UPGRADE, upgradePrice, winPay, withArmband, type Opponent, type PlanId, type RelicId, type Run, type RunRecord,
 } from '../application/Run';
 import { averageOf, bestOf, lineOf, stylesOf } from '../application/RunLog';
 import { Styles } from '../application/StyleJudge';
@@ -17,7 +17,8 @@ import { button, el, kit } from './dom';
 import { FORMATION, FormationPicker } from './FormationPicker';
 import { cardFace } from './PlayerCard';
 import { portraitImg } from './Portrait';
-import { nextFoes, oursNow, recordLine, runHearts, runPath, runRules } from './RunGlance';
+import { nextFoe, oursNow, recordLine, runHearts, runPath, runRules, ideaLine } from './RunGlance';
+import { TacticPicker } from './TacticPicker';
 import { btn, header, Screen } from './Screens';
 import { TacticsBoard, type BoardMemory } from './TacticsBoard';
 
@@ -27,7 +28,7 @@ export interface RunContext {
   readonly load: () => Run | null;
   readonly save: (run: Run | null) => void;
   readonly record: () => RunRecord;
-  readonly play: (index: number, plan: PlanId) => void;
+  readonly play: (plan: PlanId) => void;
   readonly sound: (kind: RunSound, intensity: number) => void;
   readonly onBack: () => void;
 }
@@ -36,8 +37,8 @@ const calm = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)'
 const coins = (n: number): string => n.toLocaleString('en-US');
 
 /**
- * The roguelike run. Every step asks for a decision: which reels to hold, who leads, whom to meet
- * and with what plan, who rests, and what to spend the coins on.
+ * The roguelike run. Every step asks for a decision: which reels to hold, who leads, with what plan
+ * to meet whoever has been drawn, who rests, and what to spend the coins on.
  */
 export class RunScreen extends Screen {
   private readonly body = el('div', 's-body');
@@ -46,7 +47,6 @@ export class RunScreen extends Screen {
   private spinning = false;
   /** The numbers of the five before this spin, to show what it brought. */
   private before: readonly number[] | null = null;
-  private foe: number | null = null;
   private plan: PlanId | null = null;
   /** The first of two players about to change places. */
   private moving: number | null = null;
@@ -56,6 +56,8 @@ export class RunScreen extends Screen {
   private shownCoins = 0;
   /** How good the five were when the shop opened, to show what the money did. */
   private arrived: number | null = null;
+  /** The opponent last uncovered: everyone comes out from under his card once. */
+  private met = '';
   /** The tactics board as it was last drawn. */
   private board: BoardMemory | null = null;
 
@@ -80,7 +82,7 @@ export class RunScreen extends Screen {
     super.open();
     // A match left before the end counts as lost.
     const run = this.ctx.load();
-    if (run && run.playing !== null) this.ctx.save(settle(run));
+    if (run?.playing) this.ctx.save(settle(run));
     this.forget();
     this.shownCoins = 0;
     this.show(true);
@@ -99,7 +101,7 @@ export class RunScreen extends Screen {
     this.held.clear();
     this.before = null;
     this.spinning = false;
-    this.foe = this.plan = this.moving = this.pending = this.arrived = null;
+    this.plan = this.moving = this.pending = this.arrived = null;
     this.quitArmed = false;
     this.board = null;
   }
@@ -384,36 +386,27 @@ export class RunScreen extends Screen {
     const last = run.stage === STAGES.length - 1;
     const say_ = `${last ? tr('마지막 보스!', 'The last boss!') : stage.boss ? tr('보스전! 이기면 ♥ +1', 'Boss match! Win for ♥ +1') : ''}`;
     const intro = say_ ? [el('p', 'ca-intro', say_)] : [];
-    const list = el('div', 'rn-foes');
-    run.route.forEach((_, i) => {
-      const o = opponentAt(run, i);
-      const c = button('', () => {
-        this.foe = i;
-        this.ctx.sound('card', 0.8);
-        this.show(false);
-      }, `rn-foe ca-foe panel${o.elite ? ' elite' : ''}${this.foe === i ? ' chosen' : ''}`);
-      c.setAttribute('aria-pressed', String(this.foe === i));
-      const title = el('div', 'su-heading');
-      title.append(kit(o.team), el('span', 'tname', o.season ? `${o.team.name} ${o.season}` : o.team.name), this.number(teamOverall(opponentTeam(o, this.plan))), el('span', 'tag', o.boss ? tr('보스', 'BOSS') : o.elite ? tr('강적', 'ELITE') : tr('일반', 'NORMAL')));
-      const faces = el('div', 'ms-faces');
-      for (const p of o.team.players) {
-        const f = el('div');
-        f.append(portraitImg(o.team, p), el('span', '', p.nickname || p.name));
-        faces.append(f);
-      }
-      c.append(title, faces);
-      for (const id of o.traits) {
-        const trait = BossTraits[id];
-        const box = el('div', 'rn-trait');
-        box.append(el('b', '', `★ ${trait.name}`), el('span', '', trait.text), el('small', '', `→ ${trait.tip}`));
-        c.append(box);
-      }
-      const terms = [Difficulty[o.difficulty].name, o.session === 'day' ? tr('낮', 'Day') : tr('밤', 'Night'), o.weather === 'rain' ? tr('비', 'Rain') : tr('맑음', 'Clear')];
-      const line = el('p', 'ca-terms', terms.join(' · '));
-      line.append(el('b', 'rn-win', tr(`승리 +${winPay(o)}`, `Win +${winPay(o)}`)));
-      c.append(line);
-      list.append(c);
-    });
+    const o = nextOpponent(run);
+    const foe = el('section', `rn-foe ca-foe panel${o.elite ? ' elite' : ''}`);
+    const title = el('div', 'su-heading');
+    title.append(kit(o.team), el('span', 'tname', o.season ? `${o.team.name} ${o.season}` : o.team.name), this.number(teamOverall(opponentTeam(o, this.plan))), ...(o.boss || o.elite ? [el('span', 'tag', o.boss ? tr('보스', 'BOSS') : tr('강적', 'ELITE'))] : []));
+    const faces = el('div', 'ms-faces');
+    for (const p of o.team.players) {
+      const f = el('div');
+      f.append(portraitImg(o.team, p), el('span', '', p.nickname || p.name));
+      faces.append(f);
+    }
+    const terms = el('p', 'ca-terms', [Difficulty[o.difficulty].name, o.session === 'day' ? tr('낮', 'Day') : tr('밤', 'Night'), o.weather === 'rain' ? tr('비', 'Rain') : tr('맑음', 'Clear')].join(' · '));
+    terms.append(el('b', 'rn-win', tr(`승리 +${winPay(o)}`, `Win +${winPay(o)}`)));
+    const how = el('div', 'rn-how');
+    how.append(ideaLine(o), ...o.traits.map((id) => {
+      const trait = BossTraits[id];
+      const box = el('div', 'rn-trait');
+      box.append(el('b', '', `★ ${trait.name}`), el('span', '', trait.text), el('small', '', `→ ${trait.tip}`));
+      return box;
+    }), terms);
+    foe.append(title, faces, how);
+    this.reveal(run, foe);
 
     const plans = el('div', 'rn-plans');
     for (const id of run.plans) {
@@ -445,7 +438,7 @@ export class RunScreen extends Screen {
         team: run.team,
         captain: run.captain,
         shirtOf: (p) => cardOf(p)?.club ?? run.team,
-        foe: this.foe === null ? null : opponentTeam(opponentAt(run, this.foe), this.plan),
+        foe: opponentTeam(o, this.plan),
         phase,
         picked: this.moving !== null && this.moving < run.team.players.length ? this.moving : null,
         from: this.board,
@@ -453,26 +446,35 @@ export class RunScreen extends Screen {
         onPhase: (to) => (this.board = { formationId: run.team.formationId, phase: to }),
       }).root,
       new FormationPicker(FORMATION, run.team.formationId, (formationId) => this.stay({ ...run, team: { ...run.team, formationId } })).root,
+      new TacticPicker(run.tactic, (id) => this.stay(chooseTactic(run, id))).root,
     );
     this.board = { formationId: run.team.formationId, phase };
-    const board = this.squad(run, tr('3. 선수 · 전술', '3. TEAM · TACTICS'), (place) => ({ run: () => change(place) }), tactics);
+    const board = this.squad(run, tr('선수 · 전술', 'TEAM · TACTICS'), (place) => ({ run: () => change(place) }), tactics);
     board.querySelector('.su-heading')!.after(el('p', 'rn-hint', this.moving === null ? tr('두 명을 눌러 교체', 'Press two to swap') : tr('누구와 바꿀까요?', 'Swap with whom?')));
 
     const spent = mustRest(run);
-    const missing = this.foe === null && this.plan === null ? tr('상대와 작전을 고르세요', 'Choose an opponent and a plan') : this.foe === null ? tr('상대를 고르세요', 'Choose an opponent') : this.plan === null ? tr('작전을 고르세요', 'Choose a plan') : '';
     const foot = el('footer', 'ed-foot ca-foot');
     const acts = el('div', 'su-acts ca-acts');
-    const say = spent.length > 0 ? tr(`${run.team.players[spent[0]!]!.name} 탈진! 벤치와 바꾸세요`, `${run.team.players[spent[0]!]!.name} is spent: swap him`) : missing;
-    const go = btn('KICK OFF ▶', () => this.ctx.play(this.foe!, this.plan!), 'btn go');
+    const say = spent.length > 0 ? tr(`${run.team.players[spent[0]!]!.name} 탈진! 벤치와 바꾸세요`, `${run.team.players[spent[0]!]!.name} is spent: swap him`) : this.plan === null ? tr('작전 카드를 고르세요', 'Choose a plan') : '';
+    const go = btn('KICK OFF ▶', () => this.ctx.play(this.plan!), 'btn go');
     go.disabled = say !== '';
     acts.append(this.quit(), go);
-    foot.append(...(say ? [el('div', 'ed-msg warn', say)] : [this.versus(run)]), acts);
-    return [this.status(run), ...intro, el('h3', 'rn-h', tr('1. 상대', '1. OPPONENT')), list, el('h3', 'rn-h', tr('2. 작전', '2. PLAN')), plans, board, foot];
+    foot.append(...(say ? [el('div', 'ed-msg warn', say)] : [this.versus(run, o)]), acts);
+    return [this.status(run), ...intro, el('h3', 'rn-h', tr('상대', 'OPPONENT')), foe, el('h3', 'rn-h', tr('작전 카드', 'PLAN CARD')), plans, board, foot];
+  }
+
+  /** Whoever has been drawn comes out from under a card, once; an elite side with a flash. */
+  private reveal(run: Run, box: HTMLElement): void {
+    const id = `${run.seed} ${run.met.length}`;
+    if (this.met === id) return;
+    this.met = id;
+    if (calm()) return;
+    box.classList.add('drawn');
+    window.setTimeout(() => box.isConnected && this.ctx.sound(run.elite ? 'lucky' : 'card', 0.8), 450);
   }
 
   /** Your side against theirs as they would kick off now: plan, colours, relics and tired legs included. */
-  private versus(run: Run): HTMLElement {
-    const o = opponentAt(run, this.foe!);
+  private versus(run: Run, o: Opponent): HTMLElement {
     const us = teamOverall(runTeam(run, o.weather, this.plan));
     const them = teamOverall(opponentTeam(o, this.plan));
     const box = el('div', 'rn-versus');
@@ -539,10 +541,12 @@ export class RunScreen extends Screen {
     const us = oursNow(run);
     this.arrived ??= us;
     const versus = el('div', 'rn-versus');
-    versus.append(el('small', '', tr('우리', 'US')), this.number(us, this.arrived), el('i', '', 'VS'), ...run.route.flatMap((_, i) => [...(i > 0 ? [el('i', '', '·')] : []), el('b', '', String(teamOverall(opponentTeam(opponentAt(run, i)))))]));
+    versus.append(el('small', '', tr('우리', 'US')), this.number(us, this.arrived), el('i', '', 'VS'), el('b', '', String(teamOverall(opponentTeam(nextOpponent(run))))));
     foot.prepend(versus);
     const ahead = el('section', 'rn-ahead panel');
-    ahead.append(el('h3', 'rn-h', tr('다음 상대', 'NEXT OPPONENT')), nextFoes(run));
+    const next = nextFoe(run);
+    ahead.append(el('h3', 'rn-h', tr('다음 상대', 'NEXT OPPONENT')), next);
+    this.reveal(run, next);
     return [
       this.status(run), ...(run.walkedOut ? [el('p', 'ca-intro', tr('중간에 나와 패배 처리됐습니다.', 'Walking out counted as a defeat.'))] : run.pay ? [this.payslip(run)] : []), ahead,
       el('h3', 'rn-h', tr('상점', 'THE SHOP')), shelf,
@@ -641,7 +645,7 @@ export class RunScreen extends Screen {
         b.textContent = tr('정말 끝낼까요?', 'END THIS RUN?');
         return;
       }
-      this.go({ ...this.ctx.load()!, phase: 'over', hearts: 0, route: [], shelf: [], playing: null });
+      this.go({ ...this.ctx.load()!, phase: 'over', hearts: 0, foe: null, elite: false, shelf: [], playing: false });
     }, 'btn warn');
     return b;
   }

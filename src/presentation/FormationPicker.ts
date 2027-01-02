@@ -3,29 +3,35 @@ import { tr } from '../i18n/Language';
 import { el } from './dom';
 
 const NS = 'http://www.w3.org/2000/svg';
-const node = (name: string, attrs: Readonly<Record<string, string | number>>): SVGElement => {
+export const svgNode = (name: string, attrs: Readonly<Record<string, string | number>>): SVGElement => {
   const n = document.createElementNS(NS, name);
   for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
   return n;
 };
 
+/** An empty pitch the size of a stamp. */
+export const pitchDrawing = (): SVGElement => {
+  const svg = svgNode('svg', { viewBox: '0 0 48 48', width: 48, height: 48, 'aria-hidden': 'true', class: 'fp-pitch' });
+  svg.append(svgNode('path', { class: 'fp-field', d: 'M1 1H47V47H1ZM1 24H47M16 1V6H32V1M16 47V42H32V47' }));
+  return svg;
+};
+
 /** The shape on a small pitch, attacking up. The players who make it what it is are lit. */
 const drawing = (f: Formation): SVGElement => {
-  const svg = node('svg', { viewBox: '0 0 48 48', width: 48, height: 48, 'aria-hidden': 'true', class: 'fp-pitch' });
+  const svg = pitchDrawing();
   const at = (role: string): readonly [number, number] => {
     const { x, z } = f.slots.find((s) => s.role === role)!.attack;
     return [Math.round(24 + z * 24), Math.round(28 - x * 28)];
   };
-  svg.append(node('path', { class: 'fp-field', d: 'M1 1H47V47H1ZM1 24H47M16 1V6H32V1M16 47V42H32V47' }));
   for (const [a, b] of f.lines) {
     const [x1, y1] = at(a);
     const [x2, y2] = at(b);
-    svg.append(node('line', { class: 'fp-line', x1, y1, x2, y2 }));
+    svg.append(svgNode('line', { class: 'fp-line', x1, y1, x2, y2 }));
   }
   for (const { role } of f.slots) {
     if (role === 'GK') continue;
     const [x, y] = at(role);
-    svg.append(node('rect', { class: f.key.includes(role) ? 'fp-man key' : 'fp-man', x: x - 3, y: y - 3, width: 6, height: 6 }));
+    svg.append(svgNode('rect', { class: f.key.includes(role) ? 'fp-man key' : 'fp-man', x: x - 3, y: y - 3, width: 6, height: 6 }));
   }
   return svg;
 };

@@ -1,4 +1,5 @@
 import { OwnStride } from '../domain/models/Manner';
+import { TacticTuning } from '../simulation/ai/TacticTuning';
 import { mannerOf } from './Manners';
 import { ratePlayer } from '../domain/rules/PlayerRating';
 import { DEFAULT_DIFFICULTY, isDifficultyId, type DifficultyId } from '../config/DifficultyConfig';
@@ -50,14 +51,14 @@ import { withColours } from './TeamColour';
 import type { PerkSides } from '../simulation/PerkSystem';
 import { StyleJudge } from './StyleJudge';
 import { WorkTally } from './WorkTally';
-import { addRun, extendRun, income, pastOf, payRules, type PlanId, finishMatch, kickOff, opponentAt, opponentPerks, opponentTeam, readRecord, readRun, runPerks, runTeam, type Run, type RunRecord } from './Run';
+import { addRun, extendRun, income, pastOf, payRules, type PlanId, finishMatch, kickOff, nextOpponent, opponentPerks, opponentTeam, readRecord, readRun, runPerks, runTeam, type Run, type RunRecord } from './Run';
 import { ordinal } from './Season';
 import { addMatch, analyse, matchesPlayed, readProfile, type Profile } from './Profile';
 import { PlayTally } from './PlayTally';
 import { readPast, remember } from './RunLog';
 import type { GameRenderer, ScreenPoint } from '../rendering/GameRenderer';
 import { GameLoop } from './GameLoop';
-import { createMatch, type MatchRuntime } from './MatchFactory';
+import { createMatch, type MatchOptions, type MatchRuntime } from './MatchFactory';
 import type { TeamSide } from '../domain/models/Types';
 import { tr } from '../i18n/Language';
 
@@ -232,7 +233,7 @@ export class Game {
       load: () => this.run,
       save: (run) => this.saveRun(run),
       record: () => this.runRecord,
-      play: (index, plan) => this.startRunMatch(index, plan),
+      play: (plan) => this.startRunMatch(plan),
       sound: (kind, intensity) => this.menuSounds.play({ kind, intensity }),
       onBack: () => this.go('menu'),
     });
@@ -509,17 +510,17 @@ export class Game {
     this.play({ humanSide: 'home', halfMinutes: career.halfMinutes, session: next.session, weather: next.weather, difficulty: next.difficulty }, { home: withColours(career.team), away: withColours(next.team) });
   }
 
-  private startRunMatch(index: number, plan: PlanId): void {
+  private startRunMatch(plan: PlanId): void {
     if (!this.run || this.run.phase !== 'route') return;
-    const o = opponentAt(this.run, index);
-    const ready = kickOff(this.run, index, plan);
+    const o = nextOpponent(this.run);
+    const ready = kickOff(this.run, plan);
     if (ready === this.run) return;
     const home = runTeam(ready, o.weather);
     // From the kick-off on, walking out is a defeat.
     this.saveRun(ready);
     this.runMatch = true;
     this.careerMatch = false;
-    this.play({ humanSide: 'home', halfMinutes: 2, session: o.session, weather: o.weather, difficulty: o.difficulty }, { home, away: opponentTeam(o, plan) }, { home: runPerks(ready), away: opponentPerks(o) });
+    this.play({ humanSide: 'home', halfMinutes: 2, session: o.session, weather: o.weather, difficulty: o.difficulty }, { home, away: opponentTeam(o, plan) }, { home: runPerks(ready), away: opponentPerks(o) }, { home: TacticTuning[ready.tactic], away: TacticTuning[o.tactic] });
     const { coordinator, world } = this.runtime;
     const { match } = coordinator;
     this.work = new WorkTally('home');
@@ -552,7 +553,7 @@ export class Game {
     this.runSlot.write(run);
   }
 
-  private play(choice: MatchChoice, teams: Rosters, perks?: PerkSides): void {
+  private play(choice: MatchChoice, teams: Rosters, perks?: PerkSides, tactics?: MatchOptions['tactics']): void {
     this.judge = null;
     this.work = null;
     this.matchDifficulty = choice.difficulty;
@@ -568,6 +569,7 @@ export class Game {
         weather: choice.weather,
         difficulty: choice.difficulty,
         ...(perks ? { perks } : {}),
+        ...(tactics ? { tactics } : {}),
       }),
     );
     this.deps.renderer.setSession(choice.session, choice.weather);

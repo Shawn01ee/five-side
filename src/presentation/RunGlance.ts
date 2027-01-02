@@ -1,10 +1,13 @@
 import { cardOf } from '../application/PlayerPool';
-import { BossTraits, HEARTS, opponentAt, opponentTeam, runTeam, settle, stageAt, STAGES, type Run, type RunRecord } from '../application/Run';
+import { BossTraits, HEARTS, nextOpponent, opponentTeam, runTeam, settle, stageAt, STAGES, type Opponent, type Run, type RunRecord } from '../application/Run';
+import { CoreTactics } from '../domain/models/CoreTactic';
+import { formationById } from '../domain/models/Formation';
 import { Difficulty } from '../config/DifficultyConfig';
 import { teamOverall } from '../domain/rules/Overall';
 import { tr } from '../i18n/Language';
 import { el, kit } from './dom';
 import { portraitImg } from './Portrait';
+import { tacticDrawing } from './TacticPicker';
 
 /** The rogue run in small: what the home screen, the shop and the opponents' screen all show of it. */
 
@@ -35,24 +38,28 @@ export const recordLine = (r: RunRecord): string =>
 /** Your five as they would kick off now, tired legs included. */
 export const oursNow = (run: Run): number => teamOverall(runTeam(run, 'clear', null));
 
-/** The two who may come next, in one line each: who, how good, and what to get ready for. */
-export const nextFoes = (run: Run): HTMLElement => {
-  const us = oursNow(run);
-  const list = el('ul', 'rn-next');
-  run.route.forEach((_, i) => {
-    const o = opponentAt(run, i);
-    const them = teamOverall(opponentTeam(o));
-    const li = el('li', o.elite ? 'elite' : '');
-    li.append(
-      kit(o.team), el('b', '', o.season ? `${o.team.name} ${o.season}` : o.team.name),
-      o.boss || o.elite ? el('span', 'tag', o.boss ? tr('보스', 'BOSS') : tr('강적', 'ELITE')) : '',
-      el('span', `rn-them ${them > us ? 'down' : 'up'}`, String(them)),
-    );
-    const notes = [...o.traits.map((t) => `★ ${BossTraits[t].name}`), ...(o.weather === 'rain' ? [tr('비', 'Rain')] : [])];
-    if (notes.length > 0) li.append(el('small', '', notes.join(' · ')));
-    list.append(li);
-  });
-  return list;
+/** Who comes next, in two lines: who, how good, and what to get ready for. */
+export const nextFoe = (run: Run): HTMLElement => {
+  const o = nextOpponent(run);
+  const them = teamOverall(opponentTeam(o));
+  const box = el('div', `rn-next${o.elite ? ' elite' : ''}`);
+  box.append(
+    kit(o.team), el('b', '', o.season ? `${o.team.name} ${o.season}` : o.team.name),
+    o.boss || o.elite ? el('span', 'tag', o.boss ? tr('보스', 'BOSS') : tr('강적', 'ELITE')) : '',
+    el('span', `rn-them ${them > oursNow(run) ? 'down' : 'up'}`, String(them)),
+  );
+  const notes = [...o.traits.map((t) => `★ ${BossTraits[t].name}`), ...(o.weather === 'rain' ? [tr('비', 'Rain')] : [])];
+  const line = el('small', '', `${formationById(o.team.formationId).label.split(' ')[0]!} · ${CoreTactics[o.tactic].name}`);
+  if (notes.length > 0) line.append(el('em', '', ` · ${notes.join(' · ')}`));
+  box.append(line);
+  return box;
+};
+
+/** How they line up and what they are about: all there is to see of it before the match. */
+export const ideaLine = (o: Opponent): HTMLElement => {
+  const line = el('p', 'rn-idea');
+  line.append(tacticDrawing(o.tactic), el('b', '', CoreTactics[o.tactic].name), el('span', '', formationById(o.team.formationId).label));
+  return line;
 };
 
 const isOn = (run: Run | null): run is Run => run !== null && run.phase !== 'over';
@@ -80,10 +87,10 @@ export const runHero = (stored: Run | null, record: RunRecord): HTMLElement[] =>
 export const runAside = (stored: Run | null, record: RunRecord): HTMLElement[] => {
   const run = stored && settle(stored);
   const line = el('p', 'rn-record', recordLine(record));
-  if (isOn(run) && run.route.length > 0) {
+  if (isOn(run) && run.foe) {
     const ours = el('div', 'rn-ours');
     ours.append(el('small', '', tr('우리', 'US')), el('b', '', String(oursNow(run))));
-    return [el('h3', '', tr('다음 상대', 'NEXT OPPONENT')), nextFoes(run), ours, ...(record.runs > 0 ? [line] : [])];
+    return [el('h3', '', tr('다음 상대', 'NEXT OPPONENT')), nextFoe(run), ours, ...(record.runs > 0 ? [line] : [])];
   }
   return [el('h3', '', 'ROGUE RUN'), runRules(), line];
 };
