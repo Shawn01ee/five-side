@@ -73,8 +73,13 @@ export const CameraConfig = {
   /** Seconds of ball velocity used to predict where play is heading. */
   lookAheadTime: 0.32,
   maxLookAhead: 5,
-  sharpnessX: 3.0,
-  sharpnessZ: 2.2,
+  /**
+   * It is a man with a camera and not a magnet: he starts to turn and comes to rest gently, and is this
+   * long (s) behind a ball that changes its mind. First he takes in where it goes (`notice`, 1/s).
+   */
+  notice: 14,
+  followX: 0.3,
+  followZ: 0.4,
   zoomSharpness: 1.6,
   presetBlendSharpness: 3.5,
   /** Controlled player must stay within this fraction of the half-screen width. */

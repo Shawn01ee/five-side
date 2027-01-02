@@ -3,6 +3,16 @@ import { CameraConfig, type CameraPresetId } from '../config/CameraConfig';
 import type { IScreenDirectionMapper } from '../domain/interfaces/IHumanInput';
 import { clamp, dampFactor, type Vec2 } from '../domain/math/Vec';
 
+/** One step of a critically damped spring: `x` goes to `to` in about `time` seconds, its speed `v` never jumps. */
+export const follow = (x: number, v: number, to: number, time: number, dt: number): readonly [x: number, v: number] => {
+  const w = 2 / time;
+  const k = w * dt;
+  const fade = 1 / (1 + k + 0.48 * k * k + 0.235 * k * k * k);
+  const off = x - to;
+  const push = (v + w * off) * dt;
+  return [to + (off + push) * fade, (v - w * push) * fade];
+};
+
 export interface CameraFocusInput {
   readonly ballX: number;
   readonly ballY: number;
@@ -28,6 +38,10 @@ export class BroadcastCamera implements IScreenDirectionMapper {
   private presetId: CameraPresetId = 'classic';
   private readonly focus = new Vector3();
   private readonly desired = new Vector3();
+  /** Where he thinks the play is, and how fast the picture moves (m/s). */
+  private readonly noticed = new Vector3();
+  private vx = 0;
+  private vz = 0;
   private readonly offset = new Vector3();
   private elevation: number;
   private yaw: number;
@@ -117,10 +131,13 @@ export class BroadcastCamera implements IScreenDirectionMapper {
 
     if (!this.initialised) {
       this.focus.copy(this.desired);
+      this.noticed.copy(this.desired);
+      this.vx = this.vz = 0;
       this.initialised = true;
     } else {
-      this.focus.x += (this.desired.x - this.focus.x) * dampFactor(CameraConfig.sharpnessX, dt);
-      this.focus.z += (this.desired.z - this.focus.z) * dampFactor(CameraConfig.sharpnessZ, dt);
+      this.noticed.lerp(this.desired, dampFactor(CameraConfig.notice, dt));
+      [this.focus.x, this.vx] = follow(this.focus.x, this.vx, this.noticed.x, CameraConfig.followX, dt);
+      [this.focus.z, this.vz] = follow(this.focus.z, this.vz, this.noticed.z, CameraConfig.followZ, dt);
     }
 
     // Distance from the desired horizontal framing at the focus point.

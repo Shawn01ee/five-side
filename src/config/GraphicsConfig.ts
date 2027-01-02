@@ -27,6 +27,8 @@ export interface GraphicsSettings {
   screenShake: boolean;
   /** Show the goal again (slow motion on the shot) before the restart; skippable. */
   goalReplay: boolean;
+  /** In defence control goes to whoever can get to the ball, pass after pass; otherwise only when it changes hands. */
+  followBall: boolean;
 }
 
 /**
@@ -70,6 +72,7 @@ export const defaultGraphicsSettings = (touchDevice = false): GraphicsSettings =
   crowdVolume: 0.8,
   screenShake: true,
   goalReplay: true,
+  followBall: true,
 });
 
 export const GraphicsLimits = {

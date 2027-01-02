@@ -202,6 +202,8 @@ describe('The user after his own player is sent off', () => {
     for (const p of world.players) if (!p.isHumanControlled && !p.sentOff) p.restoreDefaultController();
     for (let i = 0; i < 1200 && coordinator.match.phase !== 'inPlay'; i++) coordinator.step(DT);
     const me = world.player(coordinator.snapshot.controlledPlayerId!);
+    // With the ball he stays the one: without it, control goes to whoever can get there.
+    coordinator.stageBall(me.position.x + 0.4, me.position.z, me.id);
     const x0 = me.position.x;
     m.input.hold('right');
     m.run(1);
