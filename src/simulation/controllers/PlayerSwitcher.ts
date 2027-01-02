@@ -78,14 +78,4 @@ export class PlayerSwitcher {
     }
     return best;
   }
-
-  /** Estimated time for player `id` to reach the ball. */
-  reachTime(snapshot: MatchSnapshot, id: PlayerId): number {
-    const p = snapshot.players[id];
-    return p ? findInterception(p, snapshot.ball, 6.6).time : Infinity;
-  }
-
-  controlledReachTime(snapshot: MatchSnapshot): number {
-    return this._controlledId !== null ? this.reachTime(snapshot, this._controlledId) : Infinity;
-  }
 }

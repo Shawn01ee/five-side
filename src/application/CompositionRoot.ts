@@ -4,6 +4,7 @@ import { PitchGeometry } from '../domain/models/PitchGeometry';
 import { InputManager } from '../infrastructure/InputManager';
 import { JsonSlot } from '../infrastructure/JsonSlot';
 import { LocalRosterRepository, browserStore } from '../infrastructure/LocalRosterRepository';
+import { CONTROL_KEY, loadControl } from '../infrastructure/ControlSettings';
 import { loadSound, SOUND_KEY } from '../infrastructure/SoundSettings';
 import { AudioManager, SilentAudio } from '../audio/AudioManager';
 import { TouchControls } from '../presentation/TouchControls';
@@ -23,7 +24,7 @@ export const bootstrap = (win: Window, doc: Document): Game => {
   }
   const teams = { home: DefaultHomeTeam, away: DefaultAwayTeam };
   const mobile = TouchControls.supported(win);
-  const settings = { ...defaultGraphicsSettings(mobile), ...loadSound(new JsonSlot(browserStore(), SOUND_KEY)) };
+  const settings = { ...defaultGraphicsSettings(mobile), ...loadSound(new JsonSlot(browserStore(), SOUND_KEY)), ...loadControl(new JsonSlot(browserStore(), CONTROL_KEY)) };
   // Respect the OS "reduce motion" preference for camera shake.
   if (win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) settings.screenShake = false;
   const renderer = new GameRenderer(canvas, new PitchGeometry(), teams, settings, mannerOf);

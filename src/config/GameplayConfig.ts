@@ -290,6 +290,27 @@ export const GameplayConfig = {
     aerialControllableFactor: 0.8,
   },
 
+  /** Control follows the ball in defence (see `AutoSwitch`; seconds and metres). */
+  autoSwitch: {
+    /** Somebody else has to be this much sooner at the ball. */
+    margin: 0.4,
+    /** So much if it is asked only once, when the ball changes hands. */
+    marginOnce: 0.6,
+    /** Going back to the man he has just left takes this much more, for so long. */
+    back: 0.5,
+    backFor: 2,
+    /** He is on the wrong side of it: counts as this much later. */
+    wrongSide: 0.35,
+    /** The way the user is running counts for this much. */
+    steer: 0.15,
+    /** As near as this the user is at it: nobody takes over. */
+    engaged: 2,
+    /** The same man has to be the better one for this long, and there is this long between two switches. */
+    settle: 0.25,
+    rest: 1.2,
+    /** Hands off for this long after the user has switched himself. */
+    hands: 1.2,
+  },
   passing: {
     /** A pass key let go within this is a tap: the assisted power, exactly as before. */
     tapTime: 0.15,

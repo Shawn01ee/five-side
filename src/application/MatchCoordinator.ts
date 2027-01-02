@@ -24,6 +24,7 @@ import type { HumanController } from '../simulation/controllers/HumanController'
 import type { PlayerSwitcher } from '../simulation/controllers/PlayerSwitcher';
 import type { MovementSystem } from '../simulation/movement/MovementSystem';
 import type { BallContact, BallPhysics } from '../simulation/physics/BallPhysics';
+import { AutoSwitch } from '../simulation/controllers/AutoSwitch';
 import { LastAttack } from '../simulation/LastAttack';
 import type { RestartSystem } from '../simulation/RestartSystem';
 import type { SimulationWorld } from '../simulation/SimulationWorld';
@@ -66,8 +67,6 @@ interface PendingAdvantage {
   readonly until: number;
 }
 
-/** Seconds of reach-time advantage another defender needs before control auto-switches. */
-const AUTO_SWITCH_MARGIN = 0.6;
 const CELEBRATION_STYLES: readonly CelebrationStyle[] = ['fistPump', 'armsSpread', 'armsUp'];
 
 /**
@@ -89,7 +88,11 @@ export class MatchCoordinator {
   private readonly holdPoint = { x: 0, y: 0, z: 0 };
   private time = 0;
   private steps = 0;
-  private lastTeamInPossession: TeamSide | null = null;
+  private readonly autoSwitching = new AutoSwitch();
+  /** In defence control follows every pass, not only the loss of the ball (the user's choice). */
+  set followsBall(on: boolean) {
+    this.autoSwitching.everyPass = on;
+  }
   private readonly scheduler: SystemScheduler;
   private readonly ctx: { dt: number; time: number; snapshot: MatchSnapshot };
   /** Recent snapshots, so AI players act on what they saw a moment ago (reaction time). */
@@ -107,6 +110,7 @@ export class MatchCoordinator {
   private lastCelebration: CelebrationStyle | null = null;
 
   constructor(private readonly sys: MatchSystems) {
+    sys.events.on('PlayerSwitched', ({ fromId }) => this.autoSwitching.switched(fromId, this.time));
     this.current = createMatchSnapshot(sys.world.players.length);
     this.perception = new PerceptionMemory(sys.world.players.length);
     this.ctx = { dt: 0, time: 0, snapshot: this.current };
@@ -180,7 +184,7 @@ export class MatchCoordinator {
     this.advantage = null;
     this.sys.stats.reset();
     this.sys.events.clear();
-    this.lastTeamInPossession = null;
+    this.autoSwitching.reset();
     this.keeperRushing = false;
     this.perception.clear();
     this.setupKickOff('home');
@@ -371,6 +375,7 @@ export class MatchCoordinator {
       const hint = cmd.switchHint.isZero() ? null : cmd.switchHint;
       const next = switcher.chooseDefender(snap, hint, true);
       if (next !== null) switcher.switchTo(next);
+      this.autoSwitching.chosen(this.time);
     }
   }
 
@@ -775,13 +780,12 @@ export class MatchCoordinator {
       switcher.switchTo(owner, true);
     }
 
-    const team = possession.teamInPossession;
-    if (team === this.lastTeamInPossession) return;
-    this.lastTeamInPossession = team;
-    if (team === side) return;
-    const best = switcher.chooseDefender(snap, null, false);
-    if (best === null || best === switcher.controlledId) return;
-    if (switcher.controlledReachTime(snap) - switcher.reachTime(snap, best) > AUTO_SWITCH_MARGIN) switcher.switchTo(best);
+    // Without the ball he is whoever can get to it, pass after pass. A shot is the keeper's business.
+    this.autoSwitching.turnover(possession.teamInPossession, this.time);
+    if (possession.teamInPossession === side || possession.state === 'shot' || possession.state === 'gkHeld') return;
+    const move = ctl !== null ? this.commands[ctl]?.move : undefined;
+    const next = this.autoSwitching.next(snap, side, switcher.controlledId, world.ownGoalSign(side), move ?? null, this.time);
+    if (next !== null) switcher.switchTo(next);
   }
 
   /** A keeper holding the ball in his hands may not carry it out of his area. */

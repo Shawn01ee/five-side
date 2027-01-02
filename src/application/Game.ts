@@ -42,6 +42,7 @@ import { CareerScreen } from '../presentation/CareerScreen';
 import { RunScreen } from '../presentation/RunScreen';
 import { ProfileScreen } from '../presentation/ProfileScreen';
 import { JsonSlot } from '../infrastructure/JsonSlot';
+import { CONTROL_KEY, saveControl } from '../infrastructure/ControlSettings';
 import { saveSound, SOUND_KEY } from '../infrastructure/SoundSettings';
 import { afterMatch, nextMatch, readCareer, seasonOver, yourPlace, type Career } from './Career';
 import { sumOf, type Showing } from './Growth';
@@ -138,6 +139,7 @@ export class Game {
   /** The drill is over: on to its result with the next frame, not in the middle of a step. */
   private trainingOver = false;
   private readonly soundSlot = new JsonSlot(browserStore(), SOUND_KEY);
+  private readonly controlSlot = new JsonSlot(browserStore(), CONTROL_KEY);
   private readonly trainingSlot = new JsonSlot(browserStore(), 'five-side.training');
   private trainingRecords: TrainingRecords = readTraining(this.trainingSlot.read());
   private trainingResult: TrainingResult | null = null;
@@ -818,6 +820,7 @@ export class Game {
     this.runtime.coordinator.stats.dispose();
     this.endReplay();
     this.runtime = runtime;
+    runtime.coordinator.followsBall = this.settings.followBall;
     if (this.recorder.capacity > 0 && runtime.world.players.length !== this.previous.players.length) {
       this.recorder = new ReplayRecorder(runtime.world.players.length);
     }
@@ -1128,6 +1131,8 @@ export class Game {
       this.audio.setMuted(false);
       saveSound(this.soundSlot, this.settings);
     }
+    if (heard.followBall !== settings.followBall) saveControl(this.controlSlot, this.settings);
+    this.runtime.coordinator.followsBall = this.settings.followBall;
     this.syncSettings();
   }
 

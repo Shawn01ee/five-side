@@ -528,6 +528,7 @@ export class SettingsPanel {
   private readonly mode: HTMLSelectElement;
   private readonly look: HTMLSelectElement;
   private readonly replay: HTMLSelectElement;
+  private readonly follow: HTMLSelectElement;
   private readonly volume: HTMLInputElement;
   private readonly crowd: HTMLInputElement;
 
@@ -574,6 +575,7 @@ export class SettingsPanel {
     this.crowd.dataset.sound = 'crowd';
     this.select(root, tr('화면 흔들림', 'Screen shake'), [['on', tr('켬', 'On')], ['off', tr('끔', 'Off')]], initial.screenShake ? 'on' : 'off', (v) => this.change({ screenShake: v === 'on' }));
     this.replay = this.select(root, tr('골 리플레이', 'Goal replay'), [['on', tr('켬', 'On')], ['off', tr('끔', 'Off')]], initial.goalReplay ? 'on' : 'off', (v) => this.change({ goalReplay: v === 'on' }));
+    this.follow = this.select(root, tr('수비 선수 전환', 'Auto switch'), [['on', tr('공을 따라', 'Follow the ball')], ['off', tr('뺏겼을 때만', 'When it is lost')]], initial.followBall ? 'on' : 'off', (v) => this.change({ followBall: v === 'on' }));
     // Switching reloads the page, so it is only offered outside a match.
     if (withLanguage) this.select(root, 'LANGUAGE / 언어', [['ko', '한국어'], ['en', 'English']], getLanguage(), (v) => setLanguage(v as LanguageId));
 
@@ -601,6 +603,7 @@ export class SettingsPanel {
     this.look.value = lookOf(settings.renderMode);
     this.camera.value = camera;
     this.replay.value = settings.goalReplay ? 'on' : 'off';
+    this.follow.value = settings.followBall ? 'on' : 'off';
     this.volume.value = String(settings.volume);
     this.crowd.value = String(settings.crowdVolume);
   }
