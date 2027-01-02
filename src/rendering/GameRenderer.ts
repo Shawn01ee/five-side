@@ -79,6 +79,8 @@ export class GameRenderer {
   private readonly lighting: Lighting;
   private readonly textures: TextureFactory;
   private readonly materials = new RigMaterialCache();
+  /** By player: the foot he put down in the frame just drawn (0 left, 1 right). What is heard is what is seen. */
+  readonly landed: Array<0 | 1 | null> = [];
   private readonly pitchView: PitchView;
   private pitchStyle: PitchStyle;
   private readonly goals: GoalView;
@@ -274,6 +276,7 @@ export class GameRenderer {
     this.ball.update(prev, curr, alpha);
     for (const view of this.players) {
       view.update(prev, curr, alpha, dt, this.ball.rendered);
+      this.landed[view.playerId] = view.landed;
       view.rig.root.visible = !curr.players[view.playerId]?.sentOff;
     }
     this.goals.update(dt);

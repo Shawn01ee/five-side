@@ -292,8 +292,9 @@ export class SoundEngine {
         break;
       case 'step': {
         const v = voice(0.02);
-        // Fuller and a little lower the harder he runs.
-        if (this.hit(v, 'step', 0.28 * k, 1.06 - 0.1 * k, 2600 + 3600 * k)) break;
+        // His weight on the turf, a little lower and fuller the harder he runs. Left and right are not quite alike.
+        const foot = cue.foot === 1 ? 0.95 : 1.03;
+        if (this.hit(v, 'step', 0.22 * k, (1.04 - 0.08 * k) * foot, 2400 + 2600 * k)) break;
         this.slap(v, 520, 0.036, 0.62 * k, 0.7);
         this.slap(v, 2100, 0.02, 0.26 * k, 0.8);
         break;

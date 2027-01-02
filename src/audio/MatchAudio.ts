@@ -3,7 +3,7 @@ import type { IEventSubscriber } from '../domain/events/EventBus';
 import type { MatchSnapshot } from '../domain/models/MatchSnapshot';
 import type { IGameAudio } from './AudioManager';
 import { CrowdMood } from './CrowdMood';
-import { cuesForEvent, FootSounds, SnapshotSoundTracker, type Loyalty, type SoundCue, type SoundKind } from './SoundCues';
+import { cuesForEvent, FootSounds, SnapshotSoundTracker, type Landing, type Loyalty, type SoundCue, type SoundKind } from './SoundCues';
 
 /** Everything the match announces that can be heard. */
 const HEARD = [
@@ -39,6 +39,8 @@ export interface MatchAudioScene {
   readonly practice: boolean;
   /** The user's penalty, while it is being taken or faced. */
   readonly penalty: { readonly charge: number; readonly struck: boolean } | null;
+  /** By player: the foot he put down in this frame (0 left, 1 right). */
+  readonly landed?: readonly Landing[];
 }
 
 /**
@@ -61,10 +63,9 @@ export class MatchAudio {
     private readonly panOf: (x: number, z: number) => number,
   ) {}
 
-  /** A new match is on the pitch; `snapshot` is the live one it keeps writing to, `strides` how long each man's steps are. */
-  bind(events: IEventSubscriber, snapshot: MatchSnapshot, strides: readonly number[] = []): void {
+  /** A new match is on the pitch; `snapshot` is the live one it keeps writing to. */
+  bind(events: IEventSubscriber, snapshot: MatchSnapshot): void {
     this.dispose();
-    this.feet.strides = strides;
     this.resetEars();
     this.mood.reset();
     this.off = HEARD.map((name) =>
@@ -87,9 +88,9 @@ export class MatchAudio {
   }
 
   /** One frame of a goal replay. Slow motion sounds slow, too. */
-  updateReplay(frame: MatchSnapshot, speed: number): void {
+  updateReplay(frame: MatchSnapshot, speed: number, landed: readonly Landing[] = []): void {
     this.audio.setCrowd({ level: 0.4, heat: 0.25 });
-    this.listen(frame, speed);
+    this.listen(frame, speed, landed);
   }
 
   endReplay(): void {
@@ -111,7 +112,7 @@ export class MatchAudio {
       this.resetEars();
       return;
     }
-    this.listen(snapshot, 1);
+    this.listen(snapshot, 1, scene.landed ?? []);
     this.cues.length = 0;
     const waiting = scene.penalty && !scene.penalty.struck ? { charge: scene.penalty.charge } : null;
     const crowd = this.mood.update(snapshot, { halfLength: scene.halfLength, ours: this.practice ? null : snapshot.humanSide, secondsLeft: scene.secondsLeft, penalty: waiting }, dt, this.cues);
@@ -126,10 +127,10 @@ export class MatchAudio {
     this.live = false;
   }
 
-  private listen(frame: MatchSnapshot, speed: number): void {
+  private listen(frame: MatchSnapshot, speed: number, landed: readonly Landing[]): void {
     this.cues.length = 0;
     this.ball.update(frame, this.cues);
-    this.feet.update(frame, this.cues);
+    this.feet.update(frame, landed, this.cues);
     this.emit(this.cues, frame, speed);
   }
 

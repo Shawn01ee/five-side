@@ -122,6 +122,32 @@ describe('Feet on the turf', () => {
     expect(slip(run(3, () => v).feet)).toBeLessThan(0.25);
   });
 
+  it('says when a foot comes down in a run: left and right in turn, as often as he steps, and never while he stands', () => {
+    const landings = (speed: number): Array<0 | 1> => {
+      const view = new PlayerView(0, LOOK, new RigMaterialCache(), 1);
+      const s = createMatchSnapshot(1);
+      const p = s.players[0]!;
+      const out: Array<0 | 1> = [];
+      for (let n = 0; n < 3 / FRAME; n++) {
+        p.x += speed * FRAME;
+        Object.assign(p, { vx: speed, vz: 0, facing: 0, speed });
+        view.update(s, s, 1, FRAME, { x: p.x + 5, y: 0.11, z: 0 });
+        if (view.landed === null) continue;
+        out.push(view.landed);
+        view.rig.root.updateMatrixWorld(true);
+        expect(view.rig.toes[view.landed].getWorldPosition(new Vector3()).y).toBeLessThan(0.05);
+      }
+      return out;
+    };
+    for (const speed of [3.5, 7]) {
+      const heard = landings(speed);
+      expect(heard.length).toBeGreaterThan(8);
+      expect(heard.length).toBeLessThan(18);
+      for (let i = 1; i < heard.length; i++) expect(heard[i]).not.toBe(heard[i - 1]);
+    }
+    expect(landings(0)).toEqual([]);
+  });
+
   it('also in a curve', () => {
     const { feet } = run(4, (t) => ({ vx: 5 * Math.cos(t), vz: 5 * Math.sin(t), facing: t }));
     expect(slip(feet)).toBeLessThan(0.4);
