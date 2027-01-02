@@ -24,13 +24,14 @@ import { ActionResolver } from '../simulation/actions/ActionResolver';
 import { BallControlSystem } from '../simulation/actions/BallControlSystem';
 import { DribblingSystem } from '../simulation/actions/DribblingSystem';
 import { GoalkeeperSaveSystem } from '../simulation/actions/GoalkeeperSaveSystem';
-import { PassingSystem } from '../simulation/actions/PassingSystem';
+import { PassingSystem, type PassingTuning } from '../simulation/actions/PassingSystem';
 import { PossessionManager } from '../simulation/actions/PossessionManager';
 import { ShootingSystem } from '../simulation/actions/ShootingSystem';
 import { TacklingSystem } from '../simulation/actions/TacklingSystem';
 import { DisciplineSystem } from '../simulation/DisciplineSystem';
 import { FormationSystem } from '../simulation/ai/FormationSystem';
-import { TeamTactics, type OffBallTuning, type SupportWeights, type TacticsAi } from '../simulation/ai/TeamTactics';
+import type { TacticsOverride } from '../simulation/ai/TacticTuning';
+import { TeamTactics } from '../simulation/ai/TeamTactics';
 import { AIController, type AiTuning } from '../simulation/controllers/AIController';
 import { GoalkeeperAIController, type KeeperTuning } from '../simulation/controllers/GoalkeeperAIController';
 import { HumanController } from '../simulation/controllers/HumanController';
@@ -46,6 +47,7 @@ import { MatchStats } from './MatchStats';
 interface CpuTuning {
   readonly ai?: AiTuning;
   readonly keeper?: KeeperTuning;
+  readonly passing?: PassingTuning;
 }
 
 export interface HumanControlOptions {
@@ -71,14 +73,8 @@ export interface MatchOptions {
   readonly difficultySide?: TeamSide;
   /** Team perks (rogue run relics and boss specialities). */
   readonly perks?: PerkSides;
-  /** Per-team tactics tuning, for self-play experiments (the game leaves it out). */
+  /** What a team is about: a core tactic (`TacticTuning`), or a candidate in self-play. Left out, it plays as tuned. */
   readonly tactics?: Partial<Record<TeamSide, TacticsOverride>>;
-}
-
-export interface TacticsOverride {
-  readonly support?: Partial<SupportWeights>;
-  readonly offBall?: Partial<OffBallTuning>;
-  readonly ai?: Partial<TacticsAi>;
 }
 
 /** Everything a match needs, built once and owned by the caller. */
@@ -117,7 +113,7 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
   const profile = Difficulty[options.difficulty ?? DEFAULT_DIFFICULTY];
   const cpuSide: TeamSide | null = options.difficultySide ?? (options.human ? otherSide(options.human.side) : null);
   /** How soon a side's outfield players read the play and its keeper reads a shot. */
-  const reading = (scale: number): Required<CpuTuning> => ({
+  const reading = (scale: number): Required<Pick<CpuTuning, 'ai' | 'keeper'>> => ({
     ai: {
       ...GameplayConfig.ai,
       perceptionDelayMax: GameplayConfig.ai.perceptionDelayMax * scale,
@@ -140,9 +136,15 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
   };
   const tuningFor = (side: TeamSide): CpuTuning => {
     const base: CpuTuning = cpuSide === null ? {} : side === cpuSide ? { ai, keeper: cpu.keeper } : reading(profile.mateReaction);
-    // A candidate tactics override (self-play) reaches the carrier's decisions as well.
-    const o = options.tactics?.[side]?.ai;
-    return o ? { ...base, ai: { ...(base.ai ?? GameplayConfig.ai), ...o } } : base;
+    // A tactic reaches the carrier's decisions as well.
+    const o = options.tactics?.[side];
+    if (!o) return base;
+    const { passing } = GameplayConfig;
+    return {
+      ...base,
+      ...(o.ai ? { ai: { ...(base.ai ?? GameplayConfig.ai), ...o.ai } } : {}),
+      ...(o.passing ? { passing: { ...passing, idealDistance: o.passing.idealDistance ?? passing.idealDistance, weights: { ...passing.weights, ...o.passing.weights } } } : {}),
+    };
   };
   const tacticsFor = (side: TeamSide): TeamTactics => {
     const o = options.tactics?.[side];
@@ -156,6 +158,7 @@ export const createMatch = (options: MatchOptions): MatchRuntime => {
       { ...GameplayConfig.support, ...o?.support },
       { ...GameplayConfig.offBall, ...o?.offBall },
       (id) => teams[side].getPlayers().find((p) => p.id === id)?.playStyle ?? 'custom',
+      o ?? {},
     );
   };
   const tactics: Record<TeamSide, TeamTactics> = {
@@ -252,7 +255,7 @@ const buildTeam = (
     const controller: IPlayerController =
       data.role === 'GK'
         ? new GoalkeeperAIController({ attributes, pitch, rng, board: tactics, tuning: keeperTuning })
-        : new AIController({ attributes, board: tactics, pitch, rng, ...(tuning.ai ? { tuning: tuning.ai } : {}) });
+        : new AIController({ attributes, board: tactics, pitch, rng, ...(tuning.ai ? { tuning: tuning.ai } : {}), ...(tuning.passing ? { passing: tuning.passing } : {}) });
     team.addPlayer(new Player({ id: firstId + i, side, identity, attributes, ...(data.playStyle ? { playStyle: data.playStyle } : {}), defaultController: controller }));
   });
   return team;

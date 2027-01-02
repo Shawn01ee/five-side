@@ -1,3 +1,4 @@
+import { GameplayConfig } from '../../config/GameplayConfig';
 import { clamp } from '../../domain/math/Vec';
 import type { MatchSnapshot, PlayerSnapshot } from '../../domain/models/MatchSnapshot';
 import type { PassStyle } from '../../domain/models/PlayerCommand';
@@ -47,6 +48,8 @@ export class AttackPatterns {
     private readonly side: TeamSide,
     private readonly pitch: PitchGeometry,
     private readonly space: SpaceControl,
+    /** Seconds between two combinations. */
+    private readonly every: number = GameplayConfig.ai.comboEvery,
   ) {}
 
   reset(): void {
@@ -91,7 +94,7 @@ export class AttackPatterns {
       const plan = this.choose(owner, teammates, opponents, s.attackDirection[this.side], phase);
       if (plan) {
         this.active = { pattern: plan, expiresAt: time + (plan.followUp ? 3.8 : 2.2), followUp: false };
-        this.nextStartAt = time + 3;
+        this.nextStartAt = time + this.every;
       }
     }
 

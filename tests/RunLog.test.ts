@@ -6,14 +6,14 @@ import { emptyPlayerStats, type PlayerMatchStats } from '../src/domain/rules/Pla
 const started = (seed = 1): Run => chooseCaptain(keepFive(newRun(seed)), 0);
 const did = (rating: number, stats: Partial<PlayerMatchStats> = {}): MatchReport['showings'][number] => ({ rating, stats: { ...emptyPlayerStats(), ...stats } });
 const five = (star: Partial<PlayerMatchStats> = {}, rating = 7.5): MatchReport['showings'] => [did(6), did(6), did(6), did(6), did(rating, star)];
-const play = (r: Run, gf: number, ga: number, report: MatchReport): Run => finishMatch(kickOff({ ...r, phase: 'route', condition: {} }, 0, r.plans[0]!), gf, ga, 0, [], report);
+const play = (r: Run, gf: number, ga: number, report: MatchReport): Run => finishMatch(kickOff({ ...r, phase: 'route', condition: {} }, r.plans[0]!), gf, ga, 0, [], report);
 
 describe('The log of a run', () => {
   it('adds up what everybody did, match by match, and how the goals were made', () => {
     let r = started(3);
-    const foes = [r.route[0]!];
+    const foes = [r.foe!];
     r = play(r, 2, 1, { showings: five({ goals: 2, assists: 1, passes: 10, passesCompleted: 7 }), styles: ['oneTwo', 'nonStop', 'oneTwo'] });
-    foes.push(r.route[0]!);
+    foes.push(r.foe!);
     r = play(r, 1, 1, { showings: five({ goals: 1 }, 6.5), styles: ['late'] });
     const star = r.team.players[4]!;
     expect(lineOf(r.log, star)).toMatchObject({ name: star.name, matches: 2, goals: 3, assists: 1, passes: 10, passesCompleted: 7 });
@@ -43,7 +43,7 @@ describe('The log of a run', () => {
   });
 
   it('a match walked out of is written down as that, and nobody gets a mark for it', () => {
-    const r = settle(kickOff(started(5), 1, started(5).plans[0]!));
+    const r = settle(kickOff({ ...started(5), elite: true }, started(5).plans[0]!));
     expect(r.log.matches).toEqual([expect.objectContaining({ goalsFor: 0, goalsAgainst: 1, elite: true, walkedOut: true })]);
     expect(r.log.players).toEqual([]);
   });

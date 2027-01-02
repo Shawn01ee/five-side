@@ -5,7 +5,7 @@ import type { PlayerAttributes } from '../../domain/models/PlayerAttributes';
 import type { PassStyle } from '../../domain/models/PlayerCommand';
 import type { PitchGeometry } from '../../domain/models/PitchGeometry';
 import type { AttackDirection, PlayerId } from '../../domain/models/Types';
-import { evaluatePassOptions, type PassPlan } from '../actions/PassingSystem';
+import { evaluatePassOptions, type PassPlan, type PassingTuning } from '../actions/PassingSystem';
 import { nearestOpponentDistance } from '../physics/SpatialQueries';
 import type { PatternPass } from './AttackPatterns';
 
@@ -80,6 +80,9 @@ export const evaluatePasses = (
   dir: AttackDirection,
   pitch: PitchGeometry,
   pattern?: PatternPass | null,
+  /** What the next pass of a combination is worth on top. */
+  comboBonus: number = GameplayConfig.ai.comboBonus,
+  tuning: PassingTuning = GameplayConfig.passing,
 ): PassOption | null => {
   let best: PassOption | null = null;
   for (const style of ['ground', 'through', 'lofted'] as const) {
@@ -91,10 +94,10 @@ export const evaluatePasses = (
       attackDirection: dir,
       halfLength: pitch.halfLength,
       halfWidth: pitch.halfWidth,
-    });
+    }, tuning);
     if (!plan) continue;
-    // Lofted passes are a fallback when the ground lanes are closed.
-    const styleBias = style === 'lofted' ? -0.35 : style === 'through' ? -0.1 : 0;
+    // Lofted passes are a last resort (four in five are lost), and a through ball has to be worth it (every other one is).
+    const styleBias = style === 'lofted' ? -0.85 : style === 'through' ? -0.22 : 0;
     const utility = clamp((plan.utility - 1.0) / 2.6, -1, 1.4) + styleBias;
     if (!best || utility > best.utility) best = { utility, style, plan };
   }
@@ -111,7 +114,7 @@ export const evaluatePasses = (
     });
     if (plan && plan.risk < 0.52) {
       // Give the combination a chance while still letting a clear shot or dribble win.
-      const utility = clamp((plan.utility - 1.0) / 2.6, -1, 1.4) + 0.5;
+      const utility = clamp((plan.utility - 1.0) / 2.6, -1, 1.4) + comboBonus;
       if (!best || utility > best.utility) return { utility, style: pattern.style, plan, targetId: pattern.receiverId };
     }
   }
@@ -126,11 +129,15 @@ export const evaluateDribble = (
   dir: AttackDirection,
   pitch: PitchGeometry,
   attributes: PlayerAttributes,
+  /** What it is worth to take the ball away from the middle, toward the touchline. */
+  outside = 0,
 ): DribbleOption => {
   const opponents = opponentsOf(s, self);
   const oppSide = self.side === 'home' ? 'away' : 'home';
   const goalX = dir * pitch.halfLength;
   const base = Math.atan2(-self.z, goalX - self.x);
+  // Down the wing until the ball is level with the area; from there on, inside.
+  const wing = (self.x * dir < pitch.halfLength - 6 ? 1 : 0) * Math.sign(self.z || 1);
   let best: DribbleOption = { utility: -Infinity, dirX: dir, dirZ: 0, space: 0 };
   for (const offset of DRIBBLE_ANGLES) {
     const a = base + offset;
@@ -151,7 +158,7 @@ export const evaluateDribble = (
       }
     }
     const progress = dx * dir;
-    const utility = 0.18 * space + 0.35 * progress + 0.25 * attributes.dribbling01 - 0.1 * Math.abs(offset);
+    const utility = 0.18 * space + 0.35 * progress + 0.25 * attributes.dribbling01 - 0.1 * Math.abs(offset) + outside * wing * dz;
     if (utility > best.utility) best = { utility, dirX: dx, dirZ: dz, space };
   }
   return best;

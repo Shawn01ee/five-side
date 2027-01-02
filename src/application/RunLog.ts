@@ -1,3 +1,4 @@
+import { CORE_TACTICS, type CoreTacticId } from '../domain/models/CoreTactic';
 import type { PlayerRole } from '../domain/models/Types';
 import type { PlayerSetup } from '../domain/models/TeamSetup';
 import type { Showing } from './Growth';
@@ -34,6 +35,8 @@ export interface MatchLine {
   readonly elite: boolean;
   /** Left before the end. */
   readonly walkedOut: boolean;
+  /** What the team was about (null: played before there were core tactics). */
+  readonly tactic: CoreTacticId | null;
 }
 
 export interface RunLog {
@@ -125,7 +128,7 @@ export const readLog = (raw: unknown): RunLog => {
   if (!isRecord(raw)) return NO_LOG;
   const stored = isRecord(raw.styles) ? raw.styles : {};
   return {
-    matches: list(raw.matches, 999).map((m) => ({ foe: text(m.foe), goalsFor: count(m.goalsFor, 999), goalsAgainst: count(m.goalsAgainst, 999), boss: m.boss === true, elite: m.elite === true, walkedOut: m.walkedOut === true })),
+    matches: list(raw.matches, 999).map((m) => ({ foe: text(m.foe), goalsFor: count(m.goalsFor, 999), goalsAgainst: count(m.goalsAgainst, 999), boss: m.boss === true, elite: m.elite === true, walkedOut: m.walkedOut === true, tactic: CORE_TACTICS.includes(m.tactic as CoreTacticId) ? (m.tactic as CoreTacticId) : null })),
     styles: Object.fromEntries((Object.keys(Styles) as StyleId[]).map((id) => [id, count(stored[id])] as const).filter(([, n]) => n > 0)),
     players: list(raw.players, 200).filter((p) => ROLES.includes(p.role as PlayerRole) && text(p.name) !== '').map((p) => ({
       name: text(p.name), origin: text(p.origin), role: p.role as PlayerRole,

@@ -766,6 +766,42 @@ kbd {
   fill: var(--ball);
 }
 
+.tp-run {
+  stroke: var(--ball);
+  stroke-width: 3;
+  shape-rendering: auto;
+}
+
+.tp-head {
+  fill: var(--ball);
+  shape-rendering: auto;
+}
+
+/* The core tactics under the formations: five, with names in words. */
+.tp {
+  margin-top: 12px;
+}
+
+.fp .tp-options {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+/* Narrow phones: three and two, so that every name fits. */
+@media (max-width: 375px) {
+  .fp .tp-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.tp-options b {
+  font: 700 13px/1 var(--hangul);
+  letter-spacing: -0.03em;
+}
+
+.tp-options b:lang(en) {
+  font-size: 12px;
+}
+
 .fp-note {
   display: flex;
   flex-wrap: wrap;
@@ -4182,19 +4218,39 @@ details.howto summary {
   word-break: keep-all;
 }
 
-.rn-foes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
-  gap: 14px;
+.rn-foe {
   margin-bottom: 14px;
 }
 
-.rn-foes .elite {
+.rn-foe.elite {
   border-color: var(--orange);
 }
 
-.rn-foes .btn {
-  margin-top: 12px;
+/* Who they are on the left, how they play and what it pays on the right. */
+@media (min-width: 700px) {
+  .rn-foe {
+    display: grid;
+    grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+    gap: 0 24px;
+  }
+
+  .rn-foe > .su-heading {
+    grid-column: 1 / -1;
+  }
+
+  .rn-how {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rn-how .rn-idea {
+    margin-top: 0;
+  }
+
+  .rn-how .ca-terms {
+    margin-top: auto;
+    padding-top: 10px;
+  }
 }
 
 .rn-screen .ms-faces {
@@ -4665,13 +4721,6 @@ details.howto summary {
   color: var(--coral);
 }
 
-.rn-foe {
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.rn-foe.chosen,
 .rn-plan.chosen {
   outline: 3px solid var(--ball);
   outline-offset: 2px;
@@ -4679,14 +4728,6 @@ details.howto summary {
 
 /* Who comes next, small: in the shop and beside the menu. */
 .rn-next {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rn-next li {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   gap: 4px 10px;
@@ -4697,11 +4738,11 @@ details.howto summary {
   border-left: 4px solid var(--azure);
 }
 
-.rn-next .elite {
+.rn-next.elite {
   border-left-color: var(--orange);
 }
 
-.rn-next li b {
+.rn-next b {
   margin: 0;
   font: 700 15px/1.25 var(--hangul);
   color: var(--chalk);
@@ -4710,7 +4751,32 @@ details.howto summary {
 .rn-next small {
   grid-column: 2 / -1;
   font: 400 14px/1.3 var(--hangul);
+  color: var(--ice);
+}
+
+.rn-next small em {
+  font-style: normal;
   color: var(--orange);
+}
+
+/* How an opponent plays: a picture, a name and a shape. */
+.rn-idea {
+  display: flex;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 10px 0 0;
+  font: 400 15px/1.2 var(--hangul);
+  color: var(--ice);
+}
+
+.rn-idea .fp-pitch {
+  flex: none;
+  width: 36px;
+}
+
+.rn-idea b {
+  font-weight: 700;
+  color: var(--ball);
 }
 
 .rn-them,
@@ -4750,19 +4816,51 @@ details.howto summary {
   margin: 0;
 }
 
-.rn-ahead .rn-next {
-  grid-template-columns: 1fr 1fr;
-}
-
 @media (max-width: 760px) {
-  .rn-ahead,
-  .rn-ahead .rn-next {
+  .rn-ahead {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
+/* Whoever has been drawn comes out from under a card. */
+.drawn {
+  position: relative;
+  overflow: hidden;
+}
+
+.drawn::after {
+  content: '?';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 400 44px/1 var(--data);
+  color: var(--ball);
+  background: var(--azure);
+  pointer-events: none;
+  animation: rn-uncover 0.7s steps(12) forwards;
+}
+
+.drawn.elite::after {
+  color: var(--ink);
+  background: var(--orange);
+}
+
+@keyframes rn-uncover {
+  0%, 60% { clip-path: inset(0); }
+  100% { clip-path: inset(0 0 0 100%); }
+}
+
 .rn-next .tag {
   font: 400 13px/1 var(--hangul);
+}
+
+.rn-next.elite .tag {
+  color: var(--orange);
+}
+
+.rn-foe.elite .tag {
+  background: var(--orange);
 }
 
 .m-side .rn-ours {
@@ -4868,8 +4966,7 @@ details.howto summary {
   color: var(--orange);
 }
 
-.rn-plan:is(:hover, :focus-visible),
-.rn-foe:is(:hover, :focus-visible) {
+.rn-plan:is(:hover, :focus-visible) {
   background: var(--blue);
 }
 
@@ -5195,7 +5292,7 @@ details.howto summary {
     padding-block: 6px;
   }
 
-  .rn-screen .rn-next li {
+  .rn-screen .rn-next {
     padding-block: 4px;
   }
 

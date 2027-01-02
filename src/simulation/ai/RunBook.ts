@@ -47,14 +47,15 @@ export interface RunSituation {
   readonly linkEvery: number;
   /** × each style's chance of going after a pass. */
   readonly giveAndGo: number;
+  /** The return of a give-and-go is offered with at most this much risk in the lane, and at least this much room. */
+  readonly returnLane: number;
+  readonly returnRoom: number;
   /** On a counter two men are already away: nobody else leaves. */
   readonly countering: boolean;
   /** Players who already have a job: they are left alone. */
   readonly busy: ReadonlySet<PlayerId>;
 }
 
-/** The return of a give-and-go is offered only when the lane is at least this clear (risk 0 to 1). */
-const OPEN_LANE = 0.55;
 /** × a run that ends right in front of their goal is worth this much more than one that ends far from it. */
 const DANGER = 0.8;
 /** Below this nobody bothers: a run that does not suit the man is not made for want of a better one. */
@@ -187,7 +188,7 @@ export class RunBook {
     const u = Math.min(pu + 6.5, L - 2.4);
     if (u - pu < 3) return;
     let best: Leg | null = null;
-    let most = 0.42;
+    let most = k.returnRoom - 0.03;
     for (const dv of [-3.2, -1.2, 1.2, 3.2]) {
       const v = clamp(pv + dv, -W + 1.2, W - 1.2);
       const open = this.control(k, u, v) - 0.25 * this.lane(k, to, u, v);
@@ -359,7 +360,7 @@ export class RunBook {
       // Only for a man who is really on his way: his speed toward the spot, in m/s.
       const toward = left > 0.1 ? ((end.u - p.x * k.dir) * p.vx * k.dir + (end.v - p.z * k.dir) * p.vz * k.dir) / left : 0;
       if (left > 1.6 && toward < 2.5) continue;
-      if (this.lane(k, carrier, end.u, end.v) > OPEN_LANE || this.control(k, end.u, end.v) < 0.45) continue;
+      if (this.lane(k, carrier, end.u, end.v) > k.returnLane || this.control(k, end.u, end.v) < k.returnRoom) continue;
       // Into the space while he still has it ahead of him, to feet once he is there.
       return { carrierId: carrier.id, pass: { receiverId: id, style: left > 2.5 && end.u > carrier.x * k.dir + 2 ? 'through' : 'ground' } };
     }

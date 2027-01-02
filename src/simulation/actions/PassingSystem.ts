@@ -19,7 +19,8 @@ export interface PassPlan {
   readonly risk: number;
 }
 
-type PassingTuning = typeof GameplayConfig.passing;
+type Shared = typeof GameplayConfig.passing;
+export type PassingTuning = Omit<Shared, 'weights' | 'idealDistance'> & { readonly idealDistance: number; readonly weights: { readonly [K in keyof Shared['weights']]: number } };
 
 /** Least forward share of the direction a through ball leads its receiver in (0.7 = 45 degrees). */
 const THROUGH_FORWARD = 0.7;
@@ -91,7 +92,7 @@ export const evaluatePassOptions = (q: PassQuery, cfg: PassingTuning = GameplayC
     const progression = clamp(((tx - passer.x) * q.attackDirection) / 15, -1, 1);
     const openSpace = clamp(nearestOpponentDistance(opponents, tx, tz, opponents[0]?.side ?? 'away') / 5, 0, 1);
     const pressure = 1 - clamp(nearestOpponentDistance(opponents, mate.x, mate.z, opponents[0]?.side ?? 'away') / 3, 0, 1);
-    const distanceScore = 1 - clamp(Math.abs(td - 9) / 15, 0, 1);
+    const distanceScore = 1 - clamp(Math.abs(td - cfg.idealDistance) / 15, 0, 1);
     const availability = mate.isGoalkeeper ? 0.2 : mate.action === 'none' ? 1 : 0.4;
 
     let utility: number;

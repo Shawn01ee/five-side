@@ -21,6 +21,26 @@ const play = (seeds: readonly number[], seconds: number, each: (rt: ReturnType<t
   }
 };
 
+/** The home pivot, alone with the ball in open space and running. */
+const alone = (stamina: number): { m: HumanMatch; me: Player } => {
+  const m = humanMatch(31);
+  m.input.hold('shortPass');
+  m.run(0.02);
+  m.input.release('shortPass');
+  m.run(0.4);
+  const w = m.runtime.world;
+  const me = w.team('home').getPlayers().find((p) => p.identity.role === 'PIV')!;
+  for (const p of w.players) if (p !== me) p.placeAt(-19, -9 + p.id * 2, 0);
+  me.placeAt(-8, 0, 0);
+  w.ball.placeAt(-7.7, 0);
+  w.possession.gainControl(me.id, 'home', m.runtime.coordinator.simulationTime);
+  me.recoverStamina(1);
+  me.consumeStamina(1 - stamina);
+  m.input.hold('right', 'sprint');
+  m.run(0.5);
+  return { m, me };
+};
+
 describe('Nobody draws the ball to him', () => {
   it('it is his when a foot is on it, never when it is only near', () => {
     const from: number[] = [];
@@ -40,22 +60,21 @@ describe('Nobody draws the ball to him', () => {
   });
 
   it('outside the ring round him the ball only rolls, whoever it belongs to', () => {
-    let last = { x: 0, z: 0, owner: -1, far: false };
-    let steps = 0;
-    let bent = 0;
-    play([4, 5], 45, ({ world: { ball, possession, players } }) => {
-      const owner = possession.state === 'controlled' ? possession.ownerId! : -1;
-      const p = owner >= 0 ? players[owner]! : null;
-      const far = p !== null && p.action.kind !== 'skill' && ball.position.y < 0.2 && Math.hypot(ball.position.x - p.position.x, ball.position.z - p.position.z) > reach + 0.05;
-      if (far && last.far && last.owner === owner) {
-        steps++;
+    const { m, me } = alone(1);
+    const { ball, possession } = m.runtime.world;
+    for (const [ahead, aside] of [[1.1, 0], [0, 1.2], [-1, 0.6]] as const) {
+      me.placeAt(0, 0, 0);
+      ball.placeAt(ahead, aside);
+      ball.kick({ x: 1.5, y: 0, z: 4 } as never);
+      possession.gainControl(me.id, 'home', m.runtime.coordinator.simulationTime);
+      for (let i = 0; i < 24; i++) {
+        const before = { x: ball.velocity.x, z: ball.velocity.z };
+        m.run(DT);
         // Rolling takes a few hundredths of a metre per second a step; a hidden hand took up to ten metres per second.
-        if (Math.hypot(ball.velocity.x - last.x, ball.velocity.z - last.z) > 0.12) bent++;
+        expect(Math.hypot(ball.velocity.x - before.x, ball.velocity.z - before.z), `${ahead}, ${aside} after ${i} steps`).toBeLessThan(0.12);
       }
-      last = { x: ball.velocity.x, z: ball.velocity.z, owner, far };
-    });
-    expect(steps).toBeGreaterThan(50);
-    expect(bent / steps).toBeLessThan(0.03); // what is left: another man's foot, a post, the boards
+      expect(Math.atan2(ball.velocity.z, ball.velocity.x)).toBeCloseTo(Math.atan2(4, 1.5), 2);
+    }
   });
 
   it('a ball won in a tackle runs free, past the man, and the tackler goes on after it', () => {
@@ -88,25 +107,6 @@ describe('Nobody draws the ball to him', () => {
 });
 
 describe('A burst takes it out of him', () => {
-  /** The home pivot, alone with the ball in open space and running. */
-  const alone = (stamina: number): { m: HumanMatch; me: Player } => {
-    const m = humanMatch(31);
-    m.input.hold('shortPass');
-    m.run(0.02);
-    m.input.release('shortPass');
-    m.run(0.4);
-    const w = m.runtime.world;
-    const me = w.team('home').getPlayers().find((p) => p.identity.role === 'PIV')!;
-    for (const p of w.players) if (p !== me) p.placeAt(-19, -9 + p.id * 2, 0);
-    me.placeAt(-8, 0, 0);
-    w.ball.placeAt(-7.7, 0);
-    w.possession.gainControl(me.id, 'home', m.runtime.coordinator.simulationTime);
-    me.recoverStamina(1);
-    me.consumeStamina(1 - stamina);
-    m.input.hold('right', 'sprint');
-    m.run(0.5);
-    return { m, me };
-  };
   const run = (stamina: number, burst: boolean): { spent: number; top: number; his: boolean } => {
     const { m, me } = alone(stamina);
     const before = me.stamina;

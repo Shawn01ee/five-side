@@ -9,7 +9,7 @@ import type { PlayerAttributes } from '../../domain/models/PlayerAttributes';
 import { PlayerCommand, type ShotStyle, type SkillMove } from '../../domain/models/PlayerCommand';
 import { otherSide, type AttackDirection, type PlayerId } from '../../domain/models/Types';
 import { arrive } from '../movement/SteeringBehaviour';
-import { evaluatePassOptions } from '../actions/PassingSystem';
+import { evaluatePassOptions, type PassingTuning } from '../actions/PassingSystem';
 import { nearestOpponentDistance, passLaneRisk } from '../physics/SpatialQueries';
 import { meetPass, runToMeet } from '../ai/ReceiveRun';
 import { perceivedView } from '../ai/Perception';
@@ -24,6 +24,8 @@ export interface AIControllerParams {
   readonly pitch: PitchGeometry;
   readonly rng: IRandom;
   readonly tuning?: AiTuning;
+  /** What he looks for in a team-mate when he passes. */
+  readonly passing?: PassingTuning;
 }
 
 type CarrierPlan = 'dribble' | 'shield';
@@ -150,20 +152,24 @@ export class AIController implements IPlayerController {
     if (tick) {
       this.nextDecision = time + this.cfg.decisionInterval * (0.85 + 0.3 * this.params.rng.next());
       const shot = evaluateShot(s, self, dir, pitch, attrs, this.cfg.shootRange);
-      let pass = evaluatePasses(s, self, dir, pitch, this.params.board.patternPass?.(self.id));
-      const dribble = evaluateDribble(s, self, dir, pitch, attrs);
+      let pass = evaluatePasses(s, self, dir, pitch, this.params.board.patternPass?.(self.id), this.cfg.comboBonus, this.params.passing);
+      const dribble = evaluateDribble(s, self, dir, pitch, attrs, this.cfg.outside);
+      const { phase } = this.params.board;
+      // Breaking away, whatever goes forward is worth more.
+      const forward = this.cfg.counterForward > 0 && phase === 'counterAttack' ? this.cfg.counterForward : 0;
       const committed = time < this.committedUntil && pressure < 0.7;
 
       // Draw and release: with a defender closing in, an open pass now beats waiting to be tackled.
-      const release = this.defenderClosing(s, self) && pass && pass.plan.risk < 0.45 ? this.cfg.releaseBonus : 0;
+      const circulate = phase !== 'finalThird' && phase !== 'counterAttack' ? this.cfg.circulate : 0;
+      const release = pass && pass.plan.risk < 0.45 && this.defenderClosing(s, self) ? this.cfg.releaseBonus + circulate : 0;
       // A second defender has committed: the teammate he left free is the target.
       const freed = this.cfg.drawBonus > 0 ? this.releaseOption(s, self, dir, pitch) : null;
       if (freed && (!pass || freed.utility > pass.utility)) pass = freed;
-      const passUtility = pass && pass.plan.risk < 0.62 ? pass.utility + pressure * 0.45 + release : -Infinity;
-      const dribbleUtility = dribble.utility - pressure * 0.5 + (committed ? 0.15 : 0);
+      const passUtility = pass && pass.plan.risk < this.cfg.maxPassRisk ? pass.utility + pressure * 0.45 + release + this.cfg.passBonus + forward * clamp(((pass.plan.targetX - self.x) * dir) / 8, -1, 1) : -Infinity;
+      const dribbleUtility = dribble.utility - pressure * 0.5 + (committed ? 0.15 : 0) + this.cfg.dribbleBonus + forward * Math.max(0, dribble.dirX * dir) * 0.6;
       const shotUtility = shot.utility;
 
-      if (shotUtility > 0.85 && shotUtility >= passUtility - 0.1 && shotUtility >= dribbleUtility) {
+      if (shotUtility > this.cfg.shotFrom && shotUtility >= passUtility - 0.1 && shotUtility >= dribbleUtility) {
         this.shoot(s, self, shot.distance, cmd);
         return;
       }
